@@ -1,0 +1,103 @@
+/-
+Checks of `import_candid` and of `IC.Management`: what they declare for a `.did` file has the
+types that the file has according to the reference implementation.
+
+This has the commands. `Tests.Import.Management` and `Tests.Import.Examples` use them, and the checks
+run when these are compiled.
+-/
+import Lean
+import IC.Meta.Import
+import Tests.Same
+
+namespace Tests.Import
+
+open Lean Elab Command Meta IC IC.Codec
+
+private unsafe def evaluateUnsafe (e : Expr) : MetaM Ty := do evalExpr Ty (mkConst ``Ty) (← instantiateMVars e)
+@[implemented_by evaluateUnsafe] private opaque evaluate (e : Expr) : MetaM Ty
+
+/-- The signature of the method that the type `α → … → Call β` of a function is for, without those
+parameters that only say how to make the call. -/
+private partial def signature (type : Expr) : MetaM Expr := do
+  match type with
+  | .forallE name t b i =>
+    if name == `cycles || name == `expected then signature b
+    else return .forallE name t (← signature b) i
+  | .app (.const ``Call _) t => return t
+  | t => throwError "a function that does not give a call, but{indentExpr t}"
+
+private def read (file : TSyntax `str) : CommandElabM (String × Candid.Did.Files) := do
+  IC.Import.readFiles (((System.FilePath.mk (← getFileName)).parent.getD ".") / file.getString)
+
+/-- What a file says, as the reference implementation reads it. -/
+private def interfaceOf (file : TSyntax `str) : CommandElabM Candid.Did.Interface := do
+  let (text, files) ← read file
+  IO.ofExcept (Candid.Did.checkDescriptionIn files text)
+
+private def closed (interface : Candid.Did.Interface) (slot : Candid.Slot) : ClosedType :=
+  ⟨interface.table.raw.entries.map .ofComposite, slot⟩
+
+/-- Compares functions with the methods in a file. `find` has the type of the function for a method,
+as that of a Lean function from arguments to a `Call`. Gives the numbers of methods that are the same,
+and of those that have no function. -/
+private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interface) (find : String → CommandElabM (Option Expr)) :
+    CommandElabM (Nat × Nat) := do
+  let mut found := 0
+  let mut missing := 0
+  let some (_, .ref i) := interface.service | return (0, 0)
+  let some (.service methods) := interface.table.lookup? i | return (0, 0)
+  for (method, slot) in methods do
+    let .ref j := slot | throwError "unreachable"
+    let some (.func _ _ annotations) := interface.table.lookup? j | throwError "unreachable"
+    let some type ← find method | missing := missing + 1; continue
+    let kind := if annotations.contains .query then ``MethodKind.query else if annotations.contains .compositeQuery then ``MethodKind.compositeQuery
+      else if annotations.contains .oneway then ``MethodKind.oneway else ``MethodKind.update
+    let actual ← liftTermElabM do evaluate (← mkAppOptM ``IC.Signature.type #[mkConst kind, ← signature type, none])
+    unless same actual.closed (closed interface slot) do throwErrorAt file "the method {method} has another type"
+    found := found + 1
+  return (found, missing)
+
+elab "compare_import " name:ident file:str omitted:(num)? : command => do
+  let interface ← interfaceOf file
+  let (text, files) ← read file
+  let names := (← IO.ofExcept (IC.Import.generate name.getId.toString text files)).types
+  let name := (← getCurrNamespace) ++ name.getId
+  let mut compared := 0
+  let mut missing := 0
+  for (candid, slot) in interface.types do
+    let some type := names.lookup candid | missing := missing + 1; continue
+    let type := name ++ type.toName
+    let actual ← liftTermElabM do evaluate (← mkAppOptM ``IC.CandidType.type #[mkConst type, none])
+    unless same actual.closed (closed interface slot) do throwErrorAt file "{candid}: {type} is another type"
+    compared := compared + 1
+  let (found, without) ← compareMethods file interface fun method => do
+    let some (Expr.forallE _ _ type _) := ((← getEnv).find? (name ++ .mkSimple (IC.Import.functionName method))).map (·.type) | return none
+    return some type
+  let expected := (omitted.map (·.getNat)).getD 0
+  unless missing + without == expected do
+    throwErrorAt file "{missing + without} types and methods are left out, and not {expected}"
+  if compared + found + expected == 0 then throwErrorAt file "nothing was compared"
+
+/-- `check_import Name "file.did"` imports the file, and compares every type and method. A number at
+the end says how many there are that Lean cannot express. -/
+syntax "check_import " ident str (num)? : command
+macro_rules
+  | `(check_import $name $file $[$omitted]?) => `(import_candid $name from $file:str
+      compare_import $name $file $[$omitted]?)
+
+/-- `check_functions Name "file.did" n` compares the functions in a namespace with the methods of the
+file. The function for `raw_rand` is `rawRand`. There is none for `n` of the methods. -/
+elab "check_functions " name:ident file:str omitted:num : command => do
+  let interface ← interfaceOf file
+  let (found, missing) ← compareMethods file interface fun method => do
+    let function := (IC.Import.typeName method).decapitalize
+    return ((← getEnv).find? (name.getId ++ .mkSimple function)).map (·.type)
+  unless missing == omitted.getNat do throwErrorAt file "{missing} methods have no function, and not {omitted.getNat}"
+  if found == 0 then throwErrorAt file "nothing was compared"
+
+/-- Checks a file without its warnings, which say what is left out. -/
+macro "check_example " name:ident file:str omitted:(num)? : command => do
+  let omitted := omitted.getD (quote 0)
+  `(#guard_msgs(drop warning) in check_import $name $file $omitted)
+
+end Tests.Import

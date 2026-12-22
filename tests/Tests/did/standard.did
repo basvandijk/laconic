@@ -1,0 +1,8 @@
+// An interface that `tests/Tests/Implements.lean` implements, or fails to.
+type account = record { owner : principal; subaccount : opt blob };
+type event = variant { minted : nat; burnt : nat };
+service : {
+  balance_of : (account) -> (nat) query;
+  last_event : () -> (opt event) query;
+  mint : (record { to : account; amount : nat }) -> (variant { Ok : nat; Err : text });
+}

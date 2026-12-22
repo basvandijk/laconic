@@ -1,0 +1,66 @@
+/-
+`import_candid`: another canister's interface, from its `.did` file, as a part of a Lean file.
+
+    /-- The ledger of ICP. -/
+    import_candid Ledger from "ledger.did"
+
+    def icp : Ledger := ⟨principal! "ryjl3-tyaaa-aaaaa-aaaba-cai"⟩
+
+    @[update] def balance (account : Ledger.Account) : Update Nat := do
+      await (icp.icrc1_balance_of account)
+
+`IC.Import` has more about the code that this makes. `lake exe ic import ledger.did` writes the same
+code to a file, to read, or to have instead.
+-/
+import IC.Import
+import IC.Call
+import IC.Codec.Derive
+
+namespace IC.Import
+
+open Lean Elab Command
+
+/-- `import_candid Name from "file.did"` declares the types of the interface in the file, in the
+namespace `Name`, and a structure `Name` for a canister with the interface, with functions that call
+its methods. The file is found relative to this one. Lean does not notice when it changes: in a
+`lean_lib` of a `lakefile.toml`, `needs` can name it as an `input_file`. -/
+syntax (name := importCandid) (docComment)? "import_candid " ident &" from " str : command
+
+/-- The same syntax with another place. -/
+private partial def relocate (info : SourceInfo) : Syntax → Syntax
+  | .node _ kind arguments => .node info kind (arguments.map (relocate info))
+  | .atom _ value => .atom info value
+  | .ident _ raw value resolved => .ident info raw value resolved
+  | .missing => .missing
+
+@[command_elab importCandid] def elabImportCandid : CommandElab := fun stx => do
+  let name := stx[2].getId
+  let some path := stx[4].isStrLit? | throwUnsupportedSyntax
+  let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path
+  let (text, files) ← try readFiles file catch e => throwErrorAt stx[4] e.toMessageData
+  let tokens := Parser.getTokenTable (← getEnv)
+  let output ← match generate name.toString text files (inFull := true) (reserved := fun word => (tokens.find? word).isSome) with
+    | .ok output => pure output
+    | .error e => throwErrorAt stx[4] "{path}: {e}"
+  let info := SourceInfo.fromRef stx[2] (canonical := true)
+  -- `open` is for the instance `Repr ByteArray`.
+  let input := Parser.mkInputContext s!"section\nopen _root_.IC\n{output.text}end\n" path
+  let mut state : Parser.ModuleParserState := {}
+  let mut first := true
+  repeat
+    let scope := (← get).scopes.head!
+    let (command, state', messages) := Parser.parseCommand input
+      { env := ← getEnv, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
+    if messages.hasErrors then
+      throwErrorAt stx[4] "{path}: unreachable: the generated code is not Lean: {← messages.toList.mapM (·.toString)}"
+    if Parser.isTerminalCommand command then break
+    state := state'
+    let command := relocate info command
+    -- The comment before the command is that of the structure.
+    let command := if first && command.isOfKind ``Parser.Command.declaration && stx[0].getNumArgs > 0
+      then command.modifyArg 0 (·.setArg 0 stx[0]) else command
+    if command.isOfKind ``Parser.Command.declaration then first := false
+    elabCommand command
+  for (what, reason) in output.omitted do logWarningAt stx[4] m!"{what} is left out: {reason}"
+
+end IC.Import

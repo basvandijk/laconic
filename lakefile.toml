@@ -1,0 +1,58 @@
+name = "laconic"
+defaultTargets = ["IC"]
+testDriver = "tests"
+license = "Apache-2.0"
+licenseFiles = ["LICENSE", "NOTICE"]
+
+# dfinity's reference implementation of Candid: the type language, subtyping, the parser of
+# .did files, and the specification that IC's own codec is tested against.
+[[require]]
+name = "candid"
+git = "https://github.com/dfinity/candid"
+rev = "b1b24471614cd7bd0923281b9b45d8c8874aee5b"
+subDir = "lean"
+
+[[lean_lib]]
+name = "IC"
+
+[[lean_lib]]
+name = "Tests"
+srcDir = "tests"
+globs = ["Tests.+"]
+needs = ["did"]
+
+# Descriptions that the tests import.
+[[input_dir]]
+name = "did"
+path = "tests/Tests/did"
+text = true
+filter.extension = ["did"]
+
+# `lake test`: what can be tested without a canister. `tests/run.mjs` runs all tests.
+[[lean_exe]]
+name = "tests"
+srcDir = "tests"
+root = "Tests.Main"
+
+# `lake exe ic build` compiles a canister, also in projects that depend on this package.
+[[lean_exe]]
+name = "ic"
+root = "IC.Tool"
+
+# The canisters that the tests in `tests` use.
+[[lean_lib]]
+name = "TestCanisters"
+srcDir = "tests/canisters"
+roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeMissing", "OddLedger", "GlobalTimer", "OwnMemory", "Loops"]
+
+[[lean_lib]]
+name = "Examples"
+srcDir = "examples"
+roots = ["Counter", "Ledger", "Vault", "Guestbook"]
+needs = ["interfaces"]
+
+[[input_dir]]
+name = "interfaces"
+path = "examples"
+text = true
+filter.extension = ["did"]

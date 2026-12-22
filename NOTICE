@@ -1,0 +1,30 @@
+Laconic
+Copyright 2026 The Laconic Authors
+
+Licensed under the Apache License, Version 2.0 (the file LICENSE).
+
+Parts of it come from other projects:
+
+Candid, https://github.com/dfinity/candid
+  Copyright 2020 DFINITY Stiftung
+  Licensed under the Apache License, Version 2.0.
+  IC/Codec/Wire.lean, IC/Codec/Decode.lean, IC/Codec/Reference.lean and
+  tests/Tests/Codec.lean are partly made from files of its Lean package, with
+  changes. The package itself is a dependency, and is compiled into every
+  canister.
+
+Lasm, https://github.com/Millillion/lasm
+  Copyright (c) 2026 Jordan Last
+  Licensed under the MIT License (the file lasm/LICENSE-LASM).
+  The files in lasm/ add a target to this compiler. They are partly made from
+  those of its other targets, with changes.
+
+The interface of the management canister, https://github.com/dfinity/developer-docs
+  Copyright 2026 DFINITY Foundation
+  Licensed under the Apache License, Version 2.0.
+  tests/Tests/did/ic.did
+
+The interface of ICRC-1 tokens, https://github.com/dfinity/ICRC-1
+  Copyright 2023 DFINITY Foundation
+  Licensed under the Apache License, Version 2.0.
+  examples/icrc1.did

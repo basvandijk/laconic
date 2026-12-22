@@ -1,0 +1,106 @@
+// Values of all types, between DFINITY's JavaScript library and Lean. `tests/Tests/Codec.lean` compares the
+// codec with the specification in depth; this shows that it works in a canister, and that the .did
+// file says what the canister speaks.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { canister, IDL, Principal, replica, user } from './replica.mjs';
+
+const program = await canister('Types');
+const ic = await replica(), c = await ic.deploy(program);
+
+// The same values every time.
+let state = 12345;
+const below = n => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) % n; };
+const bits = n => { let x = 0n; for (let i = 0; i < n; i += 16) x = x << 16n | BigInt(below(65536)); return x & (1n << BigInt(n)) - 1n; };
+const texts = ['', 'a', 'héllo', '日本語', '😀', 'two\nlines', '"quoted"\\', '\u0000'];
+const float = new DataView(new ArrayBuffer(8));
+
+/** Makes a value of a type. */
+class Random extends IDL.Visitor {
+  visitType() { throw new Error('a type without values here'); }
+  visitNull() { return null; }
+  visitReserved() { return null; }
+  visitBool() { return below(2) === 1; }
+  visitText() { return texts[below(texts.length)].repeat(1 + below(3)); }
+  visitNat() { return bits([1, 7, 8, 32, 64, 200, 1000][below(7)]); }
+  visitInt() { return (below(2) ? -1n : 1n) * bits([1, 6, 7, 32, 64, 200][below(6)]); }
+  visitFixedNat(t) { const n = [bits(t._bits), 0n, (1n << BigInt(t._bits)) - 1n][below(3)]; return t._bits <= 32 ? Number(n) : n; }
+  visitFixedInt(t) { const n = BigInt.asIntN(t._bits, [bits(t._bits), 1n << BigInt(t._bits - 1), -1n][below(3)]); return t._bits <= 32 ? Number(n) : n; }
+  visitFloat(t) {
+    float.setBigUint64(0, bits(64));
+    const x = [t._bits === 32 ? float.getFloat32(0) : float.getFloat64(0), 0, -0, Infinity, NaN, 1.5][below(6)];
+    return x;
+  }
+  visitPrincipal() { return Principal.fromUint8Array(new Uint8Array(Array.from({ length: below(30) }, () => below(256)))); }
+  visitVec(t, element, depth) {
+    const items = Array.from({ length: depth > 4 ? 0 : below(5) }, () => element.accept(this, depth + 1));
+    return element instanceof IDL.Nat8.constructor && element._bits === 8 ? new Uint8Array(items)
+      : element instanceof IDL.Nat16.constructor && element._bits === 16 ? new Uint16Array(items) : items;
+  }
+  visitOpt(t, inner, depth) { return depth > 4 || below(3) === 0 ? [] : [inner.accept(this, depth + 1)]; }
+  visitRecord(t, fields, depth) { return Object.fromEntries(fields.map(([name, type]) => [name, type.accept(this, depth + 1)])); }
+  visitTuple(t, components, depth) { return components.map(type => type.accept(this, depth + 1)); }
+  visitVariant(t, fields, depth) {
+    const [name, type] = depth > 4 ? fields[0] : fields[below(fields.length)];
+    return { [name]: type.accept(this, depth + 1) };
+  }
+  visitRec(t, type, depth) { return type.accept(this, depth); }
+  visitFunc() { return [this.visitPrincipal(), texts[1 + below(texts.length - 1)]]; }
+  visitService() { return this.visitPrincipal(); }
+}
+
+const types = Object.fromEntries(program.service._fields);
+for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known'].includes(name))) {
+  test(`${name}: ${types[name].argTypes.map(type => type.display()).join(', ').slice(0, 90)}`, async () => {
+    await Promise.all(Array.from({ length: 25 }, async () => {
+      const values = types[name].argTypes.map(type => type.accept(new Random(), 0));
+      const result = await c[name](...values);
+      assert.deepEqual(result, values.length === 1 ? values[0] : values);
+    }));
+  });
+}
+
+test('maps and sets', async () => {
+  const account = { owner: user(1), subaccount: [new Uint8Array(32)] };
+  assert.deepEqual(await c.map([['b', account], ['a', { ...account, subaccount: [] }], ['b', { ...account, subaccount: [] }]]),
+    [['a', { ...account, subaccount: [] }], ['b', { ...account, subaccount: [] }]]);
+  assert.deepEqual(await c.set([5n, 1n, 5n, 3n]), [1n, 3n, 5n]);
+});
+
+test('parameters without a name, or with that of another one', async () => {
+  assert.match(program.did, /units : \(null, reserved, x : nat\) -> /);
+  assert.match(program.did, /shadowed : \(nat, bool, y : nat\) -> /);
+  assert.equal(await c.shadowed(1n, true, 5n), 5n);
+});
+
+test('values that say nothing', async () => {
+  assert.equal(await c.units(null, 'anything at all', 5n), 5n);
+  assert.equal(await c.nothing(), undefined);
+});
+
+test('long vectors that the canister does not know', async () => {
+  const n = 200_000, many = value => Array.from({ length: n }, () => value);
+  for (const [type, value] of [[IDL.Nat, 1n], [IDL.Nat8, 1], [IDL.Opt(IDL.Bool), [true]], [IDL.Tuple(IDL.Nat, IDL.Text), [1n, 'a']],
+    [IDL.Variant({ a: IDL.Null, b: IDL.Nat }), { b: 1n }], [IDL.Vec(IDL.Nat), [1n, 2n]]]) {
+    const message = IDL.encode([IDL.Record({ known: IDL.Nat, more: IDL.Vec(type) })], [{ known: 7n, more: many(value) }]);
+    const result = await c.pic.query(c.id, 'known', new Uint8Array(message));
+    assert.deepEqual(IDL.decode([IDL.Nat], result), [7n], type.display());
+  }
+});
+
+test('the values are the same in Lean', async () => {
+  const numbers = { n8: 255, n16: 65535, n32: 4294967295, n64: 18446744073709551615n, i8: -128, i16: -32768, i32: -2147483648, i64: -9223372036854775808n,
+    f32: 0.5, f64: -1.25, nat: 10n ** 30n, int: -(10n ** 30n), bool: true };
+  const text = await c.shown(numbers, { GenericError: { error_code: 7n, message: 'why' } }, { owner: Principal.fromText('ryjl3-tyaaa-aaaaa-aaaba-cai'), subaccount: [new Uint8Array([1, 171])] });
+  assert.equal(text.replace(/\s+/g, ' '), '{ n8 := 255, n16 := 65535, n32 := 4294967295, n64 := 18446744073709551615, i8 := -128, i16 := -32768, i32 := -2147483648, '
+    + 'i64 := -9223372036854775808, f32 := 0.500000, f64 := -1.250000, nat := 1000000000000000000000000000000, int := -1000000000000000000000000000000, bool := true } '
+    + 'TransferError.GenericError 7 "why" { owner := principal! "ryjl3-tyaaa-aaaaa-aaaba-cai", subaccount := some hex! "01ab" }');
+});
+
+test('a message that does not fit is refused, and says where', async () => {
+  const { pic, id } = c;
+  const send = (...args) => pic.query(id, 'account', new Uint8Array(IDL.encode(...args)));
+  await assert.rejects(send([IDL.Text], ['x']), /arguments cannot be read.*x: .*record/s);
+  await assert.rejects(send([IDL.Record({ owner: IDL.Text })], [{ owner: 'x' }]), /arguments cannot be read.*owner/s);
+  await assert.rejects(pic.query(id, 'account', new Uint8Array([1, 2, 3])), /not a Candid message/);
+});

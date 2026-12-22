@@ -1,0 +1,181 @@
+/-
+The canister's state: variables that keep their values between messages.
+
+    /-- The balance of every account that has one. -/
+    state balances : Std.TreeMap Principal Nat := {}
+
+    @[query] def balanceOf (account : Principal) : Query Nat :=
+      return (← balances.get).getD account 0
+
+    @[update] def credit (account : Principal) (amount : Nat) : Update Unit := do
+      requireController
+      balances.modify (·.alter account fun old => some (old.getD 0 + amount))
+
+A variable is read in every context, and written where changes last: writing one in a query
+is a type error. Between two `await`s nobody else changes it.
+
+**Upgrades.** An upgrade replaces the canister's memory. The old version saves its variables
+in stable memory, each as a Candid message, and the new version reads them. So the type
+of a variable may change as a Candid type may: a record may get a new `Option` field, or a
+number may become an `Int`. A variable that the old version did not have gets its initial
+value. If the new version cannot read a variable, or does not have it, the upgrade
+fails, and the old version stays. There are two more kinds of variables for this.
+
+* `transient state x : T := …` is not saved. It gets its initial value at every upgrade.
+* `former state x : T` was a variable of an earlier version. The new version can read it with
+  `x.get?`, in a `@[post_upgrade]` hook, and does not save it again. Without a type, as in
+  `former state x`, its value is dropped.
+
+Saving and reading take instructions, of which an upgrade has 300 billion, and room in the heap.
+Data that is too large for that belongs into a `Region` of stable memory.
+-/
+import IC.Stable
+import IC.Codec.Class
+
+namespace IC
+
+/-! ## Variables -/
+
+/-- A variable of the canister's state, which the command `state` declares. -/
+structure State (α : Type) where
+  private mk ::
+  private ref : IO.Ref α
+
+namespace State
+
+instance [Nonempty α] : Nonempty (State α) := ⟨⟨Classical.choice inferInstance⟩⟩
+
+/-- Use the command `state` instead: only what it declares is saved in an upgrade. -/
+def new (initial : α) : BaseIO (State α) := return ⟨← IO.mkRef initial⟩
+
+/-- The value. -/
+@[inline] def get (x : State α) : Read α := x.ref.get
+
+/-- Replaces the value. -/
+@[inline] def set (x : State α) (a : α) : Write Unit := x.ref.set a
+
+/-- Applies `f` to the value. An array or a hash map that nobody else refers to is changed in
+place. -/
+@[inline] def modify (x : State α) (f : α → α) : Write Unit := x.ref.modify f
+
+/-- Applies `f` to the value, which gives a result as well. -/
+@[inline] def modifyGet (x : State α) (f : α → β × α) : Write β := x.ref.modifyGet f
+
+/-- Runs a transition of the state that may fail, and keeps the new value only if it does not.
+With this, the logic of a canister can be ordinary Lean functions, to test and to prove
+theorems about:
+
+    def transfer (source target : Principal) (amount : Nat) : StateT Balances (Except TransferError) Unit
+
+As the old value may be needed again, changing an array or a hash map copies it. Trees, such as
+`Std.TreeMap`, share what has not changed. -/
+def run (x : State σ) (transition : StateT σ (Except ε) α) : Write (Except ε α) := do
+  match transition (← x.ref.get) with
+  | .ok (a, new) => x.ref.set new; return .ok a
+  | .error e => return .error e
+
+end State
+
+/-- A variable of an earlier version of the canister, which `former state` declares. -/
+structure FormerState (α : Type) where
+  private mk ::
+  private ref : IO.Ref (Option α)
+
+namespace FormerState
+
+instance : Nonempty (FormerState α) := ⟨⟨Classical.choice inferInstance⟩⟩
+
+/-- Use the command `former state` instead. -/
+def new : BaseIO (FormerState α) := return ⟨← IO.mkRef none⟩
+
+/-- The value it had, if the version before the last upgrade had the variable. -/
+def get? (x : FormerState α) : Read (Option α) := x.ref.get
+
+/-- Forgets the value, which else stays in the heap until the next upgrade. -/
+def clear (x : FormerState α) : Write Unit := x.ref.set none
+
+end FormerState
+
+/-! ## Upgrades -/
+
+/-- How an upgrade treats a variable. -/
+structure Persistent where
+  name : String
+  /-- The value to save, unless it is not saved. -/
+  save : Option (BaseIO ByteArray)
+  load : ByteArray → Except String (BaseIO Unit)
+
+/-- The variable `x`, saved under `name`. -/
+def State.persistent [CandidType α] (x : State α) (name : String) : Persistent where
+  name
+  save := some do return encodeCandid (← x.ref.get)
+  load bytes := match decodeCandid α bytes with
+    | .ok a => .ok (x.ref.set a)
+    | .error e => .error (toString e)
+
+def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) : Persistent where
+  name
+  save := none
+  load bytes := match decodeCandid α bytes with
+    | .ok a => .ok (x.ref.set (some a))
+    | .error e => .error (toString e)
+
+/-
+The saved state in its region of stable memory:
+
+    "icstate" and a byte: 1 when it was saved, 0 after it has been read
+    the number of variables (8 bytes)
+    for each variable: the size of its name (8 bytes) and of its value (8 bytes), the name, the value
+-/
+namespace SavedState
+
+private def magic : ByteArray := "icstate".toUTF8
+private def uint64 (n : Nat) : ByteArray := Codec.pushUInt64 n.toUInt64 .empty
+private def number (bytes : ByteArray) (i : Nat) : Nat := (8 : Nat).fold (fun j _ n => n + bytes[i + j]!.toNat * 256 ^ j) 0
+
+/-- Saves the variables, at the end of the old version. If there are none, nothing is written,
+unless an earlier version has saved some. -/
+def save (variables : List Persistent) : PreUpgrade Unit := do
+  let region := Stable.stateRegion
+  let saved := variables.filterMap fun x => x.save.map (x.name, ·)
+  if saved.isEmpty then
+    unless ← Stable.canHaveRegions do return
+    if (← region.size) == 0 then return
+  region.write 0 (magic.push 1 ++ uint64 saved.length)
+  let mut offset := 16
+  for (name, value) in saved do
+    let value ← value
+    let name := name.toUTF8
+    let start := uint64 name.size ++ uint64 value.size ++ name
+    region.write offset start
+    region.write (offset + start.size) value
+    offset := offset + start.size + value.size
+
+/-- Reads the variables, at the start of the new version. -/
+def restore (variables : List Persistent) : Init Unit := do
+  let region := Stable.stateRegion
+  -- Where there can be no regions, variables could not be saved in the next upgrade. So this one fails
+  -- already, but a canister without variables does not need any.
+  if variables.all (·.save.isNone) then unless ← Stable.canHaveRegions do return
+  if (← region.size) == 0 then return
+  let start ← region.read 0 16
+  if start.extract 0 7 != magic then fail "the region of the saved state has other contents"
+  if start[7]! != 1 then
+    fail "the old version did not save its state, so its pre_upgrade hook must have been skipped"
+  let mut offset := 16
+  for _ in [0:number start 8] do
+    let sizes ← region.read offset 16
+    let (nameSize, size) := (number sizes 0, number sizes 8)
+    let some name := String.fromUTF8? (← region.read (offset + 16) nameSize) | fail "a saved name is not text"
+    offset := offset + 16 + nameSize
+    let some x := variables.find? (·.name == name)
+      | fail s!"the old version has a variable `{name}`, and the new one does not. If it is not needed any more, declare `former state {name}`"
+    match x.load (← region.read offset size) with
+    | .ok set => set
+    | .error e => fail s!"the saved value of the variable `{name}` cannot be read: {e}"
+    offset := offset + size
+  region.write 7 ⟨#[0]⟩
+
+end SavedState
+
+end IC

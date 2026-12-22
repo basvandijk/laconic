@@ -1,0 +1,78 @@
+// What is difficult about making Lean code of a description, in one.
+
+type primitives = record {
+  rec : nat; mk : nat; below_1 : nat; candidType : nat;
+  a : null; b : bool; c : nat; d : int;
+  e : nat8; f : nat16; g : nat32; h : nat64;
+  i : int8; j : int16; k : int32; l : int64;
+  m : float32; n : float64; o : text; p : reserved; q : principal;
+  r : blob; s : opt bool; t : vec nat16;
+};
+
+// Who has tokens. -/ This does not end the comment in Lean.
+type account = record {
+  // The owner.
+  owner : principal;
+  subaccount : opt blob;
+};
+// A result of a transfer that
+//   did not work.
+type TransferError = variant {
+  BadFee : record { expected_fee : nat };
+  // Not now.
+  TemporarilyUnavailable;
+  GenericError : record { error_code : nat; message : text };
+  Other : account;
+  Pairs : record { nat; text };
+  Nested : variant { a; b : record { c : variant { d } } };
+};
+type TransferArg = record { from_subaccount : opt blob; to : account; amount : nat; from : opt text; memo : vec record { text; nat } };
+
+// Types that refer to themselves.
+type list = opt record { head : nat; tail : list };
+type pairs = opt record { nat; pairs };
+type results = record { r : variant { Ok : nat; Err : results } };
+type tree = record { left : opt tree; label : record { x : float64; y : vec tree } };
+type even = opt record { nat; odd };
+type odd = opt record { even; text };
+type stream = opt record { head : nat; next : func () -> (stream) query };
+
+// Tuples. One at the end of another cannot be a tuple in Lean, where `Nat × (Nat × Nat)` has three components.
+type triple = record { nat; opt text; bool };
+type inner = record { nat; nat };
+type also_inner = inner;
+type only_first = record { nat; int };
+type outer = record { only_first; opt inner; also_inner };
+type nested = record { record { nat; text }; record { text; record { bool; nat; int } } };
+type one = record { nat };
+type gap = record { 0 : nat; 2 : nat };
+
+// These cannot be written in Lean.
+type bad = opt bad;
+type uses_bad = record { bad : bad };
+type self = service { me : () -> (self) query };
+
+// Names that Lean has, or this library, or that become the same.
+type Nat = record { Nat : nat; none : opt text; String : opt text; Option : opt bool };
+type Call = variant { Call : Nat; Principal : principal; mk; rec : text };
+type Principal = text;
+type a_b = nat8;
+type A_B = nat16;
+type AB = nat32;
+type labels = record { "with space" : nat; "with \"quotes\"" : nat; "«»" : nat; "" : nat; 7 : nat; "déjà" : nat; structure : nat; "a.b" : nat };
+
+type callback = func (nat, opt stream) -> (record { a : nat8; b : variant { x; y } }) composite_query;
+type s = service { greet : (text) -> (text) query; go : callback };
+
+service : (record { init : nat }) -> {
+  // The name.
+  icrc1_name : () -> (text) query;
+  several : (nat, record { nat; text }) -> (record { nat; nat }, triple, record { text; opt outer });
+  icrc1_transfer : (TransferArg) -> (variant { Ok : nat; Err : TransferError });
+  "weird name" : (nat, text) -> (nat, text);
+  cb : callback;
+  go : (record { a : nat; b : text }) -> (record { ok : bool }) ;
+  fire : (s) -> () oneway;
+  mk : (primitives, Nat, Call, Principal, a_b, A_B, AB, labels) -> (even, results) query;
+  canister : (list, pairs, tree) -> (uses_bad);
+}

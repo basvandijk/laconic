@@ -1,0 +1,2 @@
+// Nothing that a canister could implement.
+type t = nat;

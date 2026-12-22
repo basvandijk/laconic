@@ -1,0 +1,40 @@
+// All tests.
+//   node tests/run.mjs              all
+//   node tests/run.mjs calls types  only tests/calls.test.mjs and tests/types.test.mjs
+// They need Lean (elan), Node.js 24, the packages of `npm ci --prefix tests`, and PocketIC: the
+// program `pocket-ic` in the PATH, or the one that POCKET_IC_BIN names. `nix develop` has all but the packages.
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { compile, project, together } from './compile.mjs';
+
+const run = (program, args) => new Promise((resolve, reject) => {
+  const child = spawn(program, args, { cwd: project, stdio: 'inherit' });
+  child.on('error', reject);
+  child.on('exit', status => status === 0 ? resolve() : reject(new Error(`${[program, ...args].slice(0, 3).join(' ')} failed`)));
+});
+const lean = directory => readdirSync(join(project, directory)).filter(file => file.endsWith('.lean')).map(file => ({ directory, name: file.slice(0, -5) }));
+const phase = async (name, work) => {
+  const start = Date.now();
+  await work();
+  console.log(`— ${name}: ${((Date.now() - start) / 1000).toFixed(0)} s`);
+};
+
+const chosen = process.argv.slice(2);
+const files = chosen.length ? chosen.map(name => `${name}.test.mjs`) : readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.mjs'));
+try {
+  for (const file of files) if (!existsSync(join(import.meta.dirname, file))) throw new Error(`tests/${file} does not exist`);
+  if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests');
+  await phase('Lean', async () => {
+    // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
+    await run('lake', ['build', 'IC', 'ic', 'Tests', 'tests', 'TestCanisters', 'Examples']);
+    await run('lake', ['test']);
+  });
+  const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');
+  const canisters = [...lean('tests/canisters'), ...lean('examples')].filter(({ name }) => sources.includes(`'${name}'`));
+  await phase(`${canisters.length} canisters`, () => together(canisters.map(({ name, directory }) => () => compile(name, directory))));
+  await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests', file))]));
+} catch (error) {
+  console.error(`${error.message}`);
+  process.exitCode = 1;
+}

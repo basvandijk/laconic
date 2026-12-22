@@ -1,0 +1,113 @@
+/-
+Candid types as programs describe them: with the names of fields, methods and types, which
+the type tables of messages do not have (`Candid.Composite` keeps only the hash of a name).
+
+A `Ty` is what the `CandidType` of a Lean type says about it. Two things are made from it:
+the type table at the head of a message (`header`, `table`), and the text of a `.did` file
+(`IC.Codec.Did`).
+-/
+import Candid.Wire
+
+namespace IC.Codec
+
+open _root_.Candid (Primitive Annotation Slot Composite FieldId RawTypeTable TypeTable hashFieldName)
+
+/-- The label of a record field or a variant's alternative: a name, or a number. -/
+inductive Label where
+  | name (text : String)
+  | id (n : FieldId)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What identifies the field in a message. -/
+def Label.fieldId : Label → FieldId
+  | .name text => hashFieldName text
+  | .id n => n
+
+/-- A Candid type. -/
+inductive Ty where
+  | prim (p : Primitive)
+  | opt (t : Ty)
+  | vec (t : Ty)
+  | record (fields : List (Label × Ty))
+  | variant (alternatives : List (Label × Ty))
+  | func (arguments results : List Ty) (annotations : List Annotation)
+  | service (methods : List (String × Ty))
+  /-- A Lean type with a name, and its arguments, which are types too. Two types with one
+  name and the same arguments are the same type, which is what lets a type contain itself.
+  A `.did` file uses the last part of the name. -/
+  | named (name : String) (arguments : List Ty) (body : Unit → Ty)
+  deriving Inhabited
+
+namespace Ty
+
+/-- A text that identifies the type. -/
+partial def key : Ty → String
+  | .prim p => toString (repr p)
+  | .opt t => s!"opt {t.key}"
+  | .vec t => s!"vec {t.key}"
+  | .record fs => s!"record\{{fields fs}}"
+  | .variant fs => s!"variant\{{fields fs}}"
+  | .func args rets ann =>
+    s!"func({", ".intercalate (args.map key)})({", ".intercalate (rets.map key)}){ann.map (toString ∘ Candid.Annotation.code)}"
+  | .service ms => s!"service\{{"; ".intercalate (ms.map fun (n, t) => s!"{n.quote}:{t.key}")}}"
+  | .named name [] _ => s!"«{name}»"
+  | .named name args _ => s!"«{name}»({", ".intercalate (args.map key)})"
+where fields (fs : List (Label × Ty)) : String :=
+  "; ".intercalate (fs.map fun (l, t) => s!"{l.fieldId}:{t.key}")
+
+/-- The type under its names. -/
+partial def body : Ty → Ty
+  | .named _ _ b => (b ()).body
+  | t => t
+
+/-- Does the type accept `null`? A field of such a type may be missing from a record. -/
+def acceptsNull (t : Ty) : Bool :=
+  match t.body with
+  | .prim .null | .prim .reserved | .opt _ => true
+  | _ => false
+
+end Ty
+
+/-! ## Type tables -/
+
+/-- A type table under construction: its entries, and which type each is. -/
+structure Interning where
+  entries : Array Composite := #[]
+  keys : Array String := #[]
+
+abbrev InternM := StateM Interning
+
+/-- The type's place in the table, which gets an entry for each composite type in it, one
+for all the occurrences of a type. -/
+partial def Ty.slot (t : Ty) : InternM Slot := do
+  match t.body with
+  | .prim p => return .primitive p
+  | body =>
+    let key := t.key
+    if let some i := (← get).keys.idxOf? key then return .ref i
+    -- The entry is reserved before its members are added: they may refer to it.
+    let i := (← get).entries.size
+    modify fun s => { entries := s.entries.push default, keys := s.keys.push key }
+    let fields (fs : List (Label × Ty)) := fs.mapM fun (l, t) => return (l.fieldId, ← t.slot)
+    let entry : Composite ← match body with
+      | .opt t => .opt <$> t.slot
+      | .vec t => .vec <$> t.slot
+      | .record fs => .record <$> fields fs
+      | .variant fs => .variant <$> fields fs
+      | .func args rets ann => pure (.func (← args.mapM slot) (← rets.mapM slot) ann)
+      | .service ms => .service <$> ms.mapM fun (n, t) => return (n, ← t.slot)
+      | .prim _ | .named _ _ _ => pure default
+    modify fun s => { s with entries := s.entries.set! i entry }
+    return .ref i
+
+/-- The table of the types `ts`, and the place of each. -/
+def internAll (ts : List Ty) : RawTypeTable × List Slot :=
+  let (slots, s) := (ts.mapM Ty.slot).run {}
+  ({ entries := s.entries }, slots)
+
+/-- The first part of a message with values of the types `ts`: everything before the values. -/
+def header (ts : List Ty) : ByteArray :=
+  let (table, slots) := internAll ts
+  ⟨(Candid.magic ++ Candid.lebList table.entries.toList Composite.encode ++ Candid.lebList slots Slot.encode).toArray⟩
+
+end IC.Codec

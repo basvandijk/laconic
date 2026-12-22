@@ -1,0 +1,96 @@
+# Laconic
+
+A canister development kit for the [Internet Computer](https://internetcomputer.org) in [Lean
+4](https://lean-lang.org): write smart contracts in a functional language, and prove what they have to do.
+
+```lean
+import IC
+open IC
+
+/-- It keeps its value when the canister is upgraded. -/
+state count : Nat := 0
+
+/-- The present count. -/
+@[query] def get : Query Nat := count.get
+
+/-- Adds `n`, and gives the new count. -/
+@[update] def add (n : Nat) : Update Nat := do
+  count.modify (· + n)
+  count.get
+
+export_canister
+```
+
+```bash
+lake exe ic build
+```
+
+This makes `main.wasm`, a module of 0.6 MiB that imports nothing but the Internet Computer's System API, and
+its Candid interface, `main.did`.
+
+- **The types say what code may do.** A query that changes the state, or waits for another canister, does not
+  compile.
+- **Calls are functions.** `import_candid Token from "icrc1.did"` turns the interface of another canister into
+  Lean types and functions, and `await` waits for their results.
+- **State outlasts upgrades** without code for it, and an upgrade that would lose some of it fails and changes
+  nothing.
+- **Proofs go where the data is.** A structure can have a field that is a proof. It is checked when a message
+  is read, and when an upgrade reads the state. [Ledger.lean](examples/Ledger.lean) is a token ledger whose
+  balances provably add up to its supply.
+- **Nothing is left out.** All of the System API, the management canister with threshold signatures and HTTP
+  requests, timers, stable memory, composite queries, best-effort calls.
+
+## Getting started
+
+You need [elan](https://lean-lang.org/install/), [Node.js](https://nodejs.org) 24 or newer and git, and you do
+not need Nix. [The guide](docs/guide.md) begins with an empty directory. The [examples](examples) are
+
+| | |
+| --- | --- |
+| [Counter.lean](examples/Counter.lean) | state, methods, a timer |
+| [Ledger.lean](examples/Ledger.lean) | an ICRC-1 token, with proofs |
+| [Vault.lean](examples/Vault.lean) | a canister that keeps other people's tokens: calls, locks, and what can go wrong |
+| [Guestbook.lean](examples/Guestbook.lean) | a web site |
+
+## What it is made of
+
+- [Lasm](https://github.com/Millillion/lasm) compiles Lean to WebAssembly. It does not have the Internet
+  Computer as a target yet. [`lasm/`](lasm) adds one ([documentation](lasm/docs/IC.md)) to a pinned release,
+  which `lake exe ic build` installs.
+- [Candid in Lean](https://github.com/dfinity/candid/tree/master/lean), DFINITY's reference implementation,
+  reads `.did` files and checks subtyping. The library has a codec of its own, made for speed, which is tested
+  against that specification.
+- The names and ideas of DFINITY's [Rust CDK](https://github.com/dfinity/cdk-rs), where they fit Lean.
+
+[The design](docs/design.md) has the reasons, what has to be trusted, and what is missing.
+
+## Status
+
+It works, and it is new: nobody has used it for anything real. It has been tested in PocketIC, on Linux with
+an x86-64 processor, and not on the real network yet. There has been no audit.
+
+## Development
+
+```bash
+nix develop
+```
+
+gives a shell with the tools; without Nix, install elan, Node.js and
+[PocketIC](https://github.com/dfinity/pocketic/releases) (as `pocket-ic` in the `PATH`, or named by
+`POCKET_IC_BIN`).
+
+```bash
+npm ci --prefix tests
+```
+
+```bash
+node tests/run.mjs
+```
+
+runs all tests in about three minutes. `node tests/run.mjs calls` runs those in `tests/calls.test.mjs`, and
+`lake test` those that need no canister.
+
+## License
+
+[Apache License 2.0](LICENSE). Some parts come from other projects, above all from Candid and Lasm.
+[NOTICE](NOTICE) lists them, with their licenses.

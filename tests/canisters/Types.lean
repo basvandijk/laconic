@@ -1,0 +1,88 @@
+import IC
+open IC
+
+/-! Values of all types, to and fro. The tests write and read them with DFINITY's JavaScript library. -/
+
+/-- An account of a ledger. -/
+structure Account where
+  /-- Whose it is. -/
+  owner : Principal
+  subaccount : Option ByteArray := none
+  deriving CandidType, Repr
+
+inductive TransferError where
+  /-- The fee has changed. -/
+  | BadFee (expected_fee : Nat)
+  | TemporarilyUnavailable
+  | GenericError (error_code : Nat) (message : String)
+  | Code (_ : UInt8)
+  | Pair : Nat → Option String → TransferError
+  deriving CandidType, Repr
+
+structure Numbers where
+  n8 : UInt8
+  n16 : UInt16
+  n32 : UInt32
+  n64 : UInt64
+  i8 : Int8
+  i16 : Int16
+  i32 : Int32
+  i64 : Int64
+  f32 : Float32
+  f64 : Float
+  nat : Nat
+  int : Int
+  bool : Bool
+  deriving CandidType, Repr
+
+inductive Tree (α : Type) where
+  | leaf
+  | node (left : Tree α) (value : α) (right : Tree α)
+  deriving CandidType, Repr
+
+structure Rose where
+  children : List Rose
+  label : Option String
+  deriving CandidType, Repr
+
+structure Labels where
+  type : Nat
+  «with space» : Nat
+  «déjà vu» : Nat
+  _7_ : Nat
+  «0» : Nat
+  deriving CandidType, Repr
+
+@[query] def nat (x : Nat) : Nat := x
+@[query] def int (x : Int) : Int := x
+@[query] def text (x : String) : String := x
+@[query] def blob (x : ByteArray) : ByteArray := x
+@[query] def principal (x : Principal) : Principal := x
+@[query] def numbers (x : Numbers) : Numbers := x
+@[query] def account (x : Account) : Account := x
+@[query] def error (x : TransferError) : TransferError := x
+@[query] def result (x : Except TransferError Nat) : Except TransferError Nat := x
+@[query] def tree (x : Tree Int) : Tree Int := x
+@[query] def rose (x : Rose) : Rose := x
+@[query] def labels (x : Labels) : Labels := x
+@[query] def options (x : Option (Option Nat)) (y : Option (Array (Option Bool))) : Args (Option (Option Nat) × Option (Array (Option Bool))) := args(x, y)
+@[query] def tuple (x : Nat × String × Bool) : Nat × String × Bool := x
+@[query] def lists (x : List Int) (y : Array (Array UInt16)) : Args (List Int × Array (Array UInt16)) := args(x, y)
+@[query] def map (x : Std.TreeMap String Account) : Std.TreeMap String Account := x
+@[query] def set (x : Std.HashSet Nat) : Array Nat := x.toArray.qsort (· < ·)
+@[query] def method (x : MethodRef .query (Account → Nat)) : MethodRef .query (Account → Nat) := x
+@[query] def service (x : ServiceRef (.service [("f", Signature.type .update (Nat → Nat))])) := x
+@[query] def units (_ : Unit) (_ : Reserved) (x : Nat) : Nat := x
+set_option linter.unusedVariables false in
+@[query] def shadowed (x : Nat) (x : Bool) (y : Nat) : Nat := if x then y else 0
+@[query] def nothing : Unit := ()
+
+structure Known where
+  known : Nat
+  deriving CandidType
+@[query] def known (x : Known) : Nat := x.known
+
+/-- As the values look in Lean, which shows that they are not just the same bytes. -/
+@[query] def shown (a : Numbers) (b : TransferError) (c : Account) : String := s!"{repr a} {repr b} {repr c}"
+
+export_canister

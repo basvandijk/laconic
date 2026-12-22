@@ -1,0 +1,14 @@
+{
+  "name": "laconic-tests",
+  "description": "Canister tests: `node tests/run.mjs` runs them in PocketIC",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@icp-sdk/bindgen": "0.4.1",
+    "@icp-sdk/core": "6.1.4"
+  }
+}

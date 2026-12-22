@@ -1,0 +1,326 @@
+# Design
+
+How Laconic works inside, and why it is made this way. [The guide](guide.md) says how to use it.
+
+- [Goals](#goals)
+- [The parts](#the-parts)
+- [From Lean to a canister's module](#from-lean-to-a-canisters-module)
+- [Methods](#methods)
+- [Types that say what code may do](#types-that-say-what-code-may-do)
+- [Waiting for other canisters](#waiting-for-other-canisters)
+- [Candid](#candid)
+- [State and upgrades](#state-and-upgrades)
+- [Timers](#timers)
+- [What has to be trusted](#what-has-to-be-trusted)
+- [Tests](#tests)
+- [Costs](#costs)
+- [What is missing](#what-is-missing)
+- [What others could take over](#what-others-could-take-over)
+
+## Goals
+
+1. A canister is an ordinary Lean program. The editor shows its mistakes, and what matters about it can be
+   proved.
+2. What the system forbids, and what would lose data or money, does not compile, as far as types can say it.
+   Where they cannot, it fails with a message and changes nothing.
+3. Everything that the Internet Computer offers to canisters can be used.
+4. Users install elan, Node.js and git, and nothing else. Nix is a convenience for the development of the
+   library.
+5. The two large parts beneath it, the compiler to WebAssembly and the specification of Candid, are those of
+   projects that others keep up.
+
+## The parts
+
+| | |
+| --- | --- |
+| [IC.System](../IC/System.lean) | the System API as it is: 54 functions on Lean's types, which check nothing |
+| [IC.Execution](../IC/Execution.lean), [IC.Api](../IC/Api.lean) | the types of canister code, and the System API with these types |
+| [IC.Call](../IC/Call.lean) | calls of other canisters, `await`, futures, locks |
+| [IC.State](../IC/State.lean), [IC.Stable](../IC/Stable.lean) | variables that outlast upgrades, and stable memory |
+| [IC.Timer](../IC/Timer.lean) | timers |
+| [IC.Codec](../IC/Codec) | Candid: `CandidType`, messages, the text of `.did` files |
+| [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
+| [IC.Management](../IC/Management.lean) | the management canister |
+| [IC.Meta](../IC/Meta) | the commands and attributes, which only the compiler runs |
+| [lasm](../lasm) | the compiler's target for the Internet Computer, and the script that installs the compiler |
+
+What only the compiler runs is in modules of its own for a reason. A canister contains the modules of which it
+uses something when it runs, and those of the commands import all of Lean's compiler.
+
+## From Lean to a canister's module
+
+Lean's compiler makes C, which needs Lean's runtime: reference counting, big numbers, strings, arrays.
+[Lasm](https://github.com/Millillion/lasm) compiles both to WebAssembly, for Node, browsers and several other
+hosts. A canister differs from its programs in four ways:
+
+- It may import nothing but `ic0`. There is no JavaScript around it, and no WASI.
+- It is entered many times, through many functions, on a heap that stays. A program runs once, from `main` to
+  its end.
+- The replica refuses atomic instructions and exceptions.
+- The system calls back into it with the responses to its calls, perhaps after an upgrade.
+
+`lasm/src/ic` adds a target for this, 1,200 lines of C and JavaScript. [Its documentation](../lasm/docs/IC.md)
+describes it. It knows nothing of this library: a function with the C name `canister_query__greet` becomes the
+query `greet`, and that is about all.
+
+**An overlay on a release.** `lake exe ic build` installs a pinned release of Lasm from npm into a cache of
+its own, and [apply.mjs](../lasm/apply.mjs) adds the target. That copies the new files and makes a few edits
+in Lasm's own. Each edit has to find its text exactly once, so another version of Lasm is refused and not half
+changed. The lock file has the hashes of all packages, and an installation of Lasm that the user may have is
+not touched. Applied to a checkout of Lasm's repository, the same script makes a fork that has the target.
+
+Most edits put the target into lists. Two change what Lasm does for all its targets:
+
+- *Initializers.* Lasm keeps the initializers of modules that a program needs, and replaces the others by
+  functions that only call those of their imports. A canister's main file imports the commands, and these
+  import all of Lean. That made thousands of functions, a third of a small canister. Now the initializers that
+  are kept are called directly, in the same order, and the others do nothing.
+- *Compiling.* The C files of a program are compiled at the same time and not one after the other, and
+  programs share the results, since the canisters of a project use the same library.
+
+**32 bits.** Lasm compiles to 64-bit WebAssembly. The replica runs that as well, but charges twice as much for
+its instructions, so the target lowers it to 32 bits. That limits the heap to 4 GiB.
+
+**Other ways** would have been more work, for us or for users. A code generator of our own, from Lean's
+intermediate language to WebAssembly, would still need a runtime, which is the larger part. Lean code as a
+library in a canister written in Rust would need two compilers, and two memory managers in one module.
+
+## Methods
+
+`@[update] def add (n : Nat) : Update Nat` is a Lean function with a note on it. The attribute checks at once
+that the function can be a method, so mistakes are shown where they are made. `export_canister` then defines
+the entry points. For each method that is a `BaseIO Unit` that reads the arguments, runs the method, encodes
+the result and replies. It also makes the `.did` file, with the comments of the Lean code, and puts it into
+the module.
+
+The head of a reply, which describes its types, is the same for every reply of a method. It is computed when
+the canister is compiled.
+
+`canister_init` and `canister_post_upgrade` start Lean's runtime and run the initializers of the modules. A
+`state` variable is an `IO.Ref` that such an initializer makes. So it exists before any code of the canister
+runs, and stays in the heap between messages.
+
+## Types that say what code may do
+
+In most languages a canister's code can call any function of the system anywhere, and finds out by a trap what
+is forbidden where it runs. A monad in Lean can have a parameter that says where that is:
+
+- `AtomicM c α` is code for the context `c` that runs within one message execution. It is Lean's `EIO`.
+- `AsyncM c α` is code that may wait for other canisters.
+
+`Query`, `Update`, `Read` and the others are these two with different contexts. Which code can be used in
+which is a small relation, `Includes`, from which Lean finds the conversion. At run time there are no
+contexts, and a conversion does nothing.
+
+The distinction between code that waits and code that does not is worth as much as that between queries and
+updates. Whether others can change the state while a function runs is the question behind most mistakes with
+asynchronous code. Here the function's type answers it: `Write α` is atomic, whatever it calls.
+
+Two things get around this, for libraries that know better: `AtomicM.cast` and `AsyncM.cast`, which convert
+between any contexts, and the functions of `IC.System`, which can be used in all of them.
+
+## Waiting for other canisters
+
+`AsyncM c α` is a function that runs until it has a result, an error, or something to wait for. In the last
+case it gives back a function that takes what to do next. So the code after an `await` is a closure in the
+heap. The system gets a number for it. When the response comes, the closure is looked up by that number and
+runs, in a new message execution.
+
+This is what the library makes of the system's [properties of message
+execution](https://docs.internetcomputer.org/references/message-execution-properties/).
+[calls.test.mjs](../tests/calls.test.mjs) has the same numbers.
+
+| Property | In this library |
+| --- | --- |
+| 1. Message executions run one at a time, and each is atomic. | So are all `Read` and `Write` code, and the code between two `await`s. |
+| 2. The code after an `await` is another message execution. | Only `Async`, `Update` and `CompositeQuery` can `await`. (A future that has its result already is no reason to wait: the code goes on in the same message execution.) |
+| 3. Calls of one canister by another arrive in the order in which they were made. Responses come in any order. | `awaitAll` and `start` make calls in the order in which they are written. The results of `awaitAll` have that order too. |
+| 4. Message executions of different calls interleave. | `Locks` keep a second call out until the first one is done. |
+| 5. A trap undoes the message execution, and nothing before it. | `fail` is a trap if nobody catches it, and `reject` is not. The last part of `try … finally` also runs if the code traps after an `await`: in a message execution that the system starts for that. |
+| 6. A call is delivered once at most. | Nothing is sent again by itself. `CallError.isClean` says whether it is certain that the callee has done nothing. |
+| 7. Every call gets exactly one response. | So the code after an `await` runs once at most, and the last part of `try … finally` once, unless the canister is upgraded in between. |
+| 8. Without a deadline, the callee's response arrives. | That is what `await` does if nothing else is said. |
+| 9. With a deadline, the system may answer `SYS_UNKNOWN` instead. | `boundedWait`, and `CallError.isUnknown` |
+| 10. Without a deadline, cycles are accepted or come back. | `cyclesRefunded` says how many came back. |
+| 11. With a deadline, cycles may be lost. | The functions of `IC.Management` that send cycles wait without a deadline. |
+
+A future belongs to the call of a method that started it, and `await` refuses any other. The system runs what
+follows a response as a part of the call that asked for it. If the code of another call ran there, its
+`caller` and its reply would be the wrong ones.
+
+A response can come to a canister that has been upgraded since, or has gone back to a snapshot. Its heap does
+not know the call. That is why the system gets a number and not an address: such a response does nothing. The
+code that waited is lost all the same, so a canister should be stopped before either.
+
+**Loops and the stack.** The stack has 5 MiB, and Lean makes a loop only of a function that calls itself last.
+In code that may wait, the next round of a loop is in the closure that would be kept if this round waited. So
+the loop and the closure call each other, and if a hundred thousand rounds do not wait, all of them are on the
+stack. There are two remedies:
+
+- The usual loops of a `do` block (`while`, and `for` over ranges, arrays and lists) are functions of this
+  library that call themselves last.
+- Generic functions, such as `mapM` or the loop over a `TreeMap`, know the code only as a `Monad`. The `bind`
+  that they get gives back the stack once in 250 times: it leaves the rest in a variable, and returns to where
+  this part of the method was started. There the rest goes on, in the same message execution.
+
+[loops.test.mjs](../tests/loops.test.mjs) runs a million rounds of 22 kinds of loops. What remains is the
+recursion that a program contains itself (see [What is missing](#what-is-missing)).
+
+## Candid
+
+DFINITY's [implementation in Lean](https://github.com/dfinity/candid/tree/master/lean) is an executable
+specification. Its parser reads the `.did` files of `import_candid` and `implements` when a canister is
+compiled, and its types and errors are used throughout.
+
+For messages there is a second implementation, in `IC.Codec`. The specification reads lists of bytes into
+values of one universal type, which is right for a definition. A canister has a limited number of instructions
+for a message, and wants Lean values. So `IC.Codec` reads a byte array into the Lean type, in one pass. It
+does not trust the sender: a message of a few bytes that claims to have a billion values is refused, and so
+are types that contain themselves and have no value.
+
+The [tests](../tests/Tests/Codec.lean) hold the two against each other. They make random messages for Lean
+types of every shape, as senders with other versions of the interface would send them, and damage some of
+them. Both have to give the same values, or the same error at the same byte. Subtyping, numbers, principals
+and `.did` files are compared likewise.
+
+A field that is a proof has no counterpart in Candid. The decoder decides the proposition, for which it needs
+a `Decidable` instance, and refuses the message if it is false. So a value of such a type comes only from code
+that has proved it, or from this check.
+
+## State and upgrades
+
+Lean's heap is of no use to a new version of the program: it is full of addresses of functions and constants
+of the old one. So before an upgrade the old version writes each `state` variable to stable memory, as a
+Candid message with its type, and the new version reads them. That is how types can change: by the rules of
+Candid, which were made for programs of different versions.
+
+What the new version cannot read, or does not know, makes it trap, and the system then keeps the old version
+with all its data. The alternative for a variable that is missing would be to go on without it, and then a
+mistyped name would erase it.
+
+There is one trap to know of. Saving itself can fail, if there is too much state for the 300 billion
+instructions of an upgrade, or for the heap. Then the canister cannot be upgraded without losing its state. In
+[Ledger.lean](../examples/Ledger.lean) an account takes about 30,000 of them, nearly all for building the map
+again, so there can be some millions of accounts. What can grow without limit belongs into a `Region`.
+
+Stable memory is divided into regions as by the `MemoryManager` of
+[ic-stable-structures](https://github.com/dfinity/stable-structures), and the saved state is in region 254. If
+a canister uses neither regions nor `state`, stable memory is left alone.
+
+## Timers
+
+The system has one timer for a canister. The library keeps a queue, and sets the system's timer to the first
+entry.
+
+If the code of the timers ran directly in `canister_global_timer`, a trap in one would undo the work of the
+others, and the system's timer would not be set again. So for each timer that is due the canister calls
+itself, and the timer's code runs when the response to that comes, in a message execution of its own. The
+method that it calls does not exist, so nobody else can call it either. The response is then an error, but it
+comes for certain (property 7).
+
+## What has to be trusted
+
+A theorem says what a Lean function computes. That the canister computes the same depends on more:
+
+- *Lean's kernel*, which has checked the proof, and the axioms that it uses. The theorems in this library and
+  in its examples use the three usual ones (`propext`, `Quot.sound`, `Classical.choice`). `#print axioms`
+  shows them for yours.
+- *Lean's compiler and runtime.* They are the same as for every compiled Lean program. For numbers, arrays,
+  strings and some other types the runtime has code in C, which takes the place of the definitions that proofs
+  are about.
+- *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
+  the Internet Computer.
+- *This library.* Its codec is tested, not proved correct. What the functions of the System API do is
+  described nowhere in Lean. In two places the code that runs is not the definition but another
+  (`implemented_by`, for the conversions between contexts).
+- *The Internet Computer.* An update is run by all nodes of a subnet, of which more than two thirds have to be
+  honest. The answer to a query comes from one node.
+- *The controllers of the canister*, who can replace it by another one.
+
+It also depends on what the theorem is about. Lean proves nothing about the contents of an `IO.Ref`, or about
+what other canisters do. So theorems are about the functions that a method applies to the state, not about a
+method with its calls. The type of a `state` variable does more. If it contains a proof, that holds for the
+variable at all times, whatever the methods do, since the type has no other values.
+[Ledger.lean](../examples/Ledger.lean) is written this way.
+
+To compare a canister with its source, build it again. The same sources give the same bytes, wherever they
+are, and `build-info.json` has the hash that the system shows as the canister's module hash.
+
+## Tests
+
+`node tests/run.mjs` runs all of them.
+
+- *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
+  it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
+  repository, and `IC.Management` against the interface in the specification.
+- *`lake test`*: the codec against the specification, with random data. `lake exe tests <seed> <rounds>` takes
+  other data, or more of it.
+- *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
+  canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
+  library, by the `.did` file that the canister has.
+- *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
+  canister is built as it says, installed and upgraded.
+
+## Costs
+
+On a subnet of 13 nodes an instruction costs one cycle. An update that a user sends costs 6.2 million cycles
+before it begins, and 2,000 for each byte of the message. With all of this:
+
+| | Million cycles |
+| --- | --- |
+| `add` in [Counter.lean](../examples/Counter.lean) | 7.5 |
+| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.5 |
+| … with 100,000 accounts | 10.6 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 8,500 |
+
+Of the upgrade, 5,000 are for compiling the new module, 500 for sending it, and 3,000 for the state.
+
+And reading a message, and adding up what is in it:
+
+| | Million instructions |
+| --- | --- |
+| a `blob` of 1 MB | 6 |
+| a `vec nat64` with 100,000 elements | 67 |
+| a `vec nat` with 100,000 elements | 112 |
+| 10,000 records of a text, a number and an `opt` | 64 |
+
+What a small message costs is mostly memory. The replica counts 80,000 instructions for each block of 64 KiB
+that a message execution touches in the heap, and in an update another 80,000 for each that it changes. A
+query that does nothing touches eight: there are Lean's constants and variables, the stack, and what the
+memory manager knows of the heap. (Other settings of the memory manager save two of them, and need more in
+other cases. A transfer would be at best 3% cheaper.)
+
+The module of a small canister has 0.65 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1
+MiB. Compressed it is a quarter of that.
+
+## What is missing
+
+- *Certified answers.* `setCertifiedData` and `dataCertificate?` are there, but not the hash trees that have
+  to go with them. Until then, answers that clients must be able to trust have to come from updates.
+- *Maps in stable memory*, as in `ic-stable-structures`. There are only regions of bytes.
+- *Use.* No canister that was made with this has run on the real network. Everything was tested in PocketIC,
+  on Linux with an x86-64 processor. Lasm supports ARM64, macOS and Windows too, but nobody has tried this
+  library there. The commands for `icp` in the guide follow DFINITY's documentation and have not been run.
+- *An audit.*
+
+And some limits that are known:
+
+- `Locks` is a list. It is meant for as many keys as there are calls open, not for many thousands.
+- In the last part of `try … finally`, after a trap, the system does not allow everything. `acceptCycles` and
+  `setCertifiedData` trap there.
+- If a future is never awaited, an error in it goes unnoticed.
+- Recursion takes stack, and a canister that uses up its 5 MiB traps. They are enough for about 100,000 levels
+  of a simple function, and for 20,000 to 40,000 of one that may wait. (WebAssembly's tail calls would help in
+  some cases, but not where Lean has to release an argument after the call.)
+- A reference (`func` or `service`) in a message takes a comparison of its type with the expected one. A
+  message with very many of them and a large table of types can use up a canister's instructions, which costs
+  it cycles.
+- A canister whose stable memory has other contents than regions cannot be upgraded to one with `state`.
+- Constants that take long to compute are computed when they are first needed. If that is in a query, the
+  result is lost with the query's other changes, and the next one computes it again.
+
+## What others could take over
+
+Lasm could have the target. It is written so that it can: it does not depend on this library, and has
+documentation of its own. The two edits to the initializers and to compiling would help its other targets as
+well.

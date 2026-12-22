@@ -1,0 +1,12 @@
+{
+  "name": "laconic-lasm",
+  "description": "The pinned Lasm that compiles canisters (ic.mjs installs it)",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@lasm/cli": "0.11.0"
+  }
+}

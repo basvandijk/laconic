@@ -1,0 +1,12 @@
+// What the canister in `tests/Tests/Implements.lean` does not have, in one way or another.
+type account = record { owner : principal; subaccount : opt blob };
+service : {
+  // It answers with a natural number, and this caller expects a small one.
+  balance_of : (account) -> (nat64) query;
+  // This caller does not know that it has to name an account.
+  mint : (record { amount : nat }) -> (variant { Ok : nat; Err : text });
+  // The canister has this as a query.
+  last_event : () -> (reserved);
+  // This one it does not have at all.
+  burn : (nat) -> ();
+}

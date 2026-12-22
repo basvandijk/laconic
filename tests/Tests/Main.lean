@@ -1,0 +1,24 @@
+import Tests.Basics
+
+/-- `lake test`, or `lake exe tests <seed> <rounds>` for other or more random data. -/
+def main (args : List String) : IO UInt32 := do
+  let seed := (args[0]?.bind (·.toNat?)).getD 1
+  let rounds := (args[1]?.bind (·.toNat?)).getD 2000
+  -- One after another, in as many processors as there are.
+  let tests : List (String × IO String) := [
+    ("codec", do return toString (repr (← Tests.Codec.differential seed rounds))),
+    ("codec, other data", do return toString (repr (← Tests.Codec.differential (seed + 1000) rounds))),
+    ("codec, records in records", do return toString (repr (← Tests.Codec.recordsWithoutValues seed rounds))),
+    ("numbers", do Tests.Basics.repeatedly "numbers" seed rounds Tests.Basics.numbers; Tests.Basics.anyNumbers seed rounds; return ""),
+    ("principals", do Tests.Basics.repeatedly "principals" seed rounds Tests.Basics.principals; return ""),
+    ("subtypes", do Tests.Basics.repeatedly "subtypes" seed rounds Tests.Basics.subtypes; return ""),
+    ("order", do Tests.Basics.repeatedly "order" seed rounds Tests.Basics.order; return ""),
+    ("descriptions", do Tests.Basics.descriptions; return ""),
+    ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return "")]
+  let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
+  let mut failures := 0
+  for (name, task) in running do
+    match task.get with
+    | .ok details => IO.println s!"ok      {name}{if details.isEmpty then "" else s!": {details}"}"
+    | .error e => IO.println s!"FAILED  {name}: {e}"; failures := failures + 1
+  return if failures == 0 then 0 else 1

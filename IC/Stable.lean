@@ -1,0 +1,166 @@
+/-
+Stable memory: up to 500 GiB of bytes that stay when the canister is upgraded.
+
+It is divided into regions, which grow independently of each other. The CDK keeps the
+canister's `state` in one of them during an upgrade (`IC.State`). The others are for data
+that is too large for the heap, or for an upgrade to copy.
+
+The division is that of the `MemoryManager` of the Rust library `ic-stable-structures`, so a
+region is what that calls a memory, and a canister can be upgraded from Rust to Lean and
+keep the data in them. (The library's collections in the regions have layouts of their own.)
+
+    page 0     "MGR", version 1, the number of allocated buckets (2 bytes), the pages of a
+               bucket (2 bytes), 32 reserved bytes, the pages of each of 255 regions
+               (8 bytes each), and which region has which of 32768 buckets (1 byte each)
+    page 1 …   the buckets
+-/
+import IC.Execution
+
+namespace IC
+
+/-- A part of stable memory: `region 0` to `region 253`. -/
+structure Region where
+  private mk ::
+  private id : UInt8
+  deriving DecidableEq
+
+/-- The region with this number. The same number is the same region in every version of the
+canister. -/
+def region (n : Nat) (_ : n < 254 := by decide) : Region := ⟨n.toUInt8⟩
+
+namespace Stable
+
+def pageSize : Nat := 65536
+private def regions : Nat := 255
+private def maxBuckets : Nat := 32768
+private def sizesAt : Nat := 40
+private def bucketsAt : Nat := sizesAt + 8 * regions
+
+/-- Page 0 of stable memory. -/
+private structure Layout where
+  /-- The number of pages in a bucket. -/
+  bucketPages : Nat := 128
+  /-- The number of buckets that belong to regions. -/
+  allocated : Nat := 0
+  /-- The pages of each region. -/
+  sizes : Array Nat := .replicate regions 0
+  /-- The buckets of each region, by their numbers. -/
+  buckets : Array (Array Nat) := .replicate regions #[]
+
+/-- How many parts of size `n` it takes to hold `m`. -/
+private def partsFor (m n : Nat) : Nat := (m + n - 1) / n
+
+private def number (bytes : ByteArray) (start size : Nat) : Nat :=
+  size.fold (fun i _ n => n + bytes[start + i]!.toNat * 256 ^ i) 0
+
+private def numberBytes (n size : Nat) : ByteArray :=
+  size.fold (fun i _ bytes => bytes.push (n / 256 ^ i).toUInt8) .empty
+
+private def Layout.read? : BaseIO (Option Layout) := do
+  let page ← System.stableRead 0 pageSize.toUInt64
+  if page.extract 0 4 != "MGR\x01".toUTF8 then return none
+  let allocated := number page 4 2
+  let mut buckets : Array (Array Nat) := .replicate regions #[]
+  for i in [0:allocated] do
+    buckets := buckets.modify page[bucketsAt + i]!.toNat (·.push i)
+  return some {
+    bucketPages := number page 6 2, allocated, buckets
+    sizes := (Array.range regions).map fun i => number page (sizesAt + 8 * i) 8 }
+
+private def write (offset : Nat) (data : ByteArray) : BaseIO Unit :=
+  System.stableWrite offset.toUInt64 data 0 data.size.toUInt64
+
+/-- What is known of page 0, which only this module writes. -/
+private initialize known : IO.Ref (Option Layout) ← IO.mkRef none
+
+/-- Page 0, or `none` if stable memory has other contents than regions. -/
+private def layout? : Read (Option Layout) := do
+  if let some l ← known.get then return some l
+  -- This is not known for later: the canister may write to stable memory without this module.
+  if (← System.stableSize) == 0 then return some {}
+  let l? ← Layout.read?
+  known.set l?
+  return l?
+
+private def layout : Read Layout := do
+  let some l ← layout? | fail "stable memory has contents that are not divided into regions, so regions cannot be used"
+  return l
+
+/-- Can there be regions? Not if stable memory has other contents: those of an earlier version of the
+canister, or what the canister has written with the functions of `IC.System`. -/
+def canHaveRegions : Read Bool := return (← layout?).isSome
+
+end Stable
+
+namespace Region
+open Stable
+
+/-- The size of the region in bytes, which is a multiple of 64 KiB. -/
+def size (r : Region) : Read Nat := return (← layout).sizes[r.id.toNat]! * pageSize
+
+/-- Makes the region larger by `pages` of 64 KiB, which are filled with zeros. The answer is
+`false`, and nothing has changed, if there is not so much stable memory, or the canister does
+not have the cycles to pay for it. -/
+def grow (r : Region) (pages : Nat) : Write Bool := do
+  let old ← layout
+  let id := r.id.toNat
+  let size := old.sizes[id]! + pages
+  let needed := partsFor size old.bucketPages - old.buckets[id]!.size
+  let allocated := old.allocated + needed
+  if allocated > maxBuckets then return false
+  let real ← System.stableSize
+  let realNeeded := 1 + allocated * old.bucketPages
+  if real.toNat < realNeeded then
+    if (← System.stableGrow (realNeeded.toUInt64 - real)) == 0xFFFFFFFFFFFFFFFF then return false
+  if real == 0 then
+    write 0 ("MGR\x01".toUTF8 ++ numberBytes 0 2 ++ numberBytes old.bucketPages 2)
+    write bucketsAt ⟨.replicate maxBuckets 255⟩
+  if needed > 0 then
+    write (bucketsAt + old.allocated) ⟨.replicate needed r.id⟩
+    write 4 (numberBytes allocated 2)
+  write (sizesAt + 8 * id) (numberBytes size 8)
+  known.set <| some { old with
+    allocated
+    sizes := old.sizes.set! id size
+    buckets := old.buckets.modify id (needed.fold (fun i _ bs => bs.push (old.allocated + i))) }
+  return true
+
+/-- Runs `f` for the pieces of stable memory that the bytes from `offset` are in, giving it the
+address of each, its position in the whole, and its size. -/
+private partial def forPieces (l : Layout) (r : Region) (offset size : Nat) (f : (address position size : Nat) → BaseIO Unit) :
+    BaseIO Unit := go 0
+where
+  go (position : Nat) : BaseIO Unit := do
+    if position ≥ size then return
+    let bucketSize := l.bucketPages * pageSize
+    let at_ := offset + position
+    let piece := min (size - position) (bucketSize - at_ % bucketSize)
+    let bucket := l.buckets[r.id.toNat]![at_ / bucketSize]!
+    f (pageSize + bucket * bucketSize + at_ % bucketSize) position piece
+    go (position + piece)
+
+/-- Reads `size` bytes from `offset`, or throws if that is not in the region. -/
+def read (r : Region) (offset size : Nat) : Read ByteArray := do
+  let l ← layout
+  if offset + size > l.sizes[r.id.toNat]! * pageSize then
+    fail s!"reading {size} bytes at {offset} goes beyond the end of region {r.id}"
+  let result ← IO.mkRef ByteArray.empty
+  forPieces l r offset size fun address _ size => do
+    let piece ← System.stableRead address.toUInt64 size.toUInt64
+    result.modify fun bytes => if bytes.isEmpty then piece else bytes ++ piece
+  result.get
+
+/-- Writes `data` at `offset`. The region grows if it has to, and this throws if it cannot. -/
+def write (r : Region) (offset : Nat) (data : ByteArray) : Write Unit := do
+  let missing := partsFor (offset + data.size) pageSize - (← r.size) / pageSize
+  if missing > 0 then
+    unless ← r.grow missing do fail s!"there is not enough stable memory for region {r.id}"
+  forPieces (← layout) r offset data.size fun address position size =>
+    System.stableWrite address.toUInt64 data position.toUInt64 size.toUInt64
+
+end Region
+
+/-- The region in which the canister's state is during an upgrade. -/
+def Stable.stateRegion : Region := ⟨254⟩
+
+end IC
