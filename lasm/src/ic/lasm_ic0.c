@@ -1,14 +1,16 @@
 /*
- * ic0.h on the module's imports. The program is compiled as wasm64 and its memory
- * lowered to 32 bits (Binaryen --memory64-lowering), so each address and size it
- * passes fits the i32 that the System API takes from a 32-bit module. An index the
- * program computes wrongly must not wrap to a valid one: `I` traps on a larger value.
+ * ic0.h on the module's imports. The program is compiled as wasm64. Unless the canister
+ * is to be a 64-bit module, its memory is then lowered to 32 bits (Binaryen
+ * --memory64-lowering), and each address and size fits the i32 that the System API takes
+ * from a 32-bit module. An index the program computes wrongly must not wrap to a valid
+ * one: `I` traps on a larger value.
  */
 #include "ic0.h"
 
-typedef uint32_t address;
+/* Addresses and sizes as the System API has them: ic-link.mjs says uint32_t or uint64_t. */
+typedef LASM_IC_ADDRESS address;
 static inline address A(const void *pointer) { return (address)(uintptr_t)pointer; }
-static inline address I(uintptr_t value) { if (value > UINT32_MAX) __builtin_trap(); return (address)value; }
+static inline address I(uintptr_t value) { if (value > (address)-1) __builtin_trap(); return (address)value; }
 #define IC0(result, name, ...) __attribute__((import_module("ic0"), import_name(#name))) result import_##name(__VA_ARGS__)
 
 IC0(address, msg_arg_data_size, void);

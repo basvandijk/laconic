@@ -68,12 +68,12 @@ function defaultOutput(file) {
 
 async function build(args) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: { output: { type: 'string', short: 'o' }, verbose: { type: 'boolean' } } });
+    options: { output: { type: 'string', short: 'o' }, wasm64: { type: 'boolean' }, verbose: { type: 'boolean' } } });
   if (positionals.length > 1) throw new Failure(`One main file at a time, not ${positionals.length}`);
   const file = positionals[0] ?? 'Main.lean';
   if (!existsSync(file)) throw new Failure(`${file} does not exist. Name the main file of the canister: lake exe ic build <file>`);
   const lasm = await installedLasm();
-  const options = ['--output', values.output ?? defaultOutput(file), ...(values.verbose ? ['--verbose'] : [])];
+  const options = ['--output', values.output ?? defaultOutput(file), ...['wasm64', 'verbose'].filter(name => values[name]).map(name => `--${name}`)];
   const run = spawnSync(process.execPath, [join(lasm, 'bin', 'lasm.mjs'), 'build', file, '--target', 'ic', ...options], { stdio: 'inherit' });
   if (run.error) throw run.error;
   return run.status ?? 1;
@@ -82,12 +82,13 @@ async function build(args) {
 async function main([command, ...args]) {
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Failure(`Node.js 24 or newer is needed, and this is ${process.version}`);
   if (command === 'build') return build(args);
-  throw new Failure('This is a part of `lake exe ic`. Its command is: node ic.mjs build [<file>] [--output <directory>] [--verbose]');
+  throw new Failure('This is a part of `lake exe ic`. Its command is: node ic.mjs build [<file>] [--output <directory>] [--wasm64] [--verbose]');
 }
 
 try { process.exitCode = await main(process.argv.slice(2)); }
 catch (error) {
   // What the user can do something about has a message for them. Of the rest the origin is of interest.
+  if (error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') error.message = `${error.message.split('. ')[0]}. \`lake exe ic help\` shows the options`;
   console.error(`[ic] ${error instanceof Failure || error.code?.startsWith?.('ERR_PARSE_ARGS') ? error.message : error.stack}`);
   process.exitCode = 1;
 }

@@ -172,8 +172,7 @@ test('a call that is too large is not made', async () => {
 
 test('a call with a bounded wait ends without a response (8, 9)', async () => {
   const [a, , c] = await three();
-  const call = await a.submit.impatient(c.id);
-  while ((await ic.httpRequests()).length === 0) await ic.tick();
+  const call = await a.submit.impatient(c.id), request = await ic.outcall();
   const before = await ic.time();
   await ic.advance(20n * second);
   const [unknown, [deadline]] = await call.result();
@@ -181,7 +180,6 @@ test('a call with a bounded wait ends without a response (8, 9)', async () => {
   assert(deadline > before - 10n * second && deadline <= before + 11n * second);
   // The other canister did its work all the same.
   assert.equal(await c.getCounter(), 1n);
-  const [request] = await ic.httpRequests();
   await ic.answerHttpRequest(request, { body: '' });
   await ic.ticks(5);
 });

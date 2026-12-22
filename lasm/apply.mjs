@@ -15,6 +15,14 @@ const edits = {
     [`'wasi', 'fastly', 'wasi-http', 'browser']);`, `'wasi', 'fastly', 'wasi-http', 'ic', 'browser']);`],
     [`export const targetAliases = { `, `export const targetAliases = { icp: 'ic', canister: 'ic', 'internet-computer': 'ic', `],
   ],
+  'src/cli-arguments.mjs': [
+    ['[--suspend none|jspi] [--bundler]\n', '[--suspend none|jspi] [--bundler] [--wasm64]\n'],
+    ['Profiles: lasm build makes release builds', '--wasm64 (ic): 64-bit addresses, for a heap of 18 GiB instead of 4, at twice the price per instruction.\nProfiles: lasm build makes release builds'],
+    ["    // --flag=VALUE: the value is everything after `=`", "    // --wasm64 (ic): the module has 64-bit addresses, not lowered to 32 bits.\n"
+      + "    if (token === '--wasm64') { result.wasm64 = true; continue; }\n    // --flag=VALUE: the value is everything after `=`"],
+    ["  if (result.command === 'build') {\n    // The default target", "  if (result.wasm64 && result.target !== 'ic') throw new Error('--wasm64 applies to lasm build --target ic');\n"
+      + "  if (result.command === 'build') {\n    // The default target"],
+  ],
   'library/Lasm/Target.lean': [
     [`  | wasiHttp\n  | browser\n`, `  | wasiHttp\n  | ic\n  | browser\n`],
     [`  | .wasiHttp => "wasi-http"\n`, `  | .wasiHttp => "wasi-http"\n  | .ic => "ic"\n`],
@@ -76,6 +84,11 @@ const edits = {
   }
   // npm packages for Lasm.JS: package.json next to the lakefile (or the source).\n`],
   ],
+  // How many bits of an address the memory manager's page map covers: 35 for a 64-bit canister.
+  'src/mimalloc/mimalloc.mjs': [
+    ['mimallocLibraryFlags({ sliceKiB, arenaMiB }) {', 'mimallocLibraryFlags({ sliceKiB, arenaMiB, addressBits = 32 }) {'],
+    ["'-DMI_DEFAULT_VIRTUAL_ADDRESS_BITS=32'", '`-DMI_DEFAULT_VIRTUAL_ADDRESS_BITS=${addressBits}`'],
+  ],
   // The WASI link's constants, which the canister link shares.
   'src/wasi/wasi-link.mjs': [
     [`\nconst systemLibraries = [`, `\nexport const systemLibraries = [`],
@@ -86,22 +99,23 @@ const edits = {
     [`/** A missing Lean source: say where Lasm looked`, `/** The Internet Computer (docs/IC.md): the program relinked as a canister module with
  * Lasm's C host for canisters. The steps and the reuse are buildWasi's. A project often has
  * several canisters: they are built side by side, but for Lake's part (releaseAfterImports). */
-async function buildIc(input, buildOptions, verbose) {
+async function buildIc(input, buildOptions, { verbose, wasm64 }) {
   const { resolve, dirname, join } = await import('node:path');
   const { createHash } = await import('node:crypto');
   const { findApplicationProject } = await import('./application-sources.mjs');
   const { withApplicationLock } = await import('./application-lock.mjs');
   const source = resolve(input), project = findApplicationProject(source) ?? dirname(source);
   const lock = join(project, '.lake/lasm', 'ic-' + createHash('sha256').update(source).digest('hex').slice(0, 16) + '.lock');
-  return withApplicationLock(lock, () => buildIcProgram(input, { ...buildOptions, releaseAfterImports: true }, verbose),
+  return withApplicationLock(lock, () => buildIcProgram(input, { ...buildOptions, releaseAfterImports: true }, { verbose, wasm64 }),
     { onWait: () => console.error('[lasm] Waiting for another build of this canister to finish') });
 }
-async function buildIcProgram(input, buildOptions, verbose) {
+async function buildIcProgram(input, buildOptions, { verbose, wasm64 }) {
   const { rm } = await import('node:fs/promises');
   const { dirname, resolve } = await import('node:path');
   const { buildApplicationWithProgress } = await import('./application-build-client.mjs');
   const { edgeRuntime } = await import('./edge/edge-runtime.mjs');
   const { icProgramKey, cachedIcProgram, linkCachedIcProgram, writeIcOutput } = await import('./ic/ic-build.mjs');
+  const { icLinkSettings } = await import('./ic/ic-link.mjs');
   const { provisionLinkToolchain } = await import('./managed-link-toolchain.mjs');
   const { applicationRuntime } = await import('./application-runtime.mjs');
   const { selectLeanVersion, toolchainCatalog } = await import('./managed-lean.mjs');
@@ -115,8 +129,8 @@ async function buildIcProgram(input, buildOptions, verbose) {
   const log = message => console.error('[lasm] ' + message);
   const edge = await edgeRuntime(nodeRuntime, { log });
   const toolchain = await provisionLinkToolchain({ log });
-  const key = icProgramKey({ result, edge, toolchain });
-  const cached = cachedIcProgram(result, key);
+  const settings = icLinkSettings(wasm64), key = icProgramKey({ result, edge, toolchain, settings });
+  const cached = cachedIcProgram(result, key, settings);
   let program = cached;
   if (program && result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
   if (!program) {
@@ -125,18 +139,18 @@ async function buildIcProgram(input, buildOptions, verbose) {
     try {
       log('Linking for the Internet Computer…');
       const stopTicker = (await import('./elapsed-ticker.mjs')).startElapsedTicker('Linking for the Internet Computer');
-      try { program = linkCachedIcProgram({ result, nodeRuntime, edge, toolchain, key, verbose }); }
+      try { program = linkCachedIcProgram({ result, nodeRuntime, edge, toolchain, key, settings, verbose }); }
       finally { stopTicker(); }
     } finally {
       if (result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
     }
   }
-  return writeIcOutput({ source, projectDirectory, result, edge, program, output, cacheHit: !!cached });
+  return writeIcOutput({ source, projectDirectory, result, edge, program, settings, output, cacheHit: !!cached });
 }
 
 /** A missing Lean source: say where Lasm looked`],
     [`  if (target === 'browser') {\n    await buildEdge(`, `  if (target === 'ic') {
-    await buildIc(options.input, buildOptions, options.verbose);
+    await buildIc(options.input, buildOptions, options);
     await editor();
     return 0;
   }
@@ -160,6 +174,8 @@ export function applyIcTarget(lasm) {
     written.push([path, text]);
   }
   const target = join(lasm, 'src/ic');
+  if (written.length && (written.length < Object.keys(edits).length || existsSync(target)))
+    throw new Error(`${lasm} has another version of this target already, or a part of it. Start from an unchanged Lasm ${lasmVersion}`);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
   cpSync(join(here, 'src/ic'), target, { recursive: true });
   cpSync(join(here, 'docs/IC.md'), join(lasm, 'docs/IC.md'));

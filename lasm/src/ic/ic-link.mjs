@@ -28,14 +28,19 @@ export const icSources = [...hostSources, 'lasm_ic0_lean.c', 'lasm_ic.h', 'ic0.h
   ...mimallocSources.map(file => `../mimalloc/${file}`)];
 
 /** The C stack holds Lean's address-taken locals; recursion is bounded by the
- * replica's own limit on the Wasm stack first. The module may use all of a 32-bit heap. */
-export const icLinkSettings = Object.freeze({ stackMiB: 1, initialMiB: 4, maximumMiB: 4096, mimalloc: mimallocSettings, optimize: '-O3' });
+ * replica's own limit on the Wasm stack first. The module may use all of the heap that the
+ * replica gives it: 4 GiB, or with 64-bit addresses (`wasm64`) 18 GiB at the end of 2026.
+ * Then it declares no maximum, so that the replica's holds, and `maximumMiB` is what the
+ * memory manager's page map covers: 35 bits. */
+export const icLinkSettings = wasm64 => ({ stackMiB: 1, initialMiB: 4, optimize: '-O3',
+  ...(wasm64 ? { addressBits: 64, maximumMiB: 32768, mimalloc: { ...mimallocSettings, addressBits: 35 } }
+    : { addressBits: 32, maximumMiB: 4096, mimalloc: mimallocSettings }) });
 
 /** toolchain: provisionLinkToolchain()'s result; linkWork: the Node build's kept link
- * directory (link.rsp, objects); out: a work directory. Returns the linked program and
- * the custom sections it declares. */
-export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, verbose = false }) {
-  const settings = icLinkSettings, MiB = 1048576;
+ * directory (link.rsp, objects); out: a work directory; settings: icLinkSettings(). Returns
+ * the linked program and the custom sections it declares. */
+export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, settings, verbose = false }) {
+  const MiB = 1048576;
   if (!edge.sysroot) throw new Error('This edge runtime has no system libraries; the Internet Computer link needs them');
   const tool = name => join(toolchain.prefix, 'bin', executableName(name));
   const stdio = verbose ? ['ignore', 'inherit', 'inherit'] : ['ignore', 'pipe', 'pipe'];
@@ -45,7 +50,8 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   const compile = (source, name, ...flags) => {
     const object = join(out, name);
     run('clang', ['-target', 'wasm64-unknown-emscripten', `--sysroot=${sysroot}`, '-Xclang', '-iwithsysroot/include/compat',
-      '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', `-DLASM_IC_MAXIMUM_MEMORY=${settings.maximumMiB}`, '-ffunction-sections', '-fdata-sections',
+      '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', `-DLASM_IC_ADDRESS=uint${settings.addressBits}_t`, `-DLASM_IC_MAXIMUM_MEMORY=${settings.maximumMiB}`,
+      '-ffunction-sections', '-fdata-sections',
       '-ffile-prefix-map=' + here + '=lasm/', '-I', join(nodeRuntime.directory, 'include'), '-I', here, ...flags, '-c', source, '-o', object]);
     return object;
   };
@@ -89,15 +95,15 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   const linkArgs = ['-o', linked, slots, ...inputs, ...host, '--wrap=__cxa_throw', ...libraries,
     `-L${join(edge.sysroot.cache, 'sysroot', 'lib', edge.sysroot.directory)}`, ...systemLibraries.map(name => `-l${name}`),
     '-mwasm64', '--no-entry', '--stack-first', '-z', `stack-size=${settings.stackMiB * MiB}`,
-    `--initial-memory=${settings.initialMiB * MiB}`, `--max-memory=${settings.maximumMiB * MiB}`, '--table-base=1'];
+    `--initial-memory=${settings.initialMiB * MiB}`, ...(settings.addressBits === 64 ? [] : [`--max-memory=${settings.maximumMiB * MiB}`]), '--table-base=1'];
   if (process.platform === 'win32') {
     const responseFile = join(out, 'wasm-ld.rsp');
     writeFileSync(responseFile, emscriptenResponseFile(linkArgs, 'win32'));
     run('wasm-ld', ['@' + responseFile]);
   } else run('wasm-ld', linkArgs);
 
-  // 4. One thread, no exception handling, 32-bit memory and tables.
-  const lowering = [...inputFeatures, '--strip-eh', '--memory64-lowering', '--table64-lowering'];
+  // 4. One thread, no exception handling, and 32-bit memory and tables unless the module is to have 64 bits.
+  const lowering = [...inputFeatures, '--strip-eh', ...(settings.addressBits === 64 ? [] : ['--memory64-lowering', '--table64-lowering'])];
   const strip = ['--strip-debug', '--strip-producers', '--strip-target-features'];
   const isEntry = name => name === 'memory' || name.startsWith('canister_');
   writeFileSync(lowered, keepExports(lowerAtomics(readFileSync(linked)), name => isEntry(name) || name === 'lasm_ic_callback' || name === 'lasm_ic_describe'));
@@ -107,7 +113,7 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   // 5. The metadata, then the program without the function that reads it, optimized. wasm-opt empties
   // functions that are only in the table and that no indirect call of their type can reach. The replica
   // calls a call's callbacks there; the export lasm_ic_callback stands for it until the end.
-  const metadata = describeModule(readFileSync(described));
+  const metadata = describeModule(readFileSync(described), settings);
   writeFileSync(lowered, keepExports(readFileSync(lowered), name => isEntry(name) || name === 'lasm_ic_callback'));
   run('wasm-opt', [...lowering, testUnoptimized() ? '-O0' : settings.optimize, ...strip, lowered, '-o', program]);
   const bytes = keepExports(readFileSync(program), isEntry);

@@ -5,5 +5,5 @@
  */
 #include <stdint.h>
 
-void lasm_ic_on_reply(uint32_t), lasm_ic_on_reject(uint32_t), lasm_ic_on_cleanup(uint32_t);
-__attribute__((used)) void (*const lasm_ic_slots[])(uint32_t) = { lasm_ic_on_reply, lasm_ic_on_reject, lasm_ic_on_cleanup };
+void lasm_ic_on_reply(LASM_IC_ADDRESS), lasm_ic_on_reject(LASM_IC_ADDRESS), lasm_ic_on_cleanup(LASM_IC_ADDRESS);
+__attribute__((used)) void (*const lasm_ic_slots[])(LASM_IC_ADDRESS) = { lasm_ic_on_reply, lasm_ic_on_reject, lasm_ic_on_cleanup };

@@ -96,7 +96,7 @@ IC0(uint32_t, call_perform, (void), { return lasm_ic_call_perform(); })
 IC0(uint64_t, stable_size, (void), { return ic0_stable64_size(); })
 IC0(uint64_t, stable_grow, (uint64_t new_pages), { return ic0_stable64_grow(new_pages); })
 IC0(object, stable_read, (uint64_t offset, uint64_t size), {
-    if (size >> 32) lasm_ic_fail("a read of stable memory larger than a canister's heap");
+    if (size >> 20 >= LASM_IC_MAXIMUM_MEMORY) lasm_ic_fail("a read of stable memory larger than a canister's heap");
     lean_object *a = bytes_of(size); ic0_stable64_read(lean_sarray_cptr(a), offset, size); return a;
 })
 IC0(object, stable_write, (uint64_t offset, borrowed data, uint64_t start, uint64_t size), {

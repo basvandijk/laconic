@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { linkIcProgram, icLinkSettings, icSources } from './ic-link.mjs';
+import { linkIcProgram, icSources } from './ic-link.mjs';
 import { noticesSectionName, targetNotices, withCustomSection } from '../notices.mjs';
 import { foreignOutputError, replaceOutputDirectory } from '../output-directory.mjs';
 
@@ -18,13 +18,14 @@ export const icTargets = {
 };
 
 /** The program's cache identity: the Node build, the edge runtime, the link toolchain, the host's sources and the link settings. */
-export function icProgramKey({ result, edge, toolchain }) {
-  return sha256(JSON.stringify({ schema: 1, target: 'ic', node: result.signature, runtime: edge.identity, settings: icLinkSettings,
+export function icProgramKey({ result, edge, toolchain, settings }) {
+  return sha256(JSON.stringify({ schema: 1, target: 'ic', node: result.signature, runtime: edge.identity, settings,
     toolchain: toolchain?.toolchain ?? null, sources: Object.fromEntries(icSources.map(file => [file, sha256(readFileSync(join(here, file)))])) }));
 }
-const cacheRoot = result => join(dirname(dirname(result.cached)), 'ic');
-export function cachedIcProgram(result, key) {
-  const directory = join(cacheRoot(result), key);
+// A program can be built both ways, with 32-bit and with 64-bit addresses: the last of each is kept.
+const cacheRoot = (result, settings) => join(dirname(dirname(result.cached)), settings.addressBits === 64 ? 'ic-wasm64' : 'ic');
+export function cachedIcProgram(result, key, settings) {
+  const directory = join(cacheRoot(result, settings), key);
   try {
     const meta = JSON.parse(readFileSync(join(directory, 'program.json'), 'utf8'));
     if (meta.key !== key || sha256(readFileSync(join(directory, 'main.wasm'))) !== meta.sha256) return null;
@@ -40,12 +41,12 @@ function removeOldBuilds(result, kept = 4) {
 }
 
 /** Links (on a cache miss) and caches the program. */
-export function linkCachedIcProgram({ result, nodeRuntime, edge, toolchain, key, verbose = false }) {
+export function linkCachedIcProgram({ result, nodeRuntime, edge, toolchain, key, settings, verbose = false }) {
   if (!result.linkWork) throw new Error('The Internet Computer build needs the Node build\'s link inputs (internal error)');
-  const root = cacheRoot(result), directory = join(root, key), staging = join(root, `.${key}.${process.pid}.partial`);
+  const root = cacheRoot(result, settings), directory = join(root, key), staging = join(root, `.${key}.${process.pid}.partial`);
   rmSync(staging, { recursive: true, force: true });
   let link;
-  try { link = linkIcProgram({ toolchain, nodeRuntime, edge, linkWork: result.linkWork, out: join(staging, '.link'), verbose }); }
+  try { link = linkIcProgram({ toolchain, nodeRuntime, edge, linkWork: result.linkWork, out: join(staging, '.link'), settings, verbose }); }
   catch (error) { rmSync(staging, { recursive: true, force: true }); throw error; }
   copyFileSync(link.program, join(staging, 'main.wasm'));
   // LASM_KEEP_LINK_WORK=1 keeps the unoptimized modules, which have function names, for a look at a program's size.
@@ -61,7 +62,7 @@ export function linkCachedIcProgram({ result, nodeRuntime, edge, toolchain, key,
 }
 
 /** Writes the target's output; returns { output, wasm, info }. */
-export function writeIcOutput({ source, projectDirectory, result, edge, program, output, log = console.error, cacheHit = false }) {
+export function writeIcOutput({ source, projectDirectory, result, edge, program, settings, output, log = console.error, cacheHit = false }) {
   const spec = icTargets.ic, destination = resolve(output ?? join(projectDirectory, spec.output));
   if (destination === resolve(projectDirectory) || !relative(destination, source).startsWith('..'))
     throw new Error('The output directory must not contain the Lean sources');
@@ -89,12 +90,12 @@ export function writeIcOutput({ source, projectDirectory, result, edge, program,
   if (candid) writeFileSync(join(staging, 'main.did'), candid);
   writeFileSync(join(staging, 'THIRD_PARTY_NOTICES.txt'), notices);
   const info = { schema: 1, target: 'ic', profile: 'ic', nodeBuildSignature: result.signature, lean: result.lean, edgeRuntime: edge.manifest.files,
-    link: icLinkSettings, programKey: program.meta.key, entries: program.meta.entries, metadata: program.meta.metadata.map(section => section.name),
+    link: settings, programKey: program.meta.key, entries: program.meta.entries, metadata: program.meta.metadata.map(section => section.name),
     wasm: 'main.wasm', sha256: sha256(wasm), compressedSha256: sha256(compressed) };
   writeFileSync(join(staging, 'build-info.json'), JSON.stringify(info, null, 2) + '\n');
   replaceOutputDirectory(staging, destination);
   const file = join(destination, 'main.wasm'), shown = path => relative(process.cwd(), path) || path;
   log(`${cacheHit ? 'Reused' : 'Built'} ${shown(source)} for ${spec.label}: ${shown(file)} (${(wasm.length / 1048576).toFixed(2)} MiB, `
-    + `${(compressed.length / 1048576).toFixed(2)} MiB compressed)`);
+    + `${(compressed.length / 1048576).toFixed(2)} MiB compressed${settings.addressBits === 64 ? '; 64-bit addresses' : ''})`);
   return { output: destination, wasm: file, info };
 }

@@ -119,15 +119,9 @@ test('the subnet, and random bytes', async () => {
   assert.notDeepEqual(first, second);
 });
 
-/** The request that a canister is waiting for. */
-const outcall = async () => {
-  for (let i = 0; i < 20; i++) { const [request] = await ic.httpRequests(); if (request) return request; await ic.tick(); }
-  throw new Error('no request was made');
-};
-
 test('a request over HTTP, whose response a method of the canister transforms', async () => {
   const call = await c.submit.fetch('https://example.com/');
-  const request = await outcall();
+  const request = await ic.outcall();
   assert.equal(request.url, 'https://example.com/');
   assert.equal(request.max_response_bytes, 2000);
   await ic.answerHttpRequest(request, { status: 201, headers: [['date', 'today']], body: 'Hello' });
@@ -137,15 +131,13 @@ test('a request over HTTP, whose response a method of the canister transforms', 
 
 test('a response to a canister that has been upgraded does no harm', async () => {
   const c = await ic.deploy(program);
-  const old = await c.submit.fetch('https://old.example/'), oldRequest = await outcall();
+  const old = await c.submit.fetch('https://old.example/'), oldRequest = await ic.outcall();
   await c.upgrade();
-  const other = await c.submit.fetch('https://new.example/');
-  let requests = [];
-  while (requests.length < 2) { await ic.tick(); requests = await ic.httpRequests(); }
+  const other = await c.submit.fetch('https://new.example/'), otherRequest = await ic.outcall('https://new.example/');
   await ic.answerHttpRequest(oldRequest, { body: 'old' });
   await assert.rejects(old.result(), failure(/does not know/));
   assert.equal(await c.getAnswers(), 0n);
-  await ic.answerHttpRequest(requests.find(r => r.url === 'https://new.example/'), { body: 'new' });
+  await ic.answerHttpRequest(otherRequest, { body: 'new' });
   assert.deepEqual((await other.result()).body, new Uint8Array(Buffer.from('new!')));
   assert.equal(await c.getAnswers(), 1n);
 });
@@ -154,17 +146,15 @@ test('a response to a canister whose state is again that of a snapshot does no h
   const c = await ic.deploy(program);
   const manage = (method, fields, arg, result) => ic.manage(method, IDL.Record(fields), arg, result, { effective: { CanisterId: Buffer.from(c.id.toUint8Array()).toString('base64') } });
   const first = await c.submit.fetch('https://first.example/');
-  await ic.answerHttpRequest(await outcall(), { body: 'first' });
+  await ic.answerHttpRequest(await ic.outcall(), { body: 'first' });
   await first.result();
   const { id } = await manage('take_canister_snapshot', { canister_id: IDL.Principal, replace_snapshot: IDL.Opt(IDL.Vec(IDL.Nat8)) }, { canister_id: c.id, replace_snapshot: [] }, IDL.Record({ id: IDL.Vec(IDL.Nat8) }));
-  const old = await c.submit.fetch('https://old.example/'), oldRequest = await outcall();
+  const old = await c.submit.fetch('https://old.example/'), oldRequest = await ic.outcall();
   await manage('load_canister_snapshot', { canister_id: IDL.Principal, snapshot_id: IDL.Vec(IDL.Nat8) }, { canister_id: c.id, snapshot_id: id });
-  const other = await c.submit.fetch('https://new.example/');
-  let requests = [];
-  while (requests.length < 2) { await ic.tick(); requests = await ic.httpRequests(); }
+  const other = await c.submit.fetch('https://new.example/'), otherRequest = await ic.outcall('https://new.example/');
   await ic.answerHttpRequest(oldRequest, { body: 'old' });
   await assert.rejects(old.result(), failure(/does not know/));
-  await ic.answerHttpRequest(requests.find(r => r.url === 'https://new.example/'), { body: 'new' });
+  await ic.answerHttpRequest(otherRequest, { body: 'new' });
   assert.deepEqual((await other.result()).body, new Uint8Array(Buffer.from('new!')));
   assert.equal(await c.getAnswers(), 2n);
 });
@@ -174,7 +164,7 @@ test('what a request costs, and one that cannot be made', async () => {
   const costs = [];
   for (const seconds of [60n, 5n]) {
     const call = await c.submit.request(args, seconds);
-    const request = await outcall();
+    const request = await ic.outcall();
     await ic.answerHttpRequest(request, { body: 'x' });
     const [response, cost] = await call.result();
     assert.equal(response.Ok.status, 200n);
@@ -188,7 +178,7 @@ test('what a request costs, and one that cannot be made', async () => {
 
 test('a request for which each node gives its own response', async () => {
   const call = await c.submit.flexible({ url: 'https://example.com/', max_response_bytes: [1000n], method: { get: null }, headers: [], body: [], transform: [], replication: [] });
-  const request = await outcall();
+  const request = await ic.outcall();
   assert.deepEqual(request.replication, { Flexible: { total_requests: 13, min_responses: 9, max_responses: 13 } });
   const bodies = Array.from({ length: 13 }, (_, i) => `node ${i}`);
   await ic.answerFlexibleHttpRequest(request, bodies.map(body => ({ body })));

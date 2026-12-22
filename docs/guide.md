@@ -528,8 +528,13 @@ trees for that yet.
 
 ## A lot of data
 
-What `state` holds is in the heap, which has 4 GiB, and is copied in upgrades. Stable memory has 500 GiB and
-stays where it is. It is divided into regions, which are byte arrays that grow:
+What `state` holds is in the heap, which has 4 GiB (3 until the setting `wasm_memory_limit` is raised), and an
+upgrade has to copy it. The old version writes each variable to stable memory as a Candid message, which it
+first makes in the heap, and the new one reads it. The heap has room for that with about 250 MiB of data (500 in
+byte arrays of 1 MiB or more), and the 300 billion instructions of an upgrade are enough for some millions of
+entries of a map. A canister with more goes on, but can no longer be upgraded without losing its state. So what
+can grow without limit belongs into stable memory, which has 500 GiB and stays where it is. It is divided into
+regions, which are byte arrays that grow:
 
 ```lean
 def log : Region := region 0
@@ -545,6 +550,31 @@ state length : Nat := 0
 
 The regions are laid out as by `MemoryManager` of the Rust library `ic-stable-structures`, so a canister in
 Rust can be upgraded to one in Lean and keep them. There are no maps in stable memory yet.
+
+**A larger heap.** With 64-bit addresses a canister can have a heap of 18 GiB. That takes an option of the build,
+and a setting of the canister, without which updates stop at 3 GiB. Both are in `icp.yaml`:
+
+```yaml
+    build:
+      steps:
+        - type: script
+          commands:
+            - lake exe ic build --wasm64
+            - cp build/Main/main.wasm.gz "$ICP_WASM_OUTPUT_PATH"
+    settings:
+      wasm_memory_limit: 16gib
+```
+
+The code stays the same, and an upgrade can change a canister from one to the other. (To go back, also write
+`wasm_memory_limit: 3gib`: `icp` does not change a setting that is missing in the file.) One message can touch
+6 GiB of the heap, so an upgrade can copy at most about twice as much as before. So this is for work that needs
+much memory, and for data that an upgrade does not copy, such as an index in `transient state` that is made
+again from a region, by a timer in many steps: one message has too few instructions for gigabytes. Local
+networks may still have the former limit, 6 GiB.
+
+And instructions cost twice as many cycles, except in installations and upgrades. A transfer in
+[Ledger.lean](../examples/Ledger.lean) costs 10 to 14 million cycles instead of 8.5 to 10.4, of which 6.2 are the
+price of any message from a user.
 
 ## Proofs
 
@@ -613,15 +643,20 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
 - Loops can have any number of rounds, but recursion takes stack, of which there are 5 MiB. They are enough
   for about 100,000 levels of a simple function, and for 20,000 of one that can `await`. Some functions of the
   standard library recurse too, such as `List.sum`.
-- An update costs 5 million cycles, 1.2 million more if a user sends it, and one for each instruction. In
-  small messages most of these are for memory: 80,000 instructions for each block of 64 KiB that is touched,
-  and in updates as many again for each that is changed. A query that does nothing takes half a million, a
-  transfer in [Ledger.lean](../examples/Ledger.lean) two to four million.
+- An update costs 5 million cycles, 1.2 million more if a user sends it, and one for each instruction (two
+  [with 64-bit addresses](#a-lot-of-data)). In small messages most of these are for memory: 80,000
+  instructions for each block of 64 KiB that is touched, and in updates as many again for each that is
+  changed. A query that does nothing takes half a million, a transfer in
+  [Ledger.lean](../examples/Ledger.lean) two to four million.
+- A GiB of memory costs 10 trillion cycles a year. The heap stays as large as it ever was until the next upgrade.
 - A message can have 2 MiB; calls between canisters on the same subnet 10 MiB; the answer of a query 3 MiB.
 - A small canister takes 0.6 MiB (0.16 compressed), a ledger 1 MiB (0.23). Most of the first is Lean's
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
   does that, while `let a ← x.get; x.set (a.push b)` copies all of it.
+- A `ByteArray` or `String` of 8 to 64 KB takes about 76 KiB of the heap, and a larger one up to 2.5 times its
+  size. One that was put together with `++` has room for up to twice its content, and takes as much as one of
+  that size.
 - There is one thread, no files and no sockets, and `IO.sleep` traps. `IO.println` prints to the log.
 - Every node has to compute the same, so `IO.rand` gives numbers that everybody can predict, and
   `IO.getRandomBytes` is an error. Use `rawRand`.

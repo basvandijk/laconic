@@ -78,8 +78,15 @@ Most edits put the target into lists. Two change what Lasm does for all its targ
 - *Compiling.* The C files of a program are compiled at the same time and not one after the other, and
   programs share the results, since the canisters of a project use the same library.
 
-**32 bits.** Lasm compiles to 64-bit WebAssembly. The replica runs that as well, but charges twice as much for
-its instructions, so the target lowers it to 32 bits. That limits the heap to 4 GiB.
+**32 or 64 bits.** Lasm compiles to 64-bit WebAssembly, and the target lowers that to 32 bits unless it is told
+not to (`--wasm64`). The network runs both. It gives a 64-bit canister a heap of 18 GiB instead of 4, but charges
+twice as much for its instructions (see [Costs](#costs)), so 32 bits are the default. An upgrade can change
+from one to the other, since nothing that outlasts it depends on the size of an address: not the saved state,
+and not what the system knows of open calls.
+
+The 18 GiB are new. Until [December 2026](https://github.com/dfinity/ic/commit/4f8e8c0243b9eff0dc60eef8c8440ea9c099a0f3)
+there were 6, as there still are in PocketIC 16.1.0 and in the network's documentation. The module declares no
+maximum of its own.
 
 **Other ways** would have been more work, for us or for users. A code generator of our own, from Lean's
 intermediate language to WebAssembly, would still need a runtime, which is the larger part. Lean code as a
@@ -201,7 +208,12 @@ mistyped name would erase it.
 There is one trap to know of. Saving itself can fail, if there is too much state for the 300 billion
 instructions of an upgrade, or for the heap. Then the canister cannot be upgraded without losing its state. In
 [Ledger.lean](../examples/Ledger.lean) an account takes about 30,000 of them, nearly all for building the map
-again, so there can be some millions of accounts. What can grow without limit belongs into a `Region`.
+again, so there can be some millions of accounts. Large byte arrays take few instructions, but much of the heap:
+the message with a variable is made there, in an array that is copied into one of twice the size when it is full.
+In tests, upgrades with an array of files failed from 600 MiB on if the files had been put together from pieces,
+which leaves them room for twice their size, and from 650 on if not. With 64-bit addresses they failed from
+1,000 on. And 300 MiB in files of 9 KiB need more than the 3 GiB that the setting `wasm_memory_limit` allows at
+first, since each of these takes 76 KiB of the heap. What can grow without limit belongs into a `Region`.
 
 Stable memory is divided into regions as by the `MemoryManager` of
 [ic-stable-structures](https://github.com/dfinity/stable-structures), and the saved state is in region 254. If
@@ -257,7 +269,9 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
   other data, or more of it.
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
   canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
-  library, by the `.did` file that the canister has.
+  library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
+  64-bit addresses. [wasm64.test.mjs](../tests/wasm64.test.mjs) has both kinds: it fills their heaps, and
+  upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
   canister is built as it says, installed and upgraded.
 
@@ -266,14 +280,19 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 On a subnet of 13 nodes an instruction costs one cycle. An update that a user sends costs 6.2 million cycles
 before it begins, and 2,000 for each byte of the message. With all of this:
 
-| | Million cycles |
-| --- | --- |
-| `add` in [Counter.lean](../examples/Counter.lean) | 7.5 |
-| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.5 |
-| … with 100,000 accounts | 10.6 |
-| an upgrade of this ledger with 100,000 accounts to a new version | 8,500 |
+| Million cycles | 32 bits | 64 bits |
+| --- | --- | --- |
+| `add` in [Counter.lean](../examples/Counter.lean) | 7.5 | 8.6 |
+| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.5 | 10.2 |
+| … with 100,000 accounts | 10.4 | 14.1 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 8,500 | 8,200 |
 
-Of the upgrade, 5,000 are for compiling the new module, 500 for sending it, and 3,000 for the state.
+Of the upgrade, 5,000 are for compiling the new module, 500 for sending it, and 3,000 for the state. The 64-bit
+module is smaller, which saves 300.
+
+With 64-bit addresses an instruction costs two cycles, except in installations and upgrades. The same work
+takes as many instructions, within 2%. An access to memory counts as two of them in a 64-bit module and as one in
+a 32-bit module, but there it needs another one before it, which makes 32 bits of the address.
 
 And reading a message, and adding up what is in it:
 

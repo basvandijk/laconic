@@ -10,12 +10,15 @@ namespace IC.Tool
 
 def usage : String := "Usage: lake exe ic <command>
 
-build [<file>] [--output <directory>] [--verbose]
+build [<file>] [--output <directory>] [--wasm64] [--verbose]
     Compiles a canister, whose main file is <file> (Main.lean) and ends with `export_canister`.
     It writes to <directory> (build/<name of the file>, next to the lakefile):
       main.wasm      the canister's module, with its interface as metadata
       main.wasm.gz   the same, compressed
       main.did       its interface
+    With --wasm64 the canister has 64-bit addresses: its instructions cost twice as many cycles,
+    and it can have a heap of 18 GiB instead of 4, once its setting wasm_memory_limit (3 GiB at
+    first) is raised.
 
 import <file.did> [--name <Name>] [--output <File.lean>]
     Writes Lean code for the interface of another canister: its types, and functions that call its
@@ -26,7 +29,7 @@ help
 
 Environment, for build:
     LACONIC_CACHE  where the compiler is installed (a directory in the user's cache)
-    LACONIC_LASM   an installed @lasm/cli with the target, to use instead"
+    LACONIC_LASM   an installed @lasm/cli with this version's target, to use instead"
 
 /-- A mistake of the user, with what to do about it. -/
 private def fail (message : String) : IO α := throw (.userError message)

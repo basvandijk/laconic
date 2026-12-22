@@ -266,17 +266,19 @@ void lasm_ic_start(void) {
  * The response may come after an upgrade, to a module that did not make the call, or after the canister
  * has gone back to a snapshot, and then the heap knows nothing of it. So that this does no harm, the
  * three callbacks have the first places in the table of every canister (lasm_ic_slots.c, linked first),
- * and the argument is not an address but the number of the call, which is looked up. */
+ * and the argument is not an address but the number of the call, which is looked up. It has the type of an
+ * address, and 32 bits also in a 64-bit module, so an upgrade can change from one to the other. */
+typedef LASM_IC_ADDRESS address;
 
 /* What the replica does with a callback. ic-link.mjs exports this while wasm-opt runs, which would
  * otherwise conclude that nobody calls a function of this type and drop its code. */
-__attribute__((export_name("lasm_ic_callback"))) void lasm_ic_callback(void (*callback)(uint32_t), uint32_t number) { callback(number); }
+__attribute__((export_name("lasm_ic_callback"))) void lasm_ic_callback(void (*callback)(address), address number) { callback(number); }
 
 typedef struct call { struct call *next; uint32_t number; lean_object *reply, *reject, *cleanup; } call;
 static call *open_calls[64]; /* by the low bits of their numbers */
 static call *unperformed;
 
-static call **find_call(uint32_t number) {
+static call **find_call(address number) {
     call **at = &open_calls[number % 64];
     while (*at && (*at)->number != number) at = &(*at)->next;
     return at;
@@ -299,7 +301,7 @@ static void release(call *c) { lean_dec(c->reply); lean_dec(c->reject); lean_dec
 
 /* Runs one of a call's callbacks and releases the others. When it traps, the memory
  * it changed is as it was before, and on_cleanup still finds the call. */
-static void run_callback(uint32_t number, int which) {
+static void run_callback(address number, int which) {
     call **at = find_call(number), *c = *at;
     if (!c) {
         if (which == 2) return;
@@ -311,9 +313,9 @@ static void run_callback(uint32_t number, int which) {
     release(c);
     finish(lean_apply_1(action, lean_box(0)));
 }
-void lasm_ic_on_reply(uint32_t number) { run_callback(number, 0); }
-void lasm_ic_on_reject(uint32_t number) { run_callback(number, 1); }
-void lasm_ic_on_cleanup(uint32_t number) { run_callback(number, 2); }
+void lasm_ic_on_reply(address number) { run_callback(number, 0); }
+void lasm_ic_on_reject(address number) { run_callback(number, 1); }
+void lasm_ic_on_cleanup(address number) { run_callback(number, 2); }
 
 static void discard_unperformed(void) { if (unperformed) release(unperformed); unperformed = NULL; }
 void lasm_ic_call_new_oneway(const void *callee, size_t callee_size, const void *name, size_t name_size) {
@@ -344,7 +346,7 @@ uint32_t lasm_ic_call_perform(void) {
  * export): the custom sections that `lasm_ic_metadata` lists, an
  * `Array (String × ByteArray)` or an IO action returning one. */
 extern lean_object *lasm_ic_metadata(void) __attribute__((weak));
-__attribute__((export_name("lasm_ic_describe"))) uint32_t lasm_ic_describe(void) {
+__attribute__((export_name("lasm_ic_describe"))) address lasm_ic_describe(void) {
     if ((uintptr_t)lasm_ic_on_reply != 1 || (uintptr_t)lasm_ic_on_reject != 2 || (uintptr_t)lasm_ic_on_cleanup != 3)
         lasm_ic_fail("the callbacks are not in the first places of the table (lasm_ic_slots.c)");
     lasm_ic_start();
@@ -368,7 +370,7 @@ __attribute__((export_name("lasm_ic_describe"))) uint32_t lasm_ic_describe(void)
             put(&length, 4); put(lean_sarray_cptr(content), length);
         }
     }
-    static uint32_t described[2];
-    described[0] = (uint32_t)(uintptr_t)response; described[1] = (uint32_t)response_size;
-    return (uint32_t)(uintptr_t)described;
+    static address described[2];
+    described[0] = (address)(uintptr_t)response; described[1] = (address)response_size;
+    return (address)(uintptr_t)described;
 }

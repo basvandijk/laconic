@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { output, project, together } from './compile.mjs';
+import { output, project, together, wasm64 } from './compile.mjs';
 import { failure, load, replica } from './replica.mjs';
 
 /** Runs a program, and gives all that it prints. */
@@ -23,7 +23,7 @@ const directory = (name, files) => {
   return path;
 };
 
-const ic = await replica();
+const ic = await replica(), options = wasm64 ? ['--wasm64'] : [];
 
 test('every chapter compiles, as a canister of its own', async () => {
   const problems = [], path = directory('chapters', {});
@@ -50,7 +50,7 @@ const install = async (name, main) => {
   assert.ok(lakefile.includes(published));
   const path = directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../.."\n'), 'Main.lean': main });
   rmSync(join(path, 'build'), { recursive: true, force: true });
-  await run(path, 'lake', 'exe', 'ic', 'build');
+  await run(path, 'lake', 'exe', 'ic', 'build', ...options);
   return ic.deploy(await load(name, join(path, 'build/Main')));
 };
 
@@ -78,9 +78,7 @@ describe('canisters', { concurrency: true }, () => {
     const [, [main]] = chapters(guide).find(([title]) => title === 'What the system can do for you');
     const c = await install('web', main);
     for (const [body, result] of [['{"name": "x", "price": 12.5}', 12.5], ['{}', /that is not a price: property not found: price/], ['<html>', /that is not a price: /]]) {
-      const call = await c.submit.price();
-      let request;
-      while (!(([request] = await ic.httpRequests()), request)) await ic.tick();
+      const call = await c.submit.price(), request = await ic.outcall();
       await ic.answerHttpRequest(request, { headers: [['date', 'today']], body });
       if (typeof result === 'number') assert.equal(await call.result(), result); else await assert.rejects(call.result(), failure(result));
     }
@@ -94,7 +92,7 @@ describe('canisters', { concurrency: true }, () => {
     // The declarations and the metadata from further below come before `main`.
     const main = code[0].replace(/^def main/m, () => `${all.slice(1).join('\n')}\ndef main`);
     const path = directory('bare', { 'lean-toolchain': read('lean-toolchain'), 'lakefile.toml': 'name = "bare"\n\n[[lean_lib]]\nname = "Main"\n', 'Main.lean': main });
-    await run(path, process.execPath, join(project, 'lasm/ic.mjs'), 'build', '--output', join(path, 'ic'));
+    await run(path, process.execPath, join(project, 'lasm/ic.mjs'), 'build', '--output', join(path, 'ic'), ...options);
     const bare = await ic.deploy(await load('bare', join(path, 'ic')));
     assert.equal(await bare.greet(), 'Hello');
   });

@@ -15,7 +15,9 @@ on.
 | `main` | Runs when the canister is installed and when it is upgraded, before anything else |
 | Imports | functions of `ic0` |
 
-`--output DIR` puts the files into `DIR` instead.
+`--output DIR` puts the files into `DIR` instead. `--wasm64` makes a module with
+64-bit addresses, for a heap of more than 4 GiB (see
+[Memory](#what-the-runtime-does)).
 
 ## Quick start
 
@@ -106,9 +108,14 @@ the parts of a canister that do not use them can be tested on Node.
 - **Not available.** Files, processes, sockets, signals and random bytes are
   `IO` errors. Every node of a subnet has to compute the same, so randomness has
   to come from the management canister (`raw_rand`).
-- **Memory.** The module has a 32-bit memory of up to 4 GiB, and a stack of 1
-  MiB for what C code takes the address of. How deep a recursion can be is
-  decided by the replica's own limit.
+- **Memory.** The module has 32-bit addresses and a heap of up to 4 GiB, or
+  with `--wasm64` 64-bit addresses and up to 18 GiB. Those are the network's
+  limits. The canister's setting `wasm_memory_limit` stops updates earlier: at
+  3 GiB, unless it is raised. The network charges twice as much for the
+  instructions of a 64-bit module, except when it is installed or upgraded. An
+  upgrade can change a canister from one to the other. The stack for what C code
+  takes the address of has 1 MiB. How deep a recursion can be is decided by the
+  replica's own limit.
 
 ## Responses after an upgrade
 
@@ -147,8 +154,7 @@ in the place of the JavaScript one:
    and the libraries into a wasm64 module. The libraries are the ones that every
    other target uses: there is no build of Lean's runtime for this target alone.
 2. `wasm-opt` removes atomics and exceptions, which the replica refuses, and
-   lowers the memory and the table to 32 bits. The replica would also run a
-   wasm64 module, but charges twice as much for its instructions.
+   lowers the memory and the table to 32 bits, unless `--wasm64` is given.
 3. The metadata is read (see above).
 4. `wasm-opt -O3` optimizes the module, and the link checks that it imports only
    functions of `ic0`.

@@ -9,10 +9,14 @@ export const project = dirname(dirname(fileURLToPath(import.meta.url)));
 export const output = join(project, 'tests', 'build');
 const execute = promisify(execFile);
 
+/** Do the canisters of the tests have 64-bit addresses? */
+export const wasm64 = process.env.WASM64 === '1';
+
 /** Compiles `<directory>/<name>.lean`, unless nothing has changed. Gives the directory of its files. */
-export async function compile(name, directory = 'tests/canisters') {
-  const files = join(output, name);
-  try { await execute(process.execPath, ['lasm/ic.mjs', 'build', `${directory}/${name}.lean`, '--output', files], { cwd: project, maxBuffer: 1 << 26 }); }
+export async function compile(name, directory = 'tests/canisters', options = { wasm64 }) {
+  const files = join(output, ...(options.wasm64 ? ['wasm64'] : []), name);
+  const args = ['lasm/ic.mjs', 'build', `${directory}/${name}.lean`, '--output', files, ...(options.wasm64 ? ['--wasm64'] : [])];
+  try { await execute(process.execPath, args, { cwd: project, maxBuffer: 1 << 26 }); }
   catch (error) { throw new Error(`${directory}/${name}.lean does not compile:\n${error.stdout}${error.stderr}`); }
   return files;
 }

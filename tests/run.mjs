@@ -1,12 +1,13 @@
 // All tests.
 //   node tests/run.mjs              all
 //   node tests/run.mjs calls types  only tests/calls.test.mjs and tests/types.test.mjs
+//   WASM64=1 node tests/run.mjs     with canisters that have 64-bit addresses
 // They need Lean (elan), Node.js 24, the packages of `npm ci --prefix tests`, and PocketIC: the
 // program `pocket-ic` in the PATH, or the one that POCKET_IC_BIN names. `nix develop` has all but the packages.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compile, project, together } from './compile.mjs';
+import { compile, project, together, wasm64 } from './compile.mjs';
 
 const run = (program, args) => new Promise((resolve, reject) => {
   const child = spawn(program, args, { cwd: project, stdio: 'inherit' });
@@ -31,8 +32,9 @@ try {
     await run('lake', ['test']);
   });
   const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');
-  const canisters = [...lean('tests/canisters'), ...lean('examples')].filter(({ name }) => sources.includes(`'${name}'`));
-  await phase(`${canisters.length} canisters`, () => together(canisters.map(({ name, directory }) => () => compile(name, directory))));
+  const canisters = [...lean('tests/canisters'), ...lean('examples')].filter(({ name }) => sources.includes(`'${name}'`))
+    .flatMap(file => (sources.includes(`both('${file.name}')`) ? [false, true] : [wasm64]).map(wasm64 => ({ ...file, wasm64 })));
+  await phase(`${canisters.length} canisters`, () => together(canisters.map(({ name, directory, wasm64 }) => () => compile(name, directory, { wasm64 }))));
   await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests', file))]));
 } catch (error) {
   console.error(`${error.message}`);
