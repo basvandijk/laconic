@@ -135,9 +135,10 @@ end Other
   let failing ← start (await (Other.addThenFail other 0))
   note "everything has started"
   let failed ← try await failing; pure "?" catch _ => pure "failed"
+  let b ← await b
   let (c, d) ← both (await (Other.add other 1000)) (return 5)
   -- A future can be awaited more than once.
-  return args((← await a) + (← await a) + (← await b) + c + d, failed)
+  return args((← await a) + (← await a) + b + c + d, failed)
 
 /-- Traps after the first of two responses. The other one comes later. -/
 @[update] def trapsAmongMany (other : Principal) : Update Unit := do

@@ -40,7 +40,9 @@ test('other messages come between the parts of a method (2, 4)', async () => {
   const [a, , c] = await three();
   const calls = [await a.submit.around(c.id, 'first'), await a.submit.around(c.id, 'second')];
   for (const call of calls) await call.result();
-  assert.deepEqual(await a.getEvents(), ['first begins', 'second begins', 'first ends', 'second ends']);
+  // Nothing says which of the two messages is executed first, or gets its answer first.
+  const events = await a.getEvents();
+  assert.deepEqual([events.slice(0, 2).sort(), events.slice(2).sort()], [['first begins', 'second begins'], ['first ends', 'second ends']]);
 });
 
 test('calls of one canister by another arrive in their order (3)', async () => {

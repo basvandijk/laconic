@@ -31,7 +31,9 @@ export async function startServer({ binary = process.env.POCKET_IC_BIN || 'pocke
   let errors = '', failure;
   server.on('error', error => { failure = error; });
   server.stderr.on('data', data => { errors = (errors + data).slice(-20000); if (showLogs) process.stderr.write(data); });
-  const close = () => { server.kill('SIGTERM'); rmSync(directory, { recursive: true, force: true }); };
+  /** What the server says about itself when it has failed. Then it does not react to SIGTERM. */
+  const panic = () => errors.match(/^thread .* panicked at .*(\n.*)?/m)?.[0];
+  const close = () => { server.kill(panic() ? 'SIGKILL' : 'SIGTERM'); rmSync(directory, { recursive: true, force: true }); };
   let port;
   for (let i = 0; !port; i++) {
     if (failure || server.exitCode !== null || i > 1000) {
@@ -42,7 +44,7 @@ export async function startServer({ binary = process.env.POCKET_IC_BIN || 'pocke
     await sleep(10);
     try { const text = readFileSync(portFile, 'utf8'); if (text.endsWith('\n')) port = Number(text); } catch { /* not yet */ }
   }
-  return { url: `http://127.0.0.1:${port}`, errors: () => errors, close };
+  return { url: `http://127.0.0.1:${port}`, errors: () => errors, panic, close };
 }
 
 const subnet = { state_config: 'New', dts_flag: 'Enabled', instruction_config: 'Production', cost_schedule: 'Normal' };
@@ -51,6 +53,7 @@ export class PocketIc {
   static async create(server, { applicationSubnets = 1, nns = false, withKeys = false, config } = {}) {
     const pic = new PocketIc();
     pic.url = server.url;
+    pic.panic = server.panic;
     const created = await pic.request('POST', '/instances', { subnet_config_set: { nns: nns ? subnet : undefined,
       // Canisters get the keys of the Internet Identity subnet on the others as well.
       ii: withKeys ? subnet : undefined,
@@ -65,22 +68,23 @@ export class PocketIc {
   async request(method, path, body) {
     const options = { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined
       : JSON.stringify(body, (_, value) => typeof value === 'bigint' ? JSON.rawJSON(value.toString()) : value) };
-    for (;;) {
-      const response = await fetch(this.url + path, options);
-      const text = await response.text();
-      const parsed = text ? JSON.parse(text, (_, value, context) => typeof value === 'number' && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source) ? BigInt(context.source) : value) : null;
-      if (response.status === 200 || response.status === 201) return parsed;
-      if (response.status === 409) { await sleep(5); continue; }
-      if (response.status === 202) {
-        for (;;) {
-          const state = await fetch(`${this.url}/read_graph/${parsed.state_label}/${parsed.op_id}`);
-          const stateText = await state.text();
-          if (state.status === 200 && stateText !== 'null') return JSON.parse(stateText);
-          await sleep(5);
-        }
-      }
-      throw new Error(`PocketIC ${method} ${path}: HTTP ${response.status} ${text}`);
+    let status, text;
+    const ask = async (path, options) => { const response = await fetch(this.url + path, options); status = response.status; text = await response.text(); };
+    const wait = async () => {
+      const panic = this.panic();
+      if (panic) throw new Error(`PocketIC ${method} ${path}: ${panic}`);
+      await sleep(5);
+    };
+    await ask(path, options);
+    // The server is at another request.
+    while (status === 409) { await wait(); await ask(path, options); }
+    if (status === 202) {
+      // This one takes long. Its result has an address, where nothing is found until it is there.
+      const { state_label, op_id } = JSON.parse(text);
+      do { await wait(); await ask(`/read_graph/${state_label}/${encodeURIComponent(op_id)}`); } while (status === 404);
     }
+    if (status !== 200 && status !== 201) throw new Error(`PocketIC ${method} ${path}: HTTP ${status} ${text}`);
+    return text ? JSON.parse(text, (_, value, context) => typeof value === 'number' && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source) ? BigInt(context.source) : value) : null;
   }
   post(path, body = {}) { return this.request('POST', this.instance + path, body); }
 

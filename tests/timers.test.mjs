@@ -28,6 +28,7 @@ test('timers that are due at once run in the order of their times', async () => 
   await c.several();
   await ic.advance(5n * second);
   await ic.ticks(3);
+  // Their calls are made in this order. The responses come in the same one here, which nothing promises.
   assert.deepEqual((await c.getEvents()).slice(1), ['first', 'second', 'third']);
 });
 
