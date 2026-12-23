@@ -74,6 +74,10 @@ def anyNumbers (seed rounds : Nat) : IO Unit := do
     g := g'
     discard <| Tests.Codec.check s ⟨("DIDL".toUTF8.toList ++ before ++ bytes).toArray⟩ fuel {}
 
+/-! In explanations a number of a million digits is not written out. -/
+
+#guard [1000, -1000, 2 ^ 256 - 1, 2 ^ 256, -(2 ^ 300) - 1].map shown == ["1000", "-1000", toString (2 ^ 256 - 1), "about 2^256", "about -2^300"]
+
 /-! ## Principals -/
 
 def principals : Gen (Option String) := do

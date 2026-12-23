@@ -175,14 +175,14 @@ def refuseRest (why : Mismatch) (input : Input) (wire : Slot) (n pos fuel : Nat)
     | .mismatch why pos fuel => refuseRest (.at (.name "[]") why) input wire n pos fuel
     | .error e => .error e
 
-/-- The type of a vector's elements, and how many the one at `pos` has. -/
+/-- The type of a vector's elements, and how many the one at `pos` has (`readCount`). -/
 @[inline] def vectorHeader (input : Input) (wire : Slot) (stall pos fuel : Nat)
     (k : (element : Slot) → (n pos fuel : Nat) → Result α) : Result α :=
   let other (_ : Unit) := refuse (.expected "vec" wire) input wire stall pos fuel
   match wire with
   | .ref i => match input.table[i]! with
     | .vec element =>
-      if fuel = 0 then .error (tooManyValues pos) else match readNat input.bytes pos with
+      if fuel = 0 then .error (tooManyValues pos) else match readCount input.bytes pos with
         | .ok n pos => k element n pos (fuel - 1)
         | .error e => .error e
     | _ => other ()

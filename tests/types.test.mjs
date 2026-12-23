@@ -122,6 +122,27 @@ test('values that are 7,200 levels deep', async () => {
   assert.equal(await readNest(c.id, 7200, 1), 'a nest');
 });
 
+test('sizes and indices with a million digits', async () => {
+  // To count down from such a number, or to write it into the error, would take more than the 5 billion instructions of a query.
+  // The field `more`, which the canister does not know, comes before `known`.
+  const known = [...new Uint8Array(IDL.encode([IDL.Record({ known: IDL.Nat, more: IDL.Vec(IDL.Nat) })], [{ known: 7n, more: [] }]))].slice(4, -2);
+  const end = /at byte 1900000: S?LEB128 runs past the end/;
+  // What comes before the number, the error, the number's last digit, and what comes after it, again and again.
+  for (const [method, start, error, last = 1, after = [0]] of [
+    ['text', [0, 1, 0x71], /: about 2\^6300000 bytes run past the end/], ['blob', [1, 0x6d, 0x7b, 1, 0], /at byte 1900000: 1 bytes run past the end/],
+    ['principal', [0, 1, 0x68, 1], /a principal of about 2\^6300000 bytes/], ['known', known, end],
+    ['error', [1, 0x6b, 1, 5, 0x7f, 1, 0], /variant index about 2\^6300000 /], ['lists', [1, 0x6d, 0x7c, 2, 0, 0], end],
+    // In the header: the numbers of types, of values and of fields, two opcodes, and the id of a field.
+    ['nat', [], end, 1, [0x6e, 0x7d]], ['nat', [0], end], ['nat', [1, 0x6c], end, 1, [0, 0x7f]], ['nat', [0, 1], /opcode about -2\^6300000 where/, 0x7e],
+    ['nat', [1], /opcode about 2\^6300000 is/], ['nat', [1, 0x6c, 1], /field id about 2\^6300000 /]]) {
+    const message = new Uint8Array(1_900_000), before = [...new TextEncoder().encode('DIDL'), ...start], next = before.length + 900_001;
+    message.fill(255, before.length, next - 1).set(before);
+    message[next - 1] = last;
+    for (let i = next; i < message.length; i++) message[i] = after[(i - next) % after.length];
+    await assert.rejects(ic.query(c.id, method, message), error, `${method} ${start}`);
+  }
+});
+
 test('the values are the same in Lean', async () => {
   const numbers = { n8: 255, n16: 65535, n32: 4294967295, n64: 18446744073709551615n, i8: -128, i16: -32768, i32: -2147483648, i64: -9223372036854775808n,
     f32: 0.5, f64: -1.25, nat: 10n ** 30n, int: -(10n ** 30n), bool: true };

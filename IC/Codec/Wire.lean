@@ -36,6 +36,11 @@ inductive Read (α : Type) where
 @[noinline] def Read.fail (position : Nat) (rejection : Rejection) (message : String) : Read α :=
   .error { position, rejection, message }
 
+/-- A number in an explanation. One of a million digits is not written out, which would take long. -/
+def shown (n : Int) : String :=
+  let bits := n.natAbs.log2
+  if bits < 256 then toString n else s!"about {if n < 0 then "-" else ""}2^{bits}"
+
 @[inline] def readByte (bs : ByteArray) (pos : Nat) : Read UInt8 :=
   if h : pos < bs.size then .ok bs[pos] (pos + 1)
   else .fail pos .endOfInput "unexpected end of input"
@@ -83,6 +88,11 @@ def readNat (bs : ByteArray) (pos : Nat) : Read Nat :=
     | some last => .ok (lebDigits bs pos (last + 1)) (last + 1)
     | none => .fail pos .endOfInput "LEB128 runs past the end of the input"
 
+/-- How many items follow. Nobody can read 2^63 of them, so a larger number means the same. It could have a million
+digits, and to count down from it would take long. -/
+def readCount (bs : ByteArray) (pos : Nat) : Read Nat :=
+  readShort bs pos (fun digits _ next => .ok digits.toNat next) fun _ => (readNat bs pos).map (min (2 ^ 63 - 1))
+
 /-- A signed LEB128 number of any size: its digits, with bit 6 of the last as the sign. -/
 def readInt (bs : ByteArray) (pos : Nat) : Read Int :=
   readShort bs pos
@@ -96,7 +106,7 @@ def readInt (bs : ByteArray) (pos : Nat) : Read Int :=
       .ok (if bs.get! last < 64 then digits else (digits : Int) - (1 <<< (7 * (last + 1 - pos)) : Nat)) (last + 1)
     | none => .fail pos .endOfInput "SLEB128 runs past the end of the input"
 
-@[noinline] def Read.short (pos size : Nat) : Read α := .fail pos .endOfInput s!"{size} bytes run past the end of the input"
+@[noinline] def Read.short (pos size : Nat) : Read α := .fail pos .endOfInput s!"{shown size} bytes run past the end of the input"
 
 @[inline] def readUInt8 (bs : ByteArray) (pos : Nat) : Read UInt8 :=
   if h : pos < bs.size then .ok bs[pos] (pos + 1) else .short pos 1
@@ -154,7 +164,7 @@ def readPrincipal (bs : ByteArray) (pos : Nat) : Read Principal :=
         if start + size ≤ bs.size then
           .ok ⟨bs.extract start (start + size), by simp only [ByteArray.size_extract]; omega⟩ (start + size)
         else .short start size
-      else .fail pos .principalTooLong s!"a principal of {size} bytes, more than {Candid.maxPrincipalLength}"
+      else .fail pos .principalTooLong s!"a principal of {shown size} bytes, more than {Candid.maxPrincipalLength}"
     | .error e => .error e
 
 /-- A reference to a method: its canister and its name. -/
@@ -207,7 +217,7 @@ when the input ends. -/
 @[specialize] partial def array [Inhabited α] (item : HeaderM α) : HeaderM (Array α) := do
   let rec go (n : Nat) (items : Array α) : HeaderM (Array α) := do
     if n = 0 then return items else go (n - 1) (items.push (← item))
-  go (← read readNat) #[]
+  go (← read readCount) #[]
 
 /-- The type of a value: a primitive one's opcode, or the index of a table entry, which has
 yet to be checked. -/
@@ -217,7 +227,7 @@ def slot : HeaderM Slot := do
   if 0 ≤ op then return .ref op.toNat
   match Primitive.ofOpcode? op with
   | some p => return .primitive p
-  | none => fail start .notATypeReference s!"opcode {op} where a primitive type or a table index belongs"
+  | none => fail start .notATypeReference s!"opcode {shown op} where a primitive type or a table index belongs"
 
 /-- Fields in strictly ascending order. -/
 def fields : HeaderM (Array (FieldId × Slot)) := do
@@ -226,7 +236,7 @@ def fields : HeaderM (Array (FieldId × Slot)) := do
     let start ← get
     let id ← read readNat
     -- Not `id < UInt32.size`: Lean's compiler makes a number as large as that from a text, each time it is needed.
-    unless id.toUInt32.toNat = id do fail start .fieldIdTooLarge s!"field id {id} does not fit in 32 bits"
+    unless id.toUInt32.toNat = id do fail start .fieldIdTooLarge s!"field id {shown id} does not fit in 32 bits"
     return (id.toUInt32, ← slot)
   unless ascending (·.1 < ·.1) fields 1 do
     fail start .fieldsOutOfOrder "fields not in strictly ascending id order"
@@ -262,7 +272,7 @@ def entry : HeaderM Entry := do
   | _ =>
     if (Primitive.ofOpcode? op).isSome then fail start .primitiveInTable s!"primitive type {op} in the type table"
     else if op < -24 then return .future op (← read readBlob)
-    else fail start .notAType s!"opcode {op} is not a type"
+    else fail start .notAType s!"opcode {shown op} is not a type"
 
 end HeaderM
 
@@ -344,7 +354,7 @@ come across one when, at one position, more records are open (`stall`) than ther
   { position, rejection := .notAnOptTag, message := s!"option tag {tag}, neither 0 nor 1" }
 
 @[noinline] def variantIndexOutOfRange (position index size : Nat) : DecodeError :=
-  { position, rejection := .variantIndexOutOfRange, message := s!"variant index {index} past the last of {size} alternatives" }
+  { position, rejection := .variantIndexOutOfRange, message := s!"variant index {shown index} past the last of {size} alternatives" }
 
 /-- The size of the primitive's values, if all have the same. -/
 def fixedSize? : Primitive → Option Nat
@@ -398,7 +408,7 @@ partial def skip (input : Input) (t : Slot) (stall pos fuel : Nat) : Skipped :=
       | .ok 1 pos => skip input t 0 pos fuel
       | .ok tag _ => .error (notAnOptTag pos tag)
       | .error e => .error e
-    | .vec t => match readNat input.bytes pos with
+    | .vec t => match readCount input.bytes pos with
       | .ok n pos => skipElements input t n pos fuel
       | .error e => .error e
     | .record fields =>
