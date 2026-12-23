@@ -188,9 +188,18 @@ def refuseRest (why : Mismatch) (input : Input) (wire : Slot) (n pos fuel : Nat)
     | _ => other ()
   | _ => other ()
 
-/-- A vector, element after element. -/
-@[specialize] def vector (element : Decoder α) (f : β → α → β) (init : β) : Decoder β := fun input wire stall pos fuel =>
-  vectorHeader input wire stall pos fuel fun wire n pos fuel => elements element f input wire n init pos fuel
+/-- The input for the elements of a vector that has taken so much of the room. A little does not count. (Inlined, this
+would take stack at each level of a recursive type.) -/
+@[noinline] def Input.without (input : Input) (room : Nat) : Input :=
+  if room < 32 then input else { input with room := input.room - room }
+
+/-- A vector, element after element. `withRoom n` is `empty` with room for `n` elements. A sender can claim any number
+of them, also in vectors of vectors. So `input.room` is for all vectors together that have been begun and not ended. -/
+@[specialize] def vector (element : Decoder α) (f : β → α → β) (empty : β) (withRoom : Nat → β := fun _ => empty) : Decoder β :=
+  fun input wire stall pos fuel => vectorHeader input wire stall pos fuel fun wire n pos fuel =>
+    if n = 0 then .ok empty pos fuel else
+    let room := min n input.room
+    elements element f (input.without room) wire n (withRoom room) pos fuel
 
 /-- A vector of bytes, at once. -/
 def blob : Decoder ByteArray := fun input wire stall pos fuel =>
@@ -289,9 +298,11 @@ value if there is none, which only a type that accepts `null` has. -/
 /-- Reads fields with `fields`, then passes over those the sender has beside them. -/
 @[inline] def allFields (fields : FieldDecoder α) (r : Fields) (pos fuel : Nat) : Result α :=
   match fields r 0 pos fuel with
-  | .ok a next pos fuel => match skipFields r.input r.fields next r.start r.stall pos fuel with
-    | .ok pos fuel => .ok a pos fuel
-    | .error e => .error e
+  | .ok a next pos fuel =>
+    if next = r.fields.size then .ok a pos fuel
+    else match skipFields r.input r.fields next r.start r.stall pos fuel with
+      | .ok pos fuel => .ok a pos fuel
+      | .error e => .error e
   | .mismatch why pos fuel => .mismatch why pos fuel
   | .error e => .error e
 
@@ -329,8 +340,11 @@ def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
   match readHeader bytes with
   | .error e => .error (.malformed e)
   | .ok { table, types, start } =>
+    -- An array of values without bytes can have more elements than this. It doubles its room until they fit, which is
+    -- four times at most, since a message has no more values than `defaultFuel`.
+    let input : Input := { bytes, table, room := defaultFuel bytes.size / 16 }
     -- An argument is not in a record, so it starts with none open.
-    let r : Fields := { input := { bytes, table }, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
+    let r : Fields := { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
     match allFields values r start fuel with
     | .ok a pos _ => finish pos (.ok a)
     | .mismatch why pos _ => finish pos (.error (.mismatch why table))

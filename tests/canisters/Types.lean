@@ -82,6 +82,23 @@ structure Known where
   deriving CandidType
 @[query] def known (x : Known) : Nat := x.known
 
+/-- Values that can be in one another as often as the sender likes. -/
+structure Nest where
+  inside : Array Nest
+  deriving CandidType
+
+/-- Reads a message by hand. That it cannot be read is no error of the method, so the heap stays as large as that made it. -/
+@[update] def readNest (message : ByteArray) : Update String := return match decodeCandid Nest message with
+  | .ok _ => "a nest"
+  | .error e => toString e
+
+/-- The instructions that it takes to read a set. -/
+@[query] def costOfSet (message : ByteArray) : Query Nat := do
+  let before ← instructionCounter
+  match decodeCandid (Std.TreeSet Nat) message with
+  | .ok _ => return (← instructionCounter) - before
+  | .error e => fail (toString e)
+
 /-- As the values look in Lean, which shows that they are not just the same bytes. -/
 @[query] def shown (a : Numbers) (b : TransferError) (c : Account) : String := s!"{repr a} {repr b} {repr c}"
 

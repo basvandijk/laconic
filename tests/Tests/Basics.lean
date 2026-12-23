@@ -22,27 +22,57 @@ def repeatedly (name : String) (seed rounds : Nat) (check : Gen (Option String))
 
 /-! ## Numbers -/
 
-def numbers : Gen (Option String) := do
-  let n ← anyNat 3000
-  let i : Int := if ← once 2 then n else -n
-  if (pushNat n .empty).toList != Candid.leb128 n then return s!"{n} is written as {pushNat n .empty}"
-  if (pushInt i .empty).toList != Candid.sleb128 i then return s!"{i} is written as {pushInt i .empty}"
-  match readNat (pushNat n .empty) 0, readInt (pushInt i .empty) 0 with
-  | .ok n' _, .ok i' _ => if n' != n || i' != i then return s!"{n} and {i} are read as {n'} and {i'}"
-  | _, _ => return s!"{n} or {i} cannot be read"
+/-- What is wrong with the way in which a number and its negative are written and read. -/
+def number (n : Nat) : Option String := Id.run do
+  let bytes := pushNat n .empty
+  if bytes.toList != Candid.leb128 n then return s!"{n} is written as {bytes}"
+  match readNat bytes 0 with
+  | .ok n' next => if n' != n || next != bytes.size then return s!"{n} is read as {n'}, up to byte {next}"
+  | .error _ => return s!"{n} cannot be read"
+  for i in [(n : Int), -n] do
+    let bytes := pushInt i .empty
+    if bytes.toList != Candid.sleb128 i then return s!"{i} is written as {bytes}"
+    match readInt bytes 0 with
+    | .ok i' next => if i' != i || next != bytes.size then return s!"{i} is read as {i'}, up to byte {next}"
+    | .error _ => return s!"{i} cannot be read"
   return none
+
+def numbers : Gen (Option String) := return number (← anyNat 3000)
+
+/-- The numbers at which another digit, or another word, begins. -/
+def powers : IO Unit := do
+  for k in [0:300] do for n in [2 ^ k - 1, 2 ^ k, 2 ^ k + 1] do
+    if let some wrong := number n then throw (IO.userError s!"numbers: {wrong}")
+  -- After the end there is nothing, also at a position that does not fit into a machine word.
+  for pos in [1, 2 ^ 32, 2 ^ 64] do
+    if (readNat ⟨#[7]⟩ pos) matches .ok .. || (readInt ⟨#[7]⟩ pos) matches .ok .. then throw (IO.userError s!"numbers: byte {pos} of one")
+
+/-- What comes before a number in a message: that is a value, a size, an index, or a number of the header. -/
+def beforeNumbers : Array (Subject × List UInt8) := #[
+  (subject "Nat" Nat, [0, 1, 0x7d]), (subject "Int" Int, [0, 1, 0x7c]), (subject "String" String, [0, 1, 0x71]),
+  (subject "Principal" Principal, [0, 1, 0x68, 1]), (subject "Except Nat Nat" (Except Nat Nat), [1, 0x6b, 2, 0xbc, 0x8a, 0x01, 0x7d, 0xc5, 0xfe, 0xd2, 0x01, 0x7d, 1, 0]),
+  (subject "ByteArray" ByteArray, [1, 0x6d, 0x7b, 1, 0]), (subject "Array Nat" (Array Nat), [1, 0x6d, 0x7d, 1, 0]),
+  (subject "Array Unit" (Array Unit), [1, 0x6d, 0x7f, 1, 0]), (subject "List Reserved" (List Reserved), [1, 0x6d, 0x7b, 1, 0]),
+  (subject "Reserved" Reserved, [1, 0x6d, 0x7d, 1, 0]), (subject "Option Nat" (Option Nat), [1, 0x6d, 0x7f, 1, 0]),
+  -- The numbers of types, of values and of fields, an opcode, and the id of a field.
+  (subject "Nat" Nat, []), (subject "Nat" Nat, [0]), (subject "Nat" Nat, [1, 0x6c]), (subject "Nat" Nat, [1]), (subject "Nat" Nat, [1, 0x6c, 1])]
 
 /-- Messages with any bytes for a number, which may be longer than it has to be, or have no end. -/
 def anyNumbers (seed rounds : Nat) : IO Unit := do
   let mut g := mkStdGen seed
   for k in [0:rounds] do
-    let (bytes, g') := (do
-      let digits ← times (← below 200) do return (128 + (← below 128)).toUInt8
-      let last ← pick #[0, 1, 63, 64, 127, (← below 128).toUInt8]
-      return if ← once 10 then digits else digits ++ [last] : Gen (List UInt8)).run g
+    let (s, before) := beforeNumbers[k % beforeNumbers.size]!
+    let ((bytes, fuel), g') := (do
+      -- Sometimes all digits after the first are 0. Then the number is small, however long it is.
+      let first ← times (← below 2) do return (128 + (← below 128)).toUInt8
+      let count ← below (if ← once 2 then 12 else 200)
+      let most ← if ← once 3 then pure 1 else pure 128
+      let digits := first ++ (← times count do return (128 + (← below most)).toUInt8)
+      let last ← pick #[0, 1, 2, 63, 64, 127, (← below 128).toUInt8]
+      let after := (← times (← below 8) (below 3)).map (·.toUInt8)
+      return ((if ← once 10 then digits else digits ++ [last]) ++ after, ← pick #[5, 3000]) : Gen (List UInt8 × Nat)).run g
     g := g'
-    let (type, s) : UInt8 × Subject := if k % 2 == 0 then (0x7d, subject "Nat" Nat) else (0x7c, subject "Int" Int)
-    discard <| Tests.Codec.check s ⟨("DIDL".toUTF8.toList ++ [0, 1, type] ++ bytes).toArray⟩ 100000 {}
+    discard <| Tests.Codec.check s ⟨("DIDL".toUTF8.toList ++ before ++ bytes).toArray⟩ fuel {}
 
 /-! ## Principals -/
 
@@ -183,21 +213,39 @@ example : Std.LawfulEqOrd Principal := inferInstance
 
 /-! ## Maps and sets -/
 
+/-- Reading a tree map gives what inserting its entries one after the other gives, also for what is done with it then. -/
+def treeMap (cmp : Nat → Nat → Ordering) (pairs : List (Nat × Nat)) : Gen Bool := do
+  let expected := pairs.foldl (fun m (k, a) => m.insert k a) (∅ : Std.TreeMap Nat Nat cmp)
+  let expectedSet := pairs.foldl (fun s (k, _) => s.insert k) (∅ : Std.TreeSet Nat cmp)
+  let .ok m := decodeCandid (Std.TreeMap Nat Nat cmp) (encodeCandid pairs) | return false
+  let .ok s := decodeCandid (Std.TreeSet Nat cmp) (encodeCandid (pairs.map (·.1))) | return false
+  let (new, old) := (← below 200, ← below 200)
+  return m.toList == expected.toList && m.size == expected.size && (List.range 200).all (fun k => m[k]? == expected[k]?)
+    && ((m.insert new 7).erase old).toList == ((expected.insert new 7).erase old).toList
+    && s.toList == expectedSet.toList && ((s.insert new).erase old).toList == ((expectedSet.insert new).erase old).toList
+    && encodeCandid m == encodeCandid expected.toArray && encodeCandid s == encodeCandid expectedSet.toArray
+
 def containers : Gen (Option String) := do
-  let pairs := (← times (← below 40) do return (← below 30, ← anyNat 70)).toArray
-  let last (k : Nat) : Option Nat := (pairs.toList.reverse.find? (·.1 == k)).map (·.2)
-  let bytes := encodeCandid pairs
-  match decodeCandid (Std.HashMap Nat Nat) bytes, decodeCandid (Std.TreeMap Nat Nat) bytes with
-  | .ok hash, .ok tree =>
-    for k in [0:31] do if hash[k]? != last k || tree[k]? != last k then return s!"{pairs}: the value for {k}"
-    if encodeCandid tree != encodeCandid tree.toArray || encodeCandid hash != encodeCandid hash.toArray then return s!"{pairs}: writing"
-  | _, _ => return s!"{pairs}: reading"
-  let keys := pairs.map (·.1)
-  match decodeCandid (Std.HashSet Nat) (encodeCandid keys), decodeCandid (Std.TreeSet Nat) (encodeCandid keys) with
-  | .ok hash, .ok tree =>
-    for k in [0:31] do if hash.contains k != keys.contains k || tree.contains k != keys.contains k then return s!"{keys}: {k}"
-    if encodeCandid tree != encodeCandid tree.toArray || encodeCandid hash != encodeCandid hash.toArray then return s!"{keys}: writing"
-  | _, _ => return s!"{keys}: reading"
+  let keys ← anyKeys
+  let pairs ← keys.mapM fun k => return (k, ← anyNat 70)
+  -- Also in an order in which different keys are the same. A map keeps the last of these, and a set the first.
+  for (order, cmp) in [("ascending", compare), ("descending", fun a b => compare b a), ("thirds", compareOn (· / 3))] do
+    unless ← treeMap cmp pairs do return s!"{pairs}: a tree map, {order}"
+  let last := Std.TreeMap.ofList pairs
+  match decodeCandid (Std.HashMap Nat Nat) (encodeCandid pairs), decodeCandid (Std.HashSet Nat) (encodeCandid keys) with
+  | .ok m, .ok s =>
+    -- In the same order as well: from that come the bytes when it is written.
+    unless m.toList == (Std.HashMap.ofList pairs).toList && s.toList == (Std.HashSet.ofList keys).toList
+        && (List.range 200).all (fun k => m[k]? == last[k]? && s.contains k == last.contains k) do
+      return s!"{pairs}: a hash map"
+    unless encodeCandid m == encodeCandid m.toArray && encodeCandid s == encodeCandid s.toArray do return s!"{pairs}: writing a hash map"
+  | _, _ => return s!"{pairs}: reading a hash map"
+  -- In one another. An inner array makes room for its elements while the outer one has not ended.
+  let nested := pairs.map fun (k, a) => (k, (pairs.take (a % 50)).toArray)
+  unless (decodeCandid (Array (Nat × Array (Nat × Nat))) (encodeCandid nested)).toOption == some nested.toArray do return s!"{nested}: arrays of arrays"
+  let ofMaps := (Std.TreeMap.ofList nested).toList.map fun (k, inner) => (k, (Std.TreeMap.ofArray inner).toList)
+  unless (decodeCandid (Std.TreeMap Nat (Std.TreeMap Nat Nat)) (encodeCandid nested)).toOption.map (·.toList.map fun (k, m) => (k, m.toList)) == some ofMaps do
+    return s!"{nested}: maps of maps"
   return none
 
 end Tests.Basics

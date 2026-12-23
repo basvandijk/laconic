@@ -59,22 +59,42 @@ where
     else acc
   termination_by stop - i
 
+/-- Reads a LEB128 number. If its digits have at most 63 bits, `short` gets them, their bits and where they end. If
+they have more, or if the input ends, it is `long`. -/
+@[inline] def readShort (bs : ByteArray) (pos : Nat) (short : (digits bits : UInt64) → (next : Nat) → Read α)
+    (long : Unit → Read α) : Read α :=
+  if pos < bs.size then go pos.toUSize 0 0 else long ()
+where
+  @[specialize] go (i : USize) (digits bits : UInt64) : Read α :=
+    if h : i < bs.usize then
+      let b := bs.uget i (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.1 h) (by simp [ByteArray.usize, Nat.mod_le]))
+      let digits := digits ||| ((b &&& 127).toUInt64 <<< bits)
+      if b < 128 then short digits (bits + 7) (i + 1).toNat
+      else if bits < 56 then go (i + 1) digits (bits + 7)
+      else long ()
+    else long ()
+  termination_by 64 - bits.toNat
+  decreasing_by simp_all [UInt64.lt_iff_toNat_lt]; omega
+
 /-- An unsigned LEB128 number of any size. -/
 def readNat (bs : ByteArray) (pos : Nat) : Read Nat :=
-  if h : pos < bs.size then
-    if bs[pos] < 128 then .ok bs[pos].toNat (pos + 1)
-    else match lebEnd bs (pos + 1) with
-      | some last => .ok (lebDigits bs pos (last + 1)) (last + 1)
-      | none => .fail pos .endOfInput "LEB128 runs past the end of the input"
-  else .fail pos .endOfInput "LEB128 runs past the end of the input"
+  readShort bs pos (fun digits _ next => .ok digits.toNat next) fun _ =>
+    match lebEnd bs pos with
+    | some last => .ok (lebDigits bs pos (last + 1)) (last + 1)
+    | none => .fail pos .endOfInput "LEB128 runs past the end of the input"
 
 /-- A signed LEB128 number of any size: its digits, with bit 6 of the last as the sign. -/
 def readInt (bs : ByteArray) (pos : Nat) : Read Int :=
-  match lebEnd bs pos with
-  | some last =>
-    let digits := lebDigits bs pos (last + 1)
-    .ok (if bs.get! last < 64 then digits else (digits : Int) - (1 <<< (7 * (last + 1 - pos)) : Nat)) (last + 1)
-  | none => .fail pos .endOfInput "SLEB128 runs past the end of the input"
+  readShort bs pos
+    (fun digits bits next =>
+      -- The sign is moved to the highest bit and back.
+      let unused := 64 - bits
+      .ok ((digits <<< unused).toInt64 >>> unused.toInt64).toInt next) fun _ =>
+    match lebEnd bs pos with
+    | some last =>
+      let digits := lebDigits bs pos (last + 1)
+      .ok (if bs.get! last < 64 then digits else (digits : Int) - (1 <<< (7 * (last + 1 - pos)) : Nat)) (last + 1)
+    | none => .fail pos .endOfInput "SLEB128 runs past the end of the input"
 
 @[noinline] def Read.short (pos size : Nat) : Read α := .fail pos .endOfInput s!"{size} bytes run past the end of the input"
 
@@ -205,7 +225,8 @@ def fields : HeaderM (Array (FieldId × Slot)) := do
   let fields ← array do
     let start ← get
     let id ← read readNat
-    unless id < UInt32.size do fail start .fieldIdTooLarge s!"field id {id} does not fit in 32 bits"
+    -- Not `id < UInt32.size`: Lean's compiler makes a number as large as that from a text, each time it is needed.
+    unless id.toUInt32.toNat = id do fail start .fieldIdTooLarge s!"field id {id} does not fit in 32 bits"
     return (id.toUInt32, ← slot)
   unless ascending (·.1 < ·.1) fields 1 do
     fail start .fieldsOutOfOrder "fields not in strictly ascending id order"
@@ -296,6 +317,8 @@ where
 structure Input where
   bytes : ByteArray
   table : Table
+  /-- How many elements a vector may make room for before it has read them. -/
+  room : Nat
   deriving Inhabited
 
 /-- Where a value that was passed over ends, and how many more values may be read. -/

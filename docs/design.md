@@ -188,7 +188,16 @@ are types that contain themselves and have no value.
 The [tests](../tests/Tests/Codec.lean) hold the two against each other. They make random messages for Lean
 types of every shape, as senders with other versions of the interface would send them, and damage some of
 them. Both have to give the same values, or the same error at the same byte. Subtyping, numbers, principals
-and `.did` files are compared likewise.
+and `.did` files are compared likewise, and maps, sets and lists with the array that is read from the same
+message.
+
+An array is made with room for as many elements as the sender announces. But all arrays that are being read
+together get room for about as many as the message has bytes, and no more.
+
+A `TreeMap` arrives in the order of its keys. So nothing has to be searched: its entries become parts of the tree
+as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Codec/Tree.lean)). If a
+key does not come after all others, that entry and the rest are inserted one by one. The result is the same as if
+all had been inserted, which is [proved](../tests/Tests/Tree.lean).
 
 A field that is a proof has no counterpart in Candid. The decoder decides the proposition, for which it needs
 a `Decidable` instance, and refuses the message if it is false. So a value of such a type comes only from code
@@ -207,13 +216,14 @@ mistyped name would erase it.
 
 There is one trap to know of. Saving itself can fail, if there is too much state for the 300 billion
 instructions of an upgrade, or for the heap. Then the canister cannot be upgraded without losing its state. In
-[Ledger.lean](../examples/Ledger.lean) an account takes about 30,000 of them, nearly all for building the map
-again, so there can be some millions of accounts. Large byte arrays take few instructions, but much of the heap:
-the message with a variable is made there, in an array that is copied into one of twice the size when it is full.
-In tests, upgrades with an array of files failed from 600 MiB on if the files had been put together from pieces,
-which leaves them room for twice their size, and from 650 on if not. With 64-bit addresses they failed from
-1,000 on. And 300 MiB in files of 9 KiB need more than the 3 GiB that the setting `wasm_memory_limit` allows at
-first, since each of these takes 76 KiB of the heap. What can grow without limit belongs into a `Region`.
+[Ledger.lean](../examples/Ledger.lean) an account takes about 11,000 of them, most for reading its key and its
+balance. So the heap is full first: in a test 13 million accounts survived an upgrade, and 14 million needed more
+than the 3 GiB that the setting `wasm_memory_limit` allows at first. Large byte arrays take few instructions, but
+much of the heap: the message with a variable is made there, in an array that is copied into one of twice the size
+when it is full. In tests, upgrades with an array of files failed from 600 MiB on if the files had been put
+together from pieces, which leaves them room for twice their size, and from 650 on if not. With 64-bit addresses
+they failed from 1,000 on. And 300 MiB in files of 9 KiB need more than those 3 GiB, since each of these takes 76
+KiB of the heap. What can grow without limit belongs into a `Region`.
 
 Stable memory is divided into regions as by the `MemoryManager` of
 [ic-stable-structures](https://github.com/dfinity/stable-structures), and the saved state is in region 254. If
@@ -264,7 +274,7 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
-  repository, and `IC.Management` against the interface in the specification.
+  repository, `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
 - *`lake test`*: the codec against the specification, with random data. `lake exe tests <seed> <rounds>` takes
   other data, or more of it.
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
@@ -282,13 +292,13 @@ before it begins, and 2,000 for each byte of the message. With all of this:
 
 | Million cycles | 32 bits | 64 bits |
 | --- | --- | --- |
-| `add` in [Counter.lean](../examples/Counter.lean) | 7.5 | 8.6 |
-| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.5 | 10.2 |
-| … with 100,000 accounts | 10.4 | 14.1 |
-| an upgrade of this ledger with 100,000 accounts to a new version | 8,500 | 8,200 |
+| `add` in [Counter.lean](../examples/Counter.lean) | 7.4 | 8.3 |
+| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.2 | 9.7 |
+| … with 100,000 accounts | 10.1 | 13.6 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 6,240 | 5,980 |
 
-Of the upgrade, 5,000 are for compiling the new module, 500 for sending it, and 3,000 for the state. The 64-bit
-module is smaller, which saves 300.
+Of the upgrade, about 4,670 are for compiling the new module, 500 for sending it, and 1,060 for the state. The
+64-bit module is smaller, which saves 250.
 
 With 64-bit addresses an instruction costs two cycles, except in installations and upgrades. The same work
 takes as many instructions, within 2%. An access to memory counts as two of them in a 64-bit module and as one in
@@ -299,9 +309,9 @@ And reading a message, and adding up what is in it:
 | | Million instructions |
 | --- | --- |
 | a `blob` of 1 MB | 6 |
-| a `vec nat64` with 100,000 elements | 67 |
-| a `vec nat` with 100,000 elements | 112 |
-| 10,000 records of a text, a number and an `opt` | 64 |
+| a `vec nat64` with 100,000 elements | 66 |
+| a `vec nat` with 100,000 elements | 58 |
+| 10,000 records of a text, a number and an `opt` | 61 |
 
 What a small message costs is mostly memory. The replica counts 80,000 instructions for each block of 64 KiB
 that a message execution touches in the heap, and in an update another 80,000 for each that it changes. A
@@ -309,7 +319,7 @@ query that does nothing touches eight: there are Lean's constants and variables,
 memory manager knows of the heap. (Other settings of the memory manager save two of them, and need more in
 other cases. A transfer would be at best 3% cheaper.)
 
-The module of a small canister has 0.65 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1
+The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1.07
 MiB. Compressed it is a quarter of that.
 
 ## What is missing

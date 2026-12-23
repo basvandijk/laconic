@@ -92,12 +92,12 @@ instance [CandidType α] : CandidType (Option α) where
 instance [CandidType α] : CandidType (Array α) where
   type := .vec (type α)
   encode := pushArray encode
-  decode := vector decode Array.push #[]
+  decode := vector decode Array.push #[] .emptyWithCapacity
 
 instance [CandidType α] : CandidType (List α) where
   type := .vec (type α)
   encode := pushList encode
-  decode := (vector decode Array.push (#[] : Array α)).map Array.toList
+  decode := (vector decode (fun as a => a :: as) []).map List.reverse
 
 /-- The two alternatives in the order of their ids, which is that of a value's index. -/
 instance [CandidType α] [CandidType ε] : CandidType (Except ε α) where

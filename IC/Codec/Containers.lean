@@ -13,6 +13,7 @@ import Std.Data.HashSet.Basic
 import Std.Data.TreeMap.Basic
 import Std.Data.TreeSet.Basic
 import IC.Codec.Class
+import IC.Codec.Tree
 
 namespace IC.CandidType
 
@@ -22,18 +23,21 @@ variable [CandidType κ] [CandidType α]
 
 /-- A key and its value: a record of two, also if the value is a tuple. -/
 private def entryType (κ α : Type) [CandidType κ] [CandidType α] : Ty := .record [(.id 0, type κ), (.id 1, type α)]
-@[specialize] private def entries (insert : β → κ → α → β) (empty : β) : Decoder β :=
-  vector (record do return (← field (.id 0) 0 default? decode, ← field (.id 1) 1 default? decode)) (fun m (k, a) => insert m k a) empty
+@[inline] private def entry : Decoder (κ × α) :=
+  record do return (← field (.id 0) 0 default? decode, ← field (.id 1) 1 default? decode)
 
+/-- The table grows with the entries, though the sender says how many there are. If it had room for all of them from the
+start, they would come in another order than in earlier versions of this library, also where `encodeCandid` writes them
+again. And it would stay too large if many of them had the same key. -/
 instance [BEq κ] [Hashable κ] : CandidType (Std.HashMap κ α) where
   type := .vec (entryType κ α)
   encode m bs := m.fold (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
-  decode := entries Std.HashMap.insert ∅
+  decode := vector entry (fun m (k, a) => m.insert k a) ∅
 
 instance {cmp : κ → κ → Ordering} : CandidType (Std.TreeMap κ α cmp) where
   type := .vec (entryType κ α)
   encode m bs := m.foldl (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
-  decode := entries Std.TreeMap.insert ∅
+  decode := (vector entry (fun m (k, a) => m.add .insert k a) (Growing.map ∅) Growing.new).map Growing.toMap
 
 instance [BEq α] [Hashable α] : CandidType (Std.HashSet α) where
   type := .vec (type α)
@@ -43,6 +47,6 @@ instance [BEq α] [Hashable α] : CandidType (Std.HashSet α) where
 instance {cmp : α → α → Ordering} : CandidType (Std.TreeSet α cmp) where
   type := .vec (type α)
   encode s bs := s.foldl (fun bs a => encode a bs) (pushNat s.size bs)
-  decode := vector decode (fun s a => s.insert a) ∅
+  decode := (vector decode (fun s a => s.add .insertIfNew a ()) (Growing.map ∅) Growing.new).map fun s => ⟨s.toMap⟩
 
 end IC.CandidType

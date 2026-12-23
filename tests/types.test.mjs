@@ -50,7 +50,7 @@ class Random extends IDL.Visitor {
 }
 
 const types = Object.fromEntries(program.service._fields);
-for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known'].includes(name))) {
+for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'costOfSet'].includes(name))) {
   test(`${name}: ${types[name].argTypes.map(type => type.display()).join(', ').slice(0, 90)}`, async () => {
     await Promise.all(Array.from({ length: 25 }, async () => {
       const values = types[name].argTypes.map(type => type.accept(new Random(), 0));
@@ -65,6 +65,16 @@ test('maps and sets', async () => {
   assert.deepEqual(await c.map([['b', account], ['a', { ...account, subaccount: [] }], ['b', { ...account, subaccount: [] }]]),
     [['a', { ...account, subaccount: [] }], ['b', { ...account, subaccount: [] }]]);
   assert.deepEqual(await c.set([5n, 1n, 5n, 3n]), [1n, 3n, 5n]);
+  // Many entries: in the order of their keys, as a canister sends them, and with one that is twice there, or late.
+  const entries = Array.from({ length: 1000 }, (_, i) => [String(i).padStart(4, '0'), { owner: user(i % 7), subaccount: [] }]);
+  for (const sent of [entries, entries.toReversed(), entries.toSpliced(700, 0, entries[699]), [...entries.toSpliced(3, 1), entries[3]]])
+    assert.deepEqual(await c.map(sent), entries);
+});
+
+test('elements that come in their order are not searched for their place', async () => {
+  const elements = Array.from({ length: 10_000 }, (_, i) => BigInt(i));
+  const [ascending, descending] = await Promise.all([elements, elements.toReversed()].map(set => c.costOfSet(new Uint8Array(IDL.encode([IDL.Vec(IDL.Nat)], [set])))));
+  assert.ok(3n * ascending < descending, `${ascending} instructions, and ${descending} in the opposite order`);
 });
 
 test('parameters without a name, or with that of another one', async () => {
@@ -86,6 +96,30 @@ test('long vectors that the canister does not know', async () => {
     const result = await c.pic.query(c.id, 'known', new Uint8Array(message));
     assert.deepEqual(IDL.decode([IDL.Nat], result), [7n], type.display());
   }
+});
+
+const Nest = IDL.Rec();
+Nest.fill(IDL.Record({ inside: IDL.Vec(Nest) }));
+/** Sends a message of so many bytes to `readNest`. It begins with `levels` arrays in one another, each of which claims to have `claim` elements. */
+async function readNest(id, levels, claim, size) {
+  const start = new Uint8Array(IDL.encode([Nest], [{ inside: [] }])).slice(0, -1);
+  const leb = n => n < 128 ? [n] : [n % 128 + 128, ...leb(Math.floor(n / 128))];
+  const message = new Uint8Array(size ?? start.length + levels + 1);
+  message.set([...start, ...Array(levels).fill(leb(claim)).flat()]);
+  return IDL.decode([IDL.Text], await ic.update(id, 'readNest', new Uint8Array(IDL.encode([IDL.Vec(IDL.Nat8)], [message]))))[0];
+}
+
+test('a message gets memory for no more values than it has bytes', async () => {
+  // Of these claims 1,022 is the worst: the room for so many takes 8 KiB, but 76 KiB of the heap.
+  await Promise.all([32, 1022, 8190, 1_900_000].map(async claim => {
+    const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+    assert.match(await readNest(id, 2000, claim, 1_900_000), /^malformed Candid at byte \d+: (LEB128 runs past the end of the input|\d+ bytes after the last value)$/, `${claim}`);
+  }));
+});
+
+test('values that are 7,200 levels deep', async () => {
+  // This must not become less. Otherwise a new version of a canister could not read the state of the old one.
+  assert.equal(await readNest(c.id, 7200, 1), 'a nest');
 });
 
 test('the values are the same in Lean', async () => {

@@ -24,17 +24,28 @@ where
 /-- The bits that `n` takes: 0 for 0. -/
 def bitLength (n : Nat) : Nat := if n = 0 then 0 else n.log2 + 1
 
+/-- All digits of `n`, the last of which is below `limit`. If `flip` is 127, those of `n`'s complement. -/
+def pushShort (limit : UInt64) (positive : 0 < limit) (flip : UInt8) (n : UInt64) (bs : ByteArray) : ByteArray :=
+  if n < limit then bs.push (n.toUInt8 ^^^ flip)
+  else pushShort limit positive flip (n >>> 7) (bs.push ((n.toUInt8 ^^^ flip) ||| 128))
+termination_by n.toNat
+decreasing_by simp_all [UInt64.lt_iff_toNat_lt, Nat.shiftRight_eq_div_pow]; omega
+
 /-- Unsigned LEB128. -/
 def pushNat (n : Nat) (bs : ByteArray) : ByteArray :=
-  if n < 128 then bs.push n.toUInt8 else pushDigits n (n.log2 / 7 + 1) true bs
+  let low := n.toUInt64
+  if low.toNat = n then pushShort 128 (by decide) 0 low bs else pushDigits n (n.log2 / 7 + 1) true bs
 
 /-- Signed LEB128. -/
 def pushInt (i : Int) (bs : ByteArray) : ByteArray :=
   match i with
-  | .ofNat n => if n < 64 then bs.push n.toUInt8 else pushDigits n (bitLength n / 7 + 1) true bs
+  | .ofNat n =>
+    let low := n.toUInt64
+    if low.toNat = n then pushShort 64 (by decide) 0 low bs else pushDigits n (bitLength n / 7 + 1) true bs
   -- `-(m + 1)` is the complement of `m`.
   | .negSucc m =>
-    if m < 64 then bs.push (127 - m.toUInt8)
+    let low := m.toUInt64
+    if low.toNat = m then pushShort 64 (by decide) 127 low bs
     else
       let count := bitLength m / 7 + 1
       pushDigits (1 <<< (7 * count) - 1 - m) count true bs

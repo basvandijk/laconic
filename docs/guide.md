@@ -531,7 +531,7 @@ trees for that yet.
 What `state` holds is in the heap, which has 4 GiB (3 until the setting `wasm_memory_limit` is raised), and an
 upgrade has to copy it. The old version writes each variable to stable memory as a Candid message, which it
 first makes in the heap, and the new one reads it. The heap has room for that with about 250 MiB of data (500 in
-byte arrays of 1 MiB or more), and the 300 billion instructions of an upgrade are enough for some millions of
+byte arrays of 1 MiB or more), and the 300 billion instructions of an upgrade are enough for tens of millions of
 entries of a map. A canister with more goes on, but can no longer be upgraded without losing its state. So what
 can grow without limit belongs into stable memory, which has 500 GiB and stays where it is. It is divided into
 regions, which are byte arrays that grow:
@@ -573,7 +573,7 @@ again from a region, by a timer in many steps: one message has too few instructi
 networks may still have the former limit, 6 GiB.
 
 And instructions cost twice as many cycles, except in installations and upgrades. A transfer in
-[Ledger.lean](../examples/Ledger.lean) costs 10 to 14 million cycles instead of 8.5 to 10.4, of which 6.2 are the
+[Ledger.lean](../examples/Ledger.lean) costs 10 to 14 million cycles instead of 8 to 10, of which 6.2 are the
 price of any message from a user.
 
 ## Proofs
@@ -650,7 +650,7 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
   [Ledger.lean](../examples/Ledger.lean) two to four million.
 - A GiB of memory costs 10 trillion cycles a year. The heap stays as large as it ever was until the next upgrade.
 - A message can have 2 MiB; calls between canisters on the same subnet 10 MiB; the answer of a query 3 MiB.
-- A small canister takes 0.6 MiB (0.16 compressed), a ledger 1 MiB (0.23). Most of the first is Lean's
+- A small canister takes 0.6 MiB (0.16 compressed), a ledger 1.1 MiB (0.24). Most of the first is Lean's
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
   does that, while `let a ← x.get; x.set (a.push b)` copies all of it.

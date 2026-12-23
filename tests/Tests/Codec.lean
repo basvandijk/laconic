@@ -8,6 +8,7 @@ the same values, that the values do not fit, or the same error at the same byte,
 number of values is limited.
 -/
 import Candid.DecodeAt
+import IC.Codec.Containers
 import IC.Codec.Derive
 import IC.Codec.Reference
 import Tests.Random
@@ -71,6 +72,19 @@ structure Nulls where
   c : Option (Option Unit)
   deriving CandidType
 
+/-- The key of a map. -/
+inductive Key where
+  | number (n : Nat)
+  | nothing
+  deriving CandidType, BEq, Hashable, Ord
+
+/-- What it is for a sender who has a later version. -/
+inductive LaterKey where
+  | number (n : Nat)
+  | nothing
+  | later (n : Nat)
+  deriving CandidType
+
 structure References where
   callback : MethodRef .query (Account → Option Nat → Except TransferError Nat)
   ledger : ServiceRef (.service [("transfer", Signature.type .update (Account → Nat → Nat)), ("name", Signature.type .query String)])
@@ -119,7 +133,39 @@ def subject (name : String) (α : Type) [CandidArgs α] : Subject where
       | .ok m => .ok (.values m.values)
       | .error e => .error s!"wrote a malformed message: {e.message}"
 
-def subjects : Array Subject := #[
+/-- A container. It must have what `make` makes of the array that is read from the same message, or the same error.
+The array is compared with the specification. -/
+def container (name : String) (γ : Type) {ε : Type} [CandidType γ] [CandidType ε] [BEq ε] (make : Array ε → γ)
+    (elements : γ → List ε) : Subject where
+  name
+  types := CandidArgs.types γ
+  decode bytes fuel := do
+    let read (α : Type) [CandidType α] : Except Unreadable α := readMessage (CandidArgs.decode 0) bytes fuel
+    match read γ, read (Array ε) with
+    | .ok c, .ok a => unless elements c == elements (make a) do throw "other elements than in the array"
+    | .error e, .error e' => unless toString e == toString e' do throw s!"{e}, but in the array {e'}"
+    | .ok _, .error e => throw s!"no error, but in the array {e}"
+    | .error e, .ok _ => throw s!"{e}, but no error in the array"
+    (subject name (Array ε)).decode bytes fuel
+
+/-- An order in which different keys are the same. A map keeps the last of these, and a set the first. -/
+def thirds : Key → Key → Ordering := compareOn fun
+  | .number n => n / 3
+  | .nothing => 0
+
+def maps : Array Subject := #[
+  container "TreeMap" (Std.TreeMap Key (Option Nat)) (.ofArray · _) (·.toList),
+  container "TreeMap, descending" (Std.TreeMap Key (Option Nat) fun a b => compare b a) (.ofArray · _) (·.toList),
+  container "TreeMap, thirds" (Std.TreeMap Key (Option Nat) thirds) (.ofArray · _) (·.toList),
+  container "HashMap" (Std.HashMap Key (Option Nat)) .ofArray (·.toList),
+  container "List" (List (Key × Option Nat)) (·.toList) id ]
+
+def sets : Array Subject := #[
+  container "TreeSet" (Std.TreeSet Key) (.ofArray · _) (·.toList),
+  container "TreeSet, thirds" (Std.TreeSet Key thirds) (.ofArray · _) (·.toList),
+  container "HashSet" (Std.HashSet Key) .ofArray (·.toList) ]
+
+def subjects : Array Subject := maps ++ sets ++ #[
   subject "Nat" Nat,
   subject "Int" Int,
   subject "Option Int" (Option Int),
@@ -357,6 +403,25 @@ def recordsWithoutValues (seed rounds : Nat) : IO Counts := do
     let (table, _) := internAll s.types
     for _ in [0:rounds] do
       let ((bytes, fuel), g') := (do return (← records table, ← if ← once 3 then below 12 else pure 100000) : Gen _).run g
+      g := g'
+      counts ← check s bytes fuel counts
+  return counts
+
+/-- A message with many keys, or with keys and values. -/
+def manyKeys (values : Bool) : Gen ByteArray := do
+  let keys ← anyKeys
+  let unknown ← below (3 * keys.length)
+  let keys := keys.mapIdx fun i k => if i = unknown then .later k else if k = 0 then LaterKey.nothing else .number k
+  let bytes ← if values then encodeCandid <$> keys.mapM fun k => return (k, ← anyNat 70) else pure (encodeCandid keys)
+  if ← once 2 then damage bytes else return bytes
+
+/-- Checks `rounds` messages of `manyKeys` for each container. -/
+def longContainers (seed rounds : Nat) : IO Counts := do
+  let mut g := mkStdGen seed
+  let mut counts : Counts := {}
+  for (s, values) in maps.map (·, true) ++ sets.map (·, false) do
+    for _ in [0:rounds] do
+      let ((bytes, fuel), g') := (do return (← manyKeys values, ← if ← once 5 then below 300 else pure 100000) : Gen _).run g
       g := g'
       counts ← check s bytes fuel counts
   return counts
