@@ -115,7 +115,9 @@ the parts of a canister that do not use them can be tested on Node.
   instructions of a 64-bit module, except when it is installed or upgraded. An
   upgrade can change a canister from one to the other. The stack for what C code
   takes the address of has 1 MiB. How deep a recursion can be is decided by the
-  replica's own limit.
+  replica's own limit. The memory manager, mimalloc, has settings of its own
+  (`src/ic/lasm_ic_mimalloc.c`), since the heap never shrinks: a block of more
+  than 8 KiB takes 1 to 1.4 times its size, and not a multiple of 64 KiB.
 
 ## Responses after an upgrade
 

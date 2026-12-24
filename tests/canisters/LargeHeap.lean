@@ -14,6 +14,11 @@ private def message (i : Nat) : ByteArray := encodeCandid s!"this is chunk {i}"
     chunks.modify fun all => all.push (ByteArray.emptyWithCapacity (64 * 1024 * 1024) ++ message all.size)
   return (← chunks.get).size
 
+/-- Keeps so many arrays that have room for `size` bytes, in the place of all chunks. -/
+@[update] def keep (count size : Nat) : Update Unit := do
+  chunks.set #[]
+  chunks.set <| (Array.range count).map fun i => (ByteArray.emptyWithCapacity size).push i.toUInt8
+
 /-- Does every chunk still have its message? -/
 @[query] def areIntact : Read Bool := do
   let all ← chunks.get

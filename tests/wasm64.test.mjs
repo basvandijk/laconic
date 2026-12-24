@@ -32,12 +32,13 @@ test('with 64-bit addresses it can grow further', async () => {
   assert.equal(await c.areIntact(), true);
 });
 
-test('it can use more than PocketIC gives it: 16 GiB in Node', () => {
-  const module = new WebAssembly.Module(large64.wasm);
+/** A canister in Node, without the limits of a replica: its methods, and the size of its heap. */
+function inNode({ wasm, addressBits, service }) {
+  const module = new WebAssembly.Module(wasm);
   let argument, reply, memory;
   const bytes = (address, size) => new Uint8Array(memory.buffer, Number(address), Number(size));
   const system = {
-    msg_arg_data_size: () => BigInt(argument.length),
+    msg_arg_data_size: () => addressBits === 64 ? BigInt(argument.length) : argument.length,
     msg_arg_data_copy: (to, from, size) => bytes(to, size).set(argument.subarray(Number(from), Number(from + size))),
     msg_reply_data_append: (address, size) => reply.push(...bytes(address, size)),
     msg_reply() {}, debug_print() {}, time: () => 0n, stable64_size: () => 0n,
@@ -46,20 +47,45 @@ test('it can use more than PocketIC gives it: 16 GiB in Node', () => {
   const ic0 = Object.fromEntries(WebAssembly.Module.imports(module).map(({ name }) => [name, system[name] ?? (() => assert.fail(name))]));
   const { exports } = new WebAssembly.Instance(module, { ic0 });
   memory = exports.memory;
-  const call = (method, ...values) => {
-    const [, { argTypes, retTypes }] = large64.service._fields.find(([name]) => name === method);
-    [argument, reply] = [new Uint8Array(IDL.encode(argTypes, values)), []];
-    exports[`canister_${method === 'grow' ? 'update' : 'query'} ${method}`]();
-    return IDL.decode(retTypes, new Uint8Array(reply));
-  };
   argument = new Uint8Array(IDL.encode([], []));
   exports.canister_init();
+  return {
+    call(method, ...values) {
+      const [, { argTypes, retTypes }] = service._fields.find(([name]) => name === method);
+      [argument, reply] = [new Uint8Array(IDL.encode(argTypes, values)), []];
+      (exports[`canister_update ${method}`] ?? exports[`canister_query ${method}`])();
+      return IDL.decode(retTypes, new Uint8Array(reply));
+    },
+    size: () => memory.buffer.byteLength,
+  };
+}
+
+test('it can use more than PocketIC gives it: 16 GiB in Node', () => {
+  const { call } = inNode(large64);
   assert.deepEqual(call('grow', 200n), [200n]);
   const [[, top]] = call('highest');
   assert(top > 12n * 2n ** 30n);
   assert.deepEqual(call('areIntact'), [true]);
   assert.throws(() => call('grow', 300n), /out of memory/);
 });
+
+for (const program of [large32, large64]) {
+  /** Keeps 200 MB in arrays of so many bytes each, and then as much in others in their place. The heap must have less than 1.5 times that size:
+   * an array takes up to 1.37 times its own, and the last of the pieces in which the heap grows is not full. */
+  const keep = (...sizes) => {
+    const canister = inNode(program), total = 200e6;
+    for (const size of sizes) canister.call('keep', BigInt(Math.round(total / size)), BigInt(size));
+    const times = canister.size() / total;
+    assert(times < 1.5, `the heap is ${times.toFixed(2)} times as large as arrays of ${sizes.join(', and then of ')} bytes`);
+  };
+  test(`arrays take about their own size of a heap with ${program.addressBits}-bit addresses`, () => {
+    for (const size of [1000, 8000, 8200, 9000, 12_300, 16_400, 24_600, 32_800, 50_000, 65_536, 100_000, 131_072, 200_000, 262_144, 350_000,
+      500_000, 524_288, 600_000, 1_000_000, 1_048_576, 2_097_152]) keep(size);
+  });
+  test(`what is freed is used for arrays of other sizes, with ${program.addressBits}-bit addresses`, () => {
+    for (const sizes of [[1000, 500_000], [500_000, 1000], [9000, 1_000_000], [50_000, 200_000], [200_000, 9000]]) keep(...sizes);
+  });
+}
 
 test('without a setting it can grow to 3 GiB, also with 64-bit addresses', async () => {
   for (const program of [large32, large64]) {

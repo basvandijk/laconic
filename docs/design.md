@@ -59,7 +59,7 @@ hosts. A canister differs from its programs in four ways:
 - The replica refuses atomic instructions and exceptions.
 - The system calls back into it with the responses to its calls, perhaps after an upgrade.
 
-`lasm/src/ic` adds a target for this, 1,200 lines of C and JavaScript. [Its documentation](../lasm/docs/IC.md)
+`lasm/src/ic` adds a target for this, 1,300 lines of C and JavaScript. [Its documentation](../lasm/docs/IC.md)
 describes it. It knows nothing of this library: a function with the C name `canister_query__greet` becomes the
 query `greet`, and that is about all.
 
@@ -87,6 +87,14 @@ fields, if each was a structure with three fields, and so on for four levels. No
 more than 3,000 of `wasm-opt`'s expressions, and nothing is put into one that has grown to 100 kB. In tests this
 costs at most 0.2% more instructions, and the module of `Ledger.lean` has 390 bytes more. With large types the
 link takes seconds where it took minutes.
+
+**Arrays that take their own size.** The heap of a canister is limited and never shrinks. In Lasm's build the
+memory manager, mimalloc, rounds a block of more than 8 KiB to WebAssembly's pages of 64 KiB, and leaves gaps
+between large ones. So an array of 9,000 bytes took 75 KiB, and one of 1,000,000 bytes 2.4 MiB. The target
+[builds it with other settings](../lasm/src/ic/lasm_ic_mimalloc.c), from the same sources. Now arrays from 9 KB to
+2 MB take 1.01 to 1.37 times their size, and what is freed can be used for others of any size. Small messages
+touch fewer blocks of memory (see [Costs](#costs)), so updates cost 1 to 7% less, and queries need 13 to 23%
+fewer instructions.
 
 **32 or 64 bits.** Lasm compiles to 64-bit WebAssembly, and the target lowers that to 32 bits unless it is told
 not to (`--wasm64`). The network runs both. It gives a 64-bit canister a heap of 18 GiB instead of 4, but charges
@@ -206,14 +214,14 @@ together get room for about as many as the message has bytes, and no more.
 
 How many values a message may have is limited, because `null` and records of such values take no bytes. The
 specification [leaves the limit to the decoder](https://github.com/dfinity/candid/blob/master/lean/Spec/Binary.md#9-resource-limits).
-Here it is 10,000, and 16 for each byte. By itself this would still let a message of 1.9 MB fill 2.2 GiB of the
-heap: with 29,700 arrays of 1,022 `null`s, for each of which the memory manager needs 76 KiB. So after the first
-10,000 values, those that take room in the heap but no bytes count for 14 more: a `null` in an array, and a
-record without bytes. There can be only about as many of them as the message has bytes, and 1.9 MB of such
-arrays take 164 MiB, about as much as if they had bytes in them.
+Here it is 10,000, and 16 for each byte. By itself this would still let a message of 1.9 MB fill 3.1 GiB of the
+heap, with 30 million records without bytes for a structure with 10 optional fields. So after the first 10,000
+values, those that take room in the heap but no bytes count for 14 more: a `null` in an array, and a record
+without bytes. There can be only about as many of them as the message has bytes, and 1.9 MB of such arrays take
+at most 135 MiB, about as much as if they had bytes in them.
 
 A structure has room for all its fields, also for the optional ones that the sender leaves out. With only these
-limits, 1.9 MB of records with one byte each would take 630 MiB as structures with 30 such fields, and 822 MiB
+limits, 1.9 MB of records with one byte each would take 566 MiB as structures with 30 such fields, and 887 MiB
 as tuples of 20. So after the first 10,000 values a record counts for 3 for each field of its structure. It does
 not matter which of them the sender sent, since a `null` takes no bytes either. A tuple counts as the pairs that
 Lean makes of it, which have two fields each. The `some` around a value that was sent without an option counts
@@ -223,11 +231,10 @@ An honest message is refused for this only if it has more than 10,000 values, am
 bytes and many fields. One byte is enough for about three fields, and at best for five, since the values that
 the sender sent count as well. The fields of the records in a record count too.
 
-In tests, 1.9 MB of records then took at most 341 MiB. That is no more than other values can take: texts and
-`null`s together took 373. Only hash sets and maps took more, up to 566 MiB if their keys can be `null`, since
-the table of one element needs more than 200 bytes. Types do not count as values. In a message that is
-accepted and has no references, 1.9 MB of them took at most 180 MiB, since their arrays are made with the room
-that they need. If they grew, it would be 309.
+In tests, 1.9 MB of records then took at most 245 MiB, not much more than other values: texts and `null`s
+together took 197. Only hash sets and maps took more, up to 470 MiB if their keys can be `null`, since the table
+of one element needs more than 200 bytes. Types do not count as values. In a message that is accepted and has no
+references, 1.9 MB of them took at most 91 MiB.
 
 The type of a reference (`func` or `service`) is not in its value, but in the message's table of types. It has to
 be a subtype of the one that the receiver expects, and finding that out takes longer the larger the two are. A
@@ -236,7 +243,7 @@ out about two types, and about their parts, it remembers until it has read the m
 proportion to the size of the message: 50 KB with 10,000 of them, to functions with 10,000 arguments, take 71
 million instructions. If the types were compared for each value, it would be more than the 40 billion that an
 update has. What is remembered takes room, the more so the more types the receiver expects: 1.9 MB of types took
-80 MiB of the heap with one of them, and up to 228 with five.
+80 MiB of the heap with one of them, and up to 240 with five.
 
 After an upgrade the state is read without a limit, since whatever was saved must be readable.
 
@@ -273,10 +280,9 @@ instructions of an upgrade, or for the heap. Then the canister cannot be upgrade
 balance. So the heap is full first: in a test 13 million accounts survived an upgrade, and 14 million needed more
 than the 3 GiB that the setting `wasm_memory_limit` allows at first. Large byte arrays take few instructions, but
 much of the heap: the message with a variable is made there, in an array that is copied into one of twice the size
-when it is full. In tests, upgrades with an array of files failed from 600 MiB on if the files had been put
-together from pieces, which leaves them room for twice their size, and from 650 on if not. With 64-bit addresses
-they failed from 1,000 on. And 300 MiB in files of 9 KiB need more than those 3 GiB, since each of these takes 76
-KiB of the heap. What can grow without limit belongs into a `Region`.
+when it is full. In tests, upgrades with an array of files failed from 640 MiB on if the files had been put
+together from pieces, which leaves them room for twice their size, and from 680 on if not. With 64-bit addresses
+they failed from 1,000 on. What can grow without limit belongs into a `Region`.
 
 Stable memory is divided into regions as by the `MemoryManager` of
 [ic-stable-structures](https://github.com/dfinity/stable-structures), and the saved state is in region 254. If
@@ -346,12 +352,12 @@ before it begins, and 2,000 for each byte of the message. With all of this:
 
 | Million cycles | 32 bits | 64 bits |
 | --- | --- | --- |
-| `add` in [Counter.lean](../examples/Counter.lean) | 7.4 | 8.3 |
-| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.2 | 9.7 |
-| … with 100,000 accounts | 10.1 | 13.6 |
-| an upgrade of this ledger with 100,000 accounts to a new version | 6,110 | 5,860 |
+| `add` in [Counter.lean](../examples/Counter.lean) | 7.3 | 8.1 |
+| `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.1 | 9.4 |
+| … with 100,000 accounts | 10.2 | 13.6 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 6,140 | 5,890 |
 
-Of the upgrade, about 4,560 are for compiling the new module, 500 for sending it, and 1,050 for the state. The
+Of the upgrade, about 4,580 are for compiling the new module, 500 for sending it, and 1,060 for the state. The
 64-bit module is smaller, which saves 250.
 
 With 64-bit addresses an instruction costs two cycles, except in installations and upgrades. The same work
@@ -362,16 +368,15 @@ And reading a message, and adding up what is in it:
 
 | | Million instructions |
 | --- | --- |
-| a `blob` of 1 MB | 6 |
+| a `blob` of 1 MB | 5 |
 | a `vec nat64` with 100,000 elements | 66 |
 | a `vec nat` with 100,000 elements | 58 |
 | 10,000 records of a text, a number and an `opt` | 61 |
 
 What a small message costs is mostly memory. The replica counts 80,000 instructions for each block of 64 KiB
 that a message execution touches in the heap, and in an update another 80,000 for each that it changes. A
-query that does nothing touches eight: there are Lean's constants and variables, the stack, and what the
-memory manager knows of the heap. (Other settings of the memory manager save two of them, and need more in
-other cases. A transfer would be at best 3% cheaper.)
+query that does nothing touches six: there are Lean's constants and variables, the stack, and what the memory
+manager knows of the heap.
 
 The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1.05
 MiB. Compressed it is a quarter of that.

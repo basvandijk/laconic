@@ -24,7 +24,7 @@ const hostSources = ['lasm_ic_slots.c', 'lasm_ic.c', 'lasm_ic_libc.c', 'lasm_ic0
 /** The System API for Lean code: linked into every build of a program that declares it. */
 export const icGlueSource = join(here, 'lasm_ic0_lean.c');
 /** Every file whose contents decide the program: part of its cache identity. */
-export const icSources = [...hostSources, 'lasm_ic0_lean.c', 'lasm_ic.h', 'ic0.h', 'ic-link.mjs', 'ic-entries.mjs', 'ic-describe.mjs', '../wasi/lower-atomics.mjs',
+export const icSources = [...hostSources, 'lasm_ic0_lean.c', 'lasm_ic_mimalloc.c', 'lasm_ic.h', 'ic0.h', 'ic-link.mjs', 'ic-entries.mjs', 'ic-describe.mjs', '../wasi/lower-atomics.mjs',
   ...mimallocSources.map(file => `../mimalloc/${file}`)];
 
 /** The C stack holds Lean's address-taken locals; recursion is bounded by the
@@ -82,7 +82,8 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, set
   objects.push(compile(icGlueSource, 'lasm_ic0_lean.o', '-DLASM_IC'));
   writeFileSync(join(out, 'entries.c'), entriesSource(entries));
   objects.push(compile(join(out, 'entries.c'), 'entries.o'));
-  for (const [source, name] of mimallocUnits) {
+  // Of mimalloc's two parts the first is its own here, and the second (prim.c, for Emscripten's system) is Lasm's.
+  for (const [source, name] of [[join(here, 'lasm_ic_mimalloc.c'), 'lasm_ic_mimalloc.o'], mimallocUnits[1]]) {
     const object = join(out, name);
     run('clang', mimallocClangArguments({ sysroot, settings: settings.mimalloc, source, object }));
     objects.push(object);

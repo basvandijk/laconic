@@ -153,9 +153,9 @@ async function readNest(id, levels, claim, size) {
 }
 
 test('a message gets memory for no more values than it has bytes', async () => {
-  // Of these claims 1,022 is the worst: the room for so many takes 8 KiB, but 76 KiB of the heap.
+  // Room for 1.9 million values takes 15 MB. The rest of the message is zeros, which are as many empty arrays. With them the heap has up to 78 MiB.
   await Promise.all([32, 1022, 8190, 1_900_000].map(async claim => {
-    const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+    const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [100n << 20n] } });
     assert.match(await readNest(id, 2000, claim, 1_900_000), /^malformed Candid at byte \d+: (LEB128 runs past the end of the input|\d+ bytes after the last value)$/, `${claim}`);
   }));
 });
@@ -173,14 +173,14 @@ function arrays(count, types, element) {
 }
 
 test('nulls get no more memory than if they had a byte', async () => {
-  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [50n << 20n] } });
   const message = count => arrays(count, [[0x6d, 0x7f]], []);
   assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'nulls', message(1990))), [1990n]);
   await assert.rejects(ic.update(id, 'nulls', message(2000)), /more values than the limit/);
 });
 
 test('fields that the sender leaves out cannot fill the heap', async () => {
-  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [150n << 20n] } });
   // Records with one byte, in a field that the method does not know.
   const message = count => arrays(count, [[0x6c, 1, 0, 0x7e], [0x6d, 0]], [1]);
   assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'wide', message(960))), [960n]);
@@ -188,13 +188,16 @@ test('fields that the sender leaves out cannot fill the heap', async () => {
 });
 
 test('types take no more memory than they need', async () => {
-  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
-  // Functions with 511 arguments. An array that has grown to that size has room for 1,022, for which the memory manager needs 76 KiB.
-  const message = type => Uint8Array.from([...new TextEncoder().encode('DIDL'), ...leb(3602), 0x6d, 0x7f, 0x6d, 0, ...Array(3600).fill(type).flat(), 1, 1, 0]);
   const many = byte => [...leb(511), ...Array(511).fill(byte)];
-  assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'nulls', message([0x6a, ...many(0x7f), 0, 0]))), [0n]);
-  // The same with annotations. A function can have only one, but that is checked after all types have been read.
-  await assert.rejects(ic.update(id, 'nulls', message([0x6a, 0, 0, ...many(1)])), /the type table is not well formed/);
+  /** Sends 3,600 such types to a canister whose heap can have so many MiB. */
+  const send = async (limit, type) => {
+    const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [limit << 20n] } });
+    return ic.update(id, 'nulls', Uint8Array.from([...new TextEncoder().encode('DIDL'), ...leb(3602), 0x6d, 0x7f, 0x6d, 0, ...Array(3600).fill(type).flat(), 1, 1, 0]));
+  };
+  // Functions with 511 arguments take 60 MiB. An array that has grown to that size has room for 1,022, and then it would be 76.
+  assert.deepEqual(IDL.decode([IDL.Nat], await send(68n, [0x6a, ...many(0x7f), 0, 0])), [0n]);
+  // With as many annotations it is 24 MiB, and would be 44. A function can have only one, but that is checked after all types have been read.
+  await assert.rejects(send(34n, [0x6a, 0, 0, ...many(1)]), /the type table is not well formed/);
 });
 
 test('values that are 7,200 levels deep', async () => {

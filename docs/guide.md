@@ -534,11 +534,11 @@ trees for that yet.
 
 What `state` holds is in the heap, which has 4 GiB (3 until the setting `wasm_memory_limit` is raised), and an
 upgrade has to copy it. The old version writes each variable to stable memory as a Candid message, which it
-first makes in the heap, and the new one reads it. The heap has room for that with about 250 MiB of data (500 in
-byte arrays of 1 MiB or more), and the 300 billion instructions of an upgrade are enough for tens of millions of
-entries of a map. A canister with more goes on, but can no longer be upgraded without losing its state. So what
-can grow without limit belongs into stable memory, which has 500 GiB and stays where it is. It is divided into
-regions, which are byte arrays that grow:
+first makes in the heap, and the new one reads it. The heap has room for that with about 600 MiB in byte arrays,
+or with 13 million accounts in [Ledger.lean](../examples/Ledger.lean), and the 300 billion instructions of an
+upgrade are enough for tens of millions of entries of a map. A canister with more goes on, but can no longer be
+upgraded without losing its state. So what can grow without limit belongs into stable memory, which has 500 GiB
+and stays where it is. It is divided into regions, which are byte arrays that grow:
 
 ```lean
 def log : Region := region 0
@@ -577,7 +577,7 @@ again from a region, by a timer in many steps: one message has too few instructi
 networks may still have the former limit, 6 GiB.
 
 And instructions cost twice as many cycles, except in installations and upgrades. A transfer in
-[Ledger.lean](../examples/Ledger.lean) costs 10 to 14 million cycles instead of 8 to 10, of which 6.2 are the
+[Ledger.lean](../examples/Ledger.lean) costs 9 to 14 million cycles instead of 8 to 10, of which 6.2 are the
 price of any message from a user.
 
 ## Proofs
@@ -669,9 +669,8 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
   does that, while `let a ← x.get; x.set (a.push b)` copies all of it.
-- A `ByteArray` or `String` of 8 to 64 KB takes about 76 KiB of the heap, and a larger one up to 2.5 times its
-  size. One that was put together with `++` has room for up to twice its content, and takes as much as one of
-  that size.
+- A `ByteArray` or `String` of 200 bytes or more takes 1 to 1.4 times its size in the heap. One that was put
+  together with `++` has room for up to twice its content, and takes as much as one of that size.
 - There is one thread, no files and no sockets, and `IO.sleep` traps. `IO.println` prints to the log.
 - Every node has to compute the same, so `IO.rand` gives numbers that everybody can predict, and
   `IO.getRandomBytes` is an error. Use `rawRand`.
