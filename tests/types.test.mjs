@@ -144,6 +144,14 @@ test('fields that the sender leaves out cannot fill the heap', async () => {
   await assert.rejects(ic.update(id, 'wide', message(970)), /more values than the limit/);
 });
 
+test('types take no more memory than they need', async () => {
+  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  // Functions with 511 arguments. An array that has grown to that size has room for 1,022, for which the memory manager needs 76 KiB.
+  const type = [0x6a, ...leb(511), ...Array(511).fill(0x7f), 0, 0], count = 3600;
+  const message = Uint8Array.from([...new TextEncoder().encode('DIDL'), ...leb(count + 2), 0x6d, 0x7f, 0x6d, 0, ...Array(count).fill(type).flat(), 1, 1, 0]);
+  assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'nulls', message)), [0n]);
+});
+
 test('values that are 7,200 levels deep', async () => {
   // This must not become less. Otherwise a new version of a canister could not read the state of the old one.
   assert.equal(await readNest(c.id, 7200, 1), 'a nest');

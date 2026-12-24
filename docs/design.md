@@ -215,7 +215,9 @@ the sender sent count as well. The fields of the records in a record count too.
 
 In tests, 1.9 MB of records then took at most 341 MiB. That is no more than other values can take: texts and
 `null`s together took 373. Only hash sets and maps took more, up to 566 MiB if their keys can be `null`, since
-the table of one element needs more than 200 bytes.
+the table of one element needs more than 200 bytes. Types do not count as values. In a message that is
+accepted, 1.9 MB of them took at most 180 MiB, since their arrays are made with the room that they need. If they
+grew, it would be 309.
 
 After an upgrade the state is read without a limit, since whatever was saved must be readable.
 

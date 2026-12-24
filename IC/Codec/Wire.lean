@@ -213,11 +213,12 @@ def fail (position : Nat) (rejection : Rejection) (message : String) : HeaderM �
   throw { position, rejection, message }
 
 /-- A count, then that many items, each at least a byte: a count that is too large fails
-when the input ends. -/
+when the input ends. The array gets its room at once. If it grew, it could get twice as much. -/
 @[specialize] partial def array [Inhabited α] (item : HeaderM α) : HeaderM (Array α) := do
   let rec go (n : Nat) (items : Array α) : HeaderM (Array α) := do
     if n = 0 then return items else go (n - 1) (items.push (← item))
-  go (← read readCount) #[]
+  let n ← read readCount
+  go n (.emptyWithCapacity (min n ((← readThe ByteArray).size - (← get))))
 
 /-- The type of a value: a primitive one's opcode, or the index of a table entry, which has
 yet to be checked. -/
