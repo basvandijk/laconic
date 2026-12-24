@@ -5,7 +5,8 @@ For Lean types of every shape, messages are made up whose types are the Lean typ
 with random changes, as if the sender had another version of the interface, and whose bytes
 have sometimes been changed as well. IC's decoder must say of each what `Candid.decodeAt` says:
 the same values, that the values do not fit, or the same error at the same byte, also when the
-number of values is limited.
+number of values is limited. The limit is at most 10,000 here, as IC counts some of the values
+after these for more than one (`Input.dear`).
 -/
 import Candid.DecodeAt
 import IC.Codec.Containers
@@ -389,7 +390,7 @@ def differential (seed rounds : Nat) : IO Counts := do
             let some values := (← types.mapM (anyValue T depth)).mapM id | return none
             let some bytes := Candid.encode T types values | return none
             if ← once 3 then damage bytes else pure bytes
-        let fuel ← if ← once 5 then below 20 else pure 100000
+        let fuel ← if ← once 5 then below 20 else pure 10000
         return some (bytes, fuel) : Gen (Option (ByteArray × Nat))).run g
       g := g'
       if let some (bytes, fuel) := message then counts ← check s bytes fuel counts
@@ -402,7 +403,7 @@ def recordsWithoutValues (seed rounds : Nat) : IO Counts := do
   for s in subjects do
     let (table, _) := internAll s.types
     for _ in [0:rounds] do
-      let ((bytes, fuel), g') := (do return (← records table, ← if ← once 3 then below 12 else pure 100000) : Gen _).run g
+      let ((bytes, fuel), g') := (do return (← records table, ← if ← once 3 then below 12 else pure 10000) : Gen _).run g
       g := g'
       counts ← check s bytes fuel counts
   return counts
@@ -421,7 +422,7 @@ def longContainers (seed rounds : Nat) : IO Counts := do
   let mut counts : Counts := {}
   for (s, values) in maps.map (·, true) ++ sets.map (·, false) do
     for _ in [0:rounds] do
-      let ((bytes, fuel), g') := (do return (← manyKeys values, ← if ← once 5 then below 300 else pure 100000) : Gen _).run g
+      let ((bytes, fuel), g') := (do return (← manyKeys values, ← if ← once 5 then below 300 else pure 10000) : Gen _).run g
       g := g'
       counts ← check s bytes fuel counts
   return counts

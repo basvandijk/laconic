@@ -61,6 +61,14 @@ test('stable memory that the canister uses in its own way', async () => {
   assert.deepEqual(await c.look(14n), data);
 });
 
+test('a state with more values without bytes than a message may have', async () => {
+  const c = await make();
+  await c.addUnits(1_000_000n);
+  await c.upgrade();
+  await c.upgrade(second);
+  assert.equal(await c.countUnits(), 1_000_000n);
+});
+
 test('a large state', async () => {
   const c = await make();
   await c.addMany(200_000n);

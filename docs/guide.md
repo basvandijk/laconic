@@ -650,6 +650,10 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
   [Ledger.lean](../examples/Ledger.lean) two to four million.
 - A GiB of memory costs 10 trillion cycles a year. The heap stays as large as it ever was until the next upgrade.
 - A message can have 2 MiB; calls between canisters on the same subnet 10 MiB; the answer of a query 3 MiB.
+- A message can have 10,000 values, and 16 more for each of its bytes; one with more is refused. Some values
+  take no bytes, but room in the heap: a `null` in an array, and a record with nothing but `null`s in it. After
+  the first 10,000 values each of these counts for 15, so there can be about as many of them as the message
+  has bytes. What is in the `state` has no such limit.
 - A small canister takes 0.6 MiB (0.16 compressed), a ledger 1.1 MiB (0.24). Most of the first is Lean's
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`

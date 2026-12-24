@@ -16,6 +16,7 @@ state name : String := "first"
 state removed : Nat := 5
 state dropped : Array Nat := #[1, 2, 3]
 state index : Std.TreeMap String Nat := {}
+state units : Array Unit := #[]
 transient state volatile : Nat := 0
 transient state mustTrap : Bool := false
 
@@ -27,6 +28,8 @@ transient state mustTrap : Bool := false
   volatile.modify (· + 1)
 @[update] def addMany (n : Nat) : Update Unit := do
   for i in [0:n] do index.modify (·.insert (toString i) i)
+@[update] def addUnits (n : Nat) : Update Unit := units.set (Array.replicate n ())
+@[query] def countUnits : Query Nat := return (← units.get).size
 @[query] def get : Query (Nat × String × Nat × Nat) := return (← count.get, ← name.get, ← volatile.get, (← index.get).size)
 @[update] def trapNextTime (b : Bool) : Update Unit := mustTrap.set b
 @[pre_upgrade] def before : PreUpgrade Unit := do if ← mustTrap.get then fail "not now"

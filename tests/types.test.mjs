@@ -50,7 +50,7 @@ class Random extends IDL.Visitor {
 }
 
 const types = Object.fromEntries(program.service._fields);
-for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'costOfSet'].includes(name))) {
+for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'nulls', 'costOfSet'].includes(name))) {
   test(`${name}: ${types[name].argTypes.map(type => type.display()).join(', ').slice(0, 90)}`, async () => {
     await Promise.all(Array.from({ length: 25 }, async () => {
       const values = types[name].argTypes.map(type => type.accept(new Random(), 0));
@@ -98,12 +98,12 @@ test('long vectors that the canister does not know', async () => {
   }
 });
 
+const leb = n => n < 128 ? [n] : [n % 128 + 128, ...leb(Math.floor(n / 128))];
 const Nest = IDL.Rec();
 Nest.fill(IDL.Record({ inside: IDL.Vec(Nest) }));
 /** Sends a message of so many bytes to `readNest`. It begins with `levels` arrays in one another, each of which claims to have `claim` elements. */
 async function readNest(id, levels, claim, size) {
   const start = new Uint8Array(IDL.encode([Nest], [{ inside: [] }])).slice(0, -1);
-  const leb = n => n < 128 ? [n] : [n % 128 + 128, ...leb(Math.floor(n / 128))];
   const message = new Uint8Array(size ?? start.length + levels + 1);
   message.set([...start, ...Array(levels).fill(leb(claim)).flat()]);
   return IDL.decode([IDL.Text], await ic.update(id, 'readNest', new Uint8Array(IDL.encode([IDL.Vec(IDL.Nat8)], [message]))))[0];
@@ -115,6 +115,19 @@ test('a message gets memory for no more values than it has bytes', async () => {
     const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
     assert.match(await readNest(id, 2000, claim, 1_900_000), /^malformed Candid at byte \d+: (LEB128 runs past the end of the input|\d+ bytes after the last value)$/, `${claim}`);
   }));
+});
+
+test('nulls get no more memory than if they had a byte', async () => {
+  // So many arrays of 1,022 nulls, each of which takes two bytes, and then a text that the method does not know.
+  const message = count => {
+    const start = [...new TextEncoder().encode('DIDL'), 2, 0x6d, 1, 0x6d, 0x7f, 2, 0, 0x71, ...leb(count), ...Array(count).fill(leb(1022)).flat()];
+    const bytes = new Uint8Array(1_900_000);
+    bytes.set([...start, ...leb(bytes.length - start.length - 3)]);
+    return bytes;
+  };
+  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'nulls', message(1990))), [1990n]);
+  await assert.rejects(ic.update(id, 'nulls', message(2000)), /more values than the limit/);
 });
 
 test('values that are 7,200 levels deep', async () => {

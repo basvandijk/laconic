@@ -17,6 +17,8 @@ end Ledger
 state count : Int := -1
 state name : String := "second"
 state index : Std.HashMap String Nat := {}
+/-- They were `Unit`s. -/
+state units : Array (Option Nat) := #[]
 /-- What `total` starts with. -/
 former state removed : Nat
 former state dropped
@@ -33,6 +35,7 @@ state history : Array String := #[]
 
 @[query] def get : Query (Args (Int × String × Nat × Nat × Nat)) :=
   return args(← count.get, ← name.get, ← volatile.get, ← total.get, ← fresh.get)
+@[query] def countUnits : Query Nat := return (← units.get).size
 @[query] def getEntries : Query (Array Entry) := Ledger.entries.get
 @[query] def getHistory : Query (Array String) := history.get
 @[query] def look (key : String) : Query (Option Nat) := return (← index.get)[key]?

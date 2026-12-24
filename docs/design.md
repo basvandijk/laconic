@@ -194,6 +194,15 @@ message.
 An array is made with room for as many elements as the sender announces. But all arrays that are being read
 together get room for about as many as the message has bytes, and no more.
 
+How many values a message may have is limited, because `null` and records of such values take no bytes. The
+specification [leaves the limit to the decoder](https://github.com/dfinity/candid/blob/master/lean/Spec/Binary.md#9-resource-limits).
+Here it is 10,000, and 16 for each byte. By itself this would still let a message of 1.9 MB fill 2.2 GiB of the
+heap: with 29,700 arrays of 1,022 `null`s, for each of which the memory manager needs 76 KiB. So after the first
+10,000 values, those that take room in the heap but no bytes count for 15: a `null` in an array, and a record
+without bytes. There can be only about as many of them as the message has bytes, and 1.9 MB of such arrays take
+164 MiB, about as much as if they had bytes in them. After an upgrade the state is read without a limit, since
+whatever was saved must be readable.
+
 A `TreeMap` arrives in the order of its keys. So nothing has to be searched: its entries become parts of the tree
 as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Codec/Tree.lean)). If a
 key does not come after all others, that entry and the rest are inserted one by one. The result is the same as if
@@ -295,9 +304,9 @@ before it begins, and 2,000 for each byte of the message. With all of this:
 | `add` in [Counter.lean](../examples/Counter.lean) | 7.4 | 8.3 |
 | `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.2 | 9.7 |
 | … with 100,000 accounts | 10.1 | 13.6 |
-| an upgrade of this ledger with 100,000 accounts to a new version | 6,240 | 5,980 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 6,110 | 5,860 |
 
-Of the upgrade, about 4,670 are for compiling the new module, 500 for sending it, and 1,060 for the state. The
+Of the upgrade, about 4,560 are for compiling the new module, 500 for sending it, and 1,050 for the state. The
 64-bit module is smaller, which saves 250.
 
 With 64-bit addresses an instruction costs two cycles, except in installations and upgrades. The same work
@@ -319,7 +328,7 @@ query that does nothing touches eight: there are Lean's constants and variables,
 memory manager knows of the heap. (Other settings of the memory manager save two of them, and need more in
 other cases. A transfer would be at best 3% cheaper.)
 
-The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1.07
+The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1.05
 MiB. Compressed it is a quarter of that.
 
 ## What is missing

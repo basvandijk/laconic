@@ -199,6 +199,10 @@ of them, also in vectors of vectors. So `input.room` is for all vectors together
   fun input wire stall pos fuel => vectorHeader input wire stall pos fuel fun wire n pos fuel =>
     if n = 0 then .ok empty pos fuel else
     let room := min n input.room
+    -- Records without bytes are charged for one by one, in `skipFields`.
+    let fuel := match wire with
+      | .primitive .null | .primitive .reserved => input.charge n fuel
+      | _ => fuel
     elements element f (input.without room) wire n (withRoom room) pos fuel
 
 /-- A vector of bytes, at once. -/
@@ -295,11 +299,11 @@ value if there is none, which only a type that accepts `null` has. -/
       else missingField label default? r next pos fuel
     else missingField label default? r next pos fuel
 
-/-- Reads fields with `fields`, then passes over those the sender has beside them. -/
-@[inline] def allFields (fields : FieldDecoder α) (r : Fields) (pos fuel : Nat) : Result α :=
-  match fields r 0 pos fuel with
+/-- Passes over the fields that the sender has beside those that have been read. -/
+@[inline] def FieldResult.complete (r : Fields) : FieldResult α → Result α
   | .ok a next pos fuel =>
-    if next = r.fields.size then .ok a pos fuel
+    -- `skipFields` also charges for a record that took no bytes.
+    if next = r.fields.size && pos != r.start then .ok a pos fuel
     else match skipFields r.input r.fields next r.start r.stall pos fuel with
       | .ok pos fuel => .ok a pos fuel
       | .error e => .error e
@@ -314,7 +318,8 @@ value if there is none, which only a type that accepts `null` has. -/
     | .record sent =>
       if fuel = 0 then .error (tooManyValues pos)
       else if stall < input.table.size then
-        allFields fields { input, fields := sent, start := pos, stall := stall + 1 } pos (fuel - 1)
+        let r : Fields := { input, fields := sent, start := pos, stall := stall + 1 }
+        (fields r 0 pos (fuel - 1)).complete r
       else .error (recordWithoutValue pos)
     | _ => other ()
   | _ => other ()
@@ -331,28 +336,40 @@ inductive Unreadable where
 
 /-- How many values a message of `size` bytes may have. A value that takes no bytes is a
 `null`, or a record of such values. A message can have a few for each byte in good faith, but
-it can also have a vector of a billion of them, which would cost the receiver dearly. -/
+it can also have a vector of a billion of them, which would cost the receiver dearly. After
+the first 10,000 values, those of them that take room in the heap count for more, so that
+there can be only about as many as the message has bytes (`Input.dear`). -/
 def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
 
-/-- Reads a message whose values `values` reads, as the fields 0, 1, … -/
-@[inline] def readMessage (values : FieldDecoder α) (bytes : ByteArray) (fuel : Nat := defaultFuel bytes.size) :
-    Except Unreadable α :=
+/-- The arguments of a message, which are read as the fields 0, 1, … of a record. -/
+@[noinline] def arguments (bytes : ByteArray) (fuel : Nat) : Except Unreadable Fields :=
   match readHeader bytes with
   | .error e => .error (.malformed e)
   | .ok { table, types, start } =>
     -- An array of values without bytes can have more elements than this. It doubles its room until they fit, which is
-    -- four times at most, since a message has no more values than `defaultFuel`.
-    let input : Input := { bytes, table, room := defaultFuel bytes.size / 16 }
+    -- four times at most, since a message has no more values than `fuel`.
+    let input : Input := { bytes, table, room := fuel / 16, dear := fuel - 10000 }
     -- An argument is not in a record, so it starts with none open.
-    let r : Fields := { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
-    match allFields values r start fuel with
-    | .ok a pos _ => finish pos (.ok a)
-    | .mismatch why pos _ => finish pos (.error (.mismatch why table))
-    | .error e => .error (.malformed e)
+    .ok { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
+
+/-- What a message comes to whose arguments have been read. -/
+@[noinline] def outcome (r : Fields) (values : FieldResult α) : Except Unreadable α :=
+  match values.complete r with
+  | .ok a pos _ => finish pos (.ok a)
+  | .mismatch why pos _ => finish pos (.error (.mismatch why r.input.table))
+  | .error e => .error (.malformed e)
 where
   finish (pos : Nat) (result : Except Unreadable α) : Except Unreadable α :=
-    if pos = bytes.size then result
-    else .error (.malformed { position := pos, rejection := .bytesAfterValues, message := s!"{bytes.size - pos} bytes after the last value" })
+    let size := r.input.bytes.size
+    if pos = size then result
+    else .error (.malformed { position := pos, rejection := .bytesAfterValues, message := s!"{size - pos} bytes after the last value" })
+
+/-- Reads a message whose values `values` reads, as the fields 0, 1, … -/
+@[inline] def readMessage (values : FieldDecoder α) (bytes : ByteArray) (fuel : Nat := defaultFuel bytes.size) :
+    Except Unreadable α :=
+  match arguments bytes fuel with
+  | .error e => .error e
+  | .ok r => outcome r (values r 0 r.start fuel)
 
 /-! ## Explanations -/
 

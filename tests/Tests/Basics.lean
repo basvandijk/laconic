@@ -204,6 +204,30 @@ private def refused (α : Type) [CandidArgs α] [CandidArgs β] (message : β) :
 #guard refused Interval (1, 2) != "accepted"
 #guard refused (Option Interval) (some ({ first := 1, last := 2, ordered := by decide } : Interval)) == "accepted"
 
+/-! ## How many values a message may have -/
+
+private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : Bool := (decodeCandid α (encodeCandid message)).toOption.isSome
+
+-- 16 for each byte, whether they are read or passed over.
+#guard isRead (Array (Unit × Unit × Unit × Bool)) (Array.replicate 100_000 ((), (), (), true))
+#guard isRead (Array (Option Nat)) (Array.replicate 100_000 ((), (), (), true))
+-- But of `null`s, 10,000 with the array they are in, and then one for each of the 11 bytes.
+#guard isRead (Array Unit) (Array.replicate 10_010 ())
+#guard !isRead (Array Unit) (Array.replicate 10_011 ())
+-- More arrays do not have more together.
+#guard isRead (Array (Array Unit)) (Array.replicate 100 (Array.replicate 100 ()))
+#guard !isRead (Array (Array Unit)) (Array.replicate 100 (Array.replicate 101 ()))
+-- It is the same with records that take no bytes, of which each is three values here, also if they are read as something else,
+#guard isRead (Array (Unit × Unit)) (Array.replicate 3_349 ((), ()))
+#guard !isRead (Array (Unit × Unit)) (Array.replicate 3_350 ((), ()))
+#guard !isRead (Array (Option Nat)) (Array.replicate 3_350 ((), ()))
+-- and if there are bytes beside them.
+#guard !isRead (Array ((Unit × Unit) × Bool)) (Array.replicate 13_000 (((), ()), true))
+-- The byte of an option is enough for an empty record in it.
+#guard isRead (Array (Option Nothing)) (Array.replicate 100_000 (some Nothing.mk))
+-- The canister's own data can have any number.
+#guard (decodeCandid (Array Unit) (encodeCandid (Array.replicate 100_000 ())) (fuel := 2 ^ 62)).toOption.isSome
+
 /-! ## The order of principals -/
 
 /-- As that of `Array`. -/

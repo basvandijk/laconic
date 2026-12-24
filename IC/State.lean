@@ -105,18 +105,18 @@ structure Persistent where
   save : Option (BaseIO ByteArray)
   load : ByteArray → Except String (BaseIO Unit)
 
-/-- The variable `x`, saved under `name`. -/
+/-- The variable `x`, saved under `name`. It can be read whatever number of values it has. -/
 def State.persistent [CandidType α] (x : State α) (name : String) : Persistent where
   name
   save := some do return encodeCandid (← x.ref.get)
-  load bytes := match decodeCandid α bytes with
+  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) with
     | .ok a => .ok (x.ref.set a)
     | .error e => .error (toString e)
 
 def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) : Persistent where
   name
   save := none
-  load bytes := match decodeCandid α bytes with
+  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) with
     | .ok a => .ok (x.ref.set (some a))
     | .error e => .error (toString e)
 
