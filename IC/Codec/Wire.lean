@@ -258,12 +258,14 @@ def entry : HeaderM Entry := do
   | 22 =>
     let arguments ← array slot
     let results ← array slot
-    let annotations ← array (α := UInt8) do
+    have : Inhabited Annotation := ⟨.query⟩
+    let annotations ← array do
       let start ← get
       let code ← read readByte
-      if (Annotation.ofCode? code).isNone then fail start .unknownAnnotation s!"unknown function annotation {code}"
-      return code
-    return .func arguments results (annotations.filterMap Annotation.ofCode?)
+      match Annotation.ofCode? code with
+      | some annotation => return annotation
+      | none => fail start .unknownAnnotation s!"unknown function annotation {code}"
+    return .func arguments results annotations
   | 23 =>
     let start ← get
     let methods ← array do return (← read readText, ← slot)
