@@ -55,6 +55,16 @@ partial def key : Ty → String
 where fields (fs : List (Label × Ty)) : String :=
   "; ".intercalate (fs.map fun (l, t) => s!"{l.fieldId}:{t.key}")
 
+/-- Is it the same type, written in the same way? This takes less than to make the keys. -/
+partial def same : Ty → Ty → Bool
+  | .prim p, .prim q => p == q
+  | .opt t, .opt u | .vec t, .vec u => same t u
+  | .record fs, .record gs | .variant fs, .variant gs => fs.isEqv gs fun (l, t) (m, u) => l == m && same t u
+  | .func args rets ann, .func args' rets' ann' => args.isEqv args' same && rets.isEqv rets' same && ann == ann'
+  | .service ms, .service ms' => ms.isEqv ms' fun (n, t) (m, u) => n == m && same t u
+  | .named n args _, .named m args' _ => n == m && args.isEqv args' same
+  | _, _ => false
+
 /-- The type under its names. -/
 partial def body : Ty → Ty
   | .named _ _ b => (b ()).body

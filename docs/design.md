@@ -216,8 +216,17 @@ the sender sent count as well. The fields of the records in a record count too.
 In tests, 1.9 MB of records then took at most 341 MiB. That is no more than other values can take: texts and
 `null`s together took 373. Only hash sets and maps took more, up to 566 MiB if their keys can be `null`, since
 the table of one element needs more than 200 bytes. Types do not count as values. In a message that is
-accepted, 1.9 MB of them took at most 180 MiB, since their arrays are made with the room that they need. If they
-grew, it would be 309.
+accepted and has no references, 1.9 MB of them took at most 180 MiB, since their arrays are made with the room
+that they need. If they grew, it would be 309.
+
+The type of a reference (`func` or `service`) is not in its value, but in the message's table of types. It has to
+be a subtype of the one that the receiver expects, and finding that out takes longer the larger the two are. A
+message can have many references, whose types are large or have large parts in common. So what the decoder finds
+out about two types, and about their parts, it remembers until it has read the message. Then references cost in
+proportion to the size of the message: 50 KB with 10,000 of them, to functions with 10,000 arguments, take 71
+million instructions. If the types were compared for each value, it would be more than the 40 billion that an
+update has. What is remembered takes room, the more so the more types the receiver expects: 1.9 MB of types took
+80 MiB of the heap with one of them, and up to 228 with five.
 
 After an upgrade the state is read without a limit, since whatever was saved must be readable.
 
@@ -280,8 +289,9 @@ A theorem says what a Lean function computes. That the canister computes the sam
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
 - *This library.* Its codec is tested, not proved correct. What the functions of the System API do is
-  described nowhere in Lean. In two places the code that runs is not the definition but another
-  (`implemented_by`, for the conversions between contexts).
+  described nowhere in Lean. In four places the code that runs is not the definition but another
+  (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's
+  types.
 - *The Internet Computer.* An update is run by all nodes of a subnet, of which more than two thirds have to be
   honest. The answer to a query comes from one node.
 - *The controllers of the canister*, who can replace it by another one.
@@ -368,9 +378,6 @@ And some limits that are known:
 - Recursion takes stack, and a canister that uses up its 5 MiB traps. They are enough for about 100,000 levels
   of a simple function, and for 20,000 to 40,000 of one that may wait. (WebAssembly's tail calls would help in
   some cases, but not where Lean has to release an argument after the call.)
-- A reference (`func` or `service`) in a message takes a comparison of its type with the expected one. A
-  message with very many of them and a large table of types can use up a canister's instructions, which costs
-  it cycles.
 - A canister whose stable memory has other contents than regions cannot be upgraded to one with `state`.
 - Constants that take long to compute are computed when they are first needed. If that is in a query, the
   result is lost with the query's other changes, and the next one computes it again.

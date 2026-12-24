@@ -14,6 +14,7 @@ reference defines what a message means, on lists. This has to answer anybody's m
 within the instructions a canister has for one, so nothing here takes more than about
 linear time, whatever the bytes are.
 -/
+import Std.Data.HashMap.Basic
 import IC.Principal
 import IC.Codec.Ty
 
@@ -324,28 +325,62 @@ where
   argumentPosition (tableEnd : Nat) (i : Nat) : Nat :=
     i.repeat (fun pos => match readInt bs pos with | .ok _ next => next | .error _ => pos) (after tableEnd)
 
-/-! ## Skipping values -/
+/-! ## What values are read from -/
+
+/-- A type, and the table it refers to. -/
+structure ClosedType where
+  table : Table
+  type : Slot
+  deriving Inhabited
+
+/-- What is known of questions whether an entry of one table is a subtype of an entry of another (`answer`). 0 is no.
+`place + 1` says that the question was put at this place among the open ones. If it is not there any more, the answer is
+yes. -/
+abbrev Answers := Std.HashMap Nat Nat
+
+/-- A type that references are expected to have, and what is known of the message's types and those in this one. -/
+structure Expected where
+  type : Ty
+  closed : ClosedType
+  answers : IO.Ref Answers
+
+/-- What has been found out about the types of a message, for its references. The types that they are expected to have
+are few. -/
+abbrev Memory := IO.Ref (List Expected)
+
+/-- This is `unsafeBaseIO (IO.mkRef expected)` without its closure. The attributes keep the compiler from making one memory
+for all messages. -/
+@[noinline, never_extract] unsafe def Memory.make (expected : List Expected) : Memory := (IO.mkRef expected (unsafeCast ())).val
+
+@[implemented_by Memory.make] opaque Memory.new (expected : List Expected) : Memory
+
+/-- What is the same for all values of a message, and seldom needed. (It is not in `Input`, since that would then have a
+size that few other objects have. The heap has blocks for each size, and a message pays for each block that it touches.) -/
+structure Common where
+  memory : Memory
+  /-- When no more values than these may be read, what can take room in the heap without bytes counts for more: a `null`
+  that is an element of a vector, and a record without bytes, for 14 more (`charge`); a record for 3 for each field of
+  its structure, and the `some` around a value that was sent without an option for 3 (`chargeObject`). -/
+  dear : Nat
 
 /-- What the values of a message are read from. -/
 structure Input where
   bytes : ByteArray
   table : Table
+  common : Common
   /-- How many elements a vector may make room for before it has read them. -/
   room : Nat
-  /-- When no more values than these may be read, what can take room in the heap without bytes counts for more: a `null`
-  that is an element of a vector, and a record without bytes, for 14 more (`charge`); a record for 3 for each field of
-  its structure, and the `some` around a value that was sent without an option for 3 (`chargeObject`). -/
-  dear : Nat
-  deriving Inhabited
 
 /-- What is left of `fuel` when `n` `null`s or records without bytes have been charged for, beside what they count for
 anyway. (So the byte of an option or a variant is enough for an empty record in it, if its structure has no fields.) -/
-@[noinline] def Input.charge (input : Input) (n fuel : Nat) : Nat := fuel - 14 * (n - (fuel - input.dear))
+@[noinline] def Input.charge (input : Input) (n fuel : Nat) : Nat := fuel - 14 * (n - (fuel - input.common.dear))
 
 /-- What is left of `fuel` when an object has been charged for: a structure, which has room for all its fields, also for
 those that the sender leaves out, or the `some` around a value that was sent without an option. `price` is 3 for each
 field, less the 1 that a record counts for anyway. (So one byte is enough for five fields at best.) -/
-@[noinline] def Input.chargeObject (input : Input) (price fuel : Nat) : Nat := if fuel ≤ input.dear then fuel - price else fuel
+@[noinline] def Input.chargeObject (input : Input) (price fuel : Nat) : Nat := if fuel ≤ input.common.dear then fuel - price else fuel
+
+/-! ## Skipping values -/
 
 /-- Where a value that was passed over ends, and how many more values may be read. -/
 inductive Skipped where

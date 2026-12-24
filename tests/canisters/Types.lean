@@ -101,12 +101,29 @@ structure Wide where
   deriving CandidType
 @[update] def wide (x : Array (Array Wide)) : Update Nat := return x.size
 
-/-- The instructions that it takes to read a set. -/
-@[query] def costOfSet (message : ByteArray) : Query Nat := do
+/-- An answer that comes in pages, with the method that gives the next one. -/
+structure Page where
+  items : Array Nat
+  next : Option (MethodRef .query (Nat → Page))
+  deriving CandidType
+
+/-- Methods that can each have a type of its own in a message. -/
+structure Methods where
+  method : MethodRef .query (Account → Nat)
+  more : Option Methods
+  deriving CandidType
+
+/-- The instructions that it takes to read a message. -/
+@[inline] def costOf (α : Type) [CandidArgs α] (message : ByteArray) : Query Nat := do
   let before ← instructionCounter
-  match decodeCandid (Std.TreeSet Nat) message with
+  match decodeCandid α message with
   | .ok _ => return (← instructionCounter) - before
   | .error e => fail (toString e)
+
+@[query] def costOfSet (message : ByteArray) : Query Nat := costOf (Std.TreeSet Nat) message
+@[query] def costOfMethod (message : ByteArray) : Query Nat := costOf (Array (MethodRef .query (Nat → Nat))) message
+@[query] def costOfMethods (message : ByteArray) : Query Nat := costOf Methods message
+@[query] def costOfPages (message : ByteArray) : Query Nat := costOf (Array Page) message
 
 /-- As the values look in Lean, which shows that they are not just the same bytes. -/
 @[query] def shown (a : Numbers) (b : TransferError) (c : Account) : String := s!"{repr a} {repr b} {repr c}"

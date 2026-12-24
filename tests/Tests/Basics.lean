@@ -93,20 +93,44 @@ def principals : Gen (Option String) := do
 
 /-! ## Subtypes -/
 
+/-- A few types that contain each other, so that most questions about them lead back to others that are still open. -/
+def entangled : Gen Candid.RawTypeTable := do
+  let size := 1 + (← below 6)
+  let slot : Gen Candid.Slot := do
+    if ← once 6 then return .primitive (← pick #[.nat, .int, .null]) else return .ref (← below size)
+  let entries ← times size do
+    let fields := (← times (← below 4) slot).mapIdx fun i t => (i.toUInt32, t)
+    match ← below 8 with
+    | 0 => return Candid.Composite.opt (← slot)
+    | 1 => return .vec (← slot)
+    | 2 => return .variant fields
+    | 3 | 4 => return .func (← times (← below 3) slot) (← times (← below 3) slot) []
+    | _ => return .record fields
+  return ⟨entries.toArray⟩
+
 def subtypes : Gen (Option String) := do
-  let s ← pick (subjects.filter (!·.types.isEmpty))
-  let (table, slots) := internAll s.types
+  let (table, slots) ← if ← once 2 then pure (← entangled, [Candid.Slot.ref 0])
+    else internAll <$> Subject.types <$> pick (subjects.filter (!·.types.isEmpty))
   let some (T, ts) ← senderTypes table slots | return none
   let some (U, us) ← senderTypes (← if ← once 2 then pure table else pure T.raw) slots | return none
   let closed (T : Candid.TypeTable) (t : Candid.Slot) : ClosedType := ⟨T.raw.entries.map .ofComposite, t⟩
-  for _ in [0:10] do
-    let t ← if ← once 3 then pick (if ts.isEmpty then #[.primitive .null] else ts.toArray) else anySlot T.size
-    let u ← if ← once 3 then pick (if us.isEmpty then #[.primitive .null] else us.toArray) else if ← once 2 then pure t else anySlot U.size
+  let slot (roots : List Candid.Slot) (size : Nat) : Gen Candid.Slot := do
+    match ← below 6 with
+    | 0 => anySlot size
+    | 1 => return roots.getD (← below roots.length) default
+    | _ => if size = 0 then return default else return .ref (← below size)
+  -- What is found out for one question is remembered for the next ones, as for the references of a message.
+  let mut answers : Answers := {}
+  for _ in [0:20] do
+    let t ← slot ts T.size
+    let u ← if ← once 3 then pure t else slot us U.size
     let some a := T.root? t | return none
     let some b := U.root? u | return none
     let expected := Candid.decSubtype T U a b
-    if isSubtype (closed T t) (closed U u) != expected then
-      return s!"{s.name}: {repr t} of {repr T.raw} is a subtype of {repr u} of {repr U.raw}: {expected}"
+    let (yes, known) := answer (closed T t) (closed U u) answers
+    if yes != expected || isSubtype (closed T t) (closed U u) != expected then
+      return s!"{repr t} of {repr T.raw} is a subtype of {repr u} of {repr U.raw}: {expected}. Known before: {answers.toList}"
+    answers := known
   return none
 
 /-! ## Descriptions -/

@@ -12,7 +12,7 @@ def main (args : List String) : IO UInt32 := do
     ("codec, long containers", do return toString (repr (← Tests.Codec.longContainers seed (rounds / 4)))),
     ("numbers", do Tests.Basics.powers; Tests.Basics.repeatedly "numbers" seed rounds Tests.Basics.numbers; Tests.Basics.anyNumbers seed (5 * rounds); return ""),
     ("principals", do Tests.Basics.repeatedly "principals" seed rounds Tests.Basics.principals; return ""),
-    ("subtypes", do Tests.Basics.repeatedly "subtypes" seed rounds Tests.Basics.subtypes; return ""),
+    ("subtypes", do Tests.Basics.repeatedly "subtypes" seed (10 * rounds) Tests.Basics.subtypes; return ""),
     ("order", do Tests.Basics.repeatedly "order" seed rounds Tests.Basics.order; return ""),
     ("descriptions", do Tests.Basics.descriptions; return ""),
     ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return "")]

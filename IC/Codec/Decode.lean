@@ -350,7 +350,7 @@ def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
   | .ok { table, types, start } =>
     -- An array of values without bytes can have more elements than this. It doubles its room until they fit, which is
     -- four times at most, since a message has no more values than `fuel`.
-    let input : Input := { bytes, table, room := fuel / 16, dear := fuel - 10000 }
+    let input : Input := { bytes, table, common := { memory := .new [], dear := fuel - 10000 }, room := fuel / 16 }
     -- An argument is not in a record, so it starts with none open.
     .ok { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
 

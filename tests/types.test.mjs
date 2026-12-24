@@ -50,7 +50,7 @@ class Random extends IDL.Visitor {
 }
 
 const types = Object.fromEntries(program.service._fields);
-for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'nulls', 'wide', 'costOfSet'].includes(name))) {
+for (const name of Object.keys(types).filter(name => !name.startsWith('costOf') && !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'nulls', 'wide'].includes(name))) {
   test(`${name}: ${types[name].argTypes.map(type => type.display()).join(', ').slice(0, 90)}`, async () => {
     await Promise.all(Array.from({ length: 25 }, async () => {
       const values = types[name].argTypes.map(type => type.accept(new Random(), 0));
@@ -75,6 +75,29 @@ test('elements that come in their order are not searched for their place', async
   const elements = Array.from({ length: 10_000 }, (_, i) => BigInt(i));
   const [ascending, descending] = await Promise.all([elements, elements.toReversed()].map(set => c.costOfSet(new Uint8Array(IDL.encode([IDL.Vec(IDL.Nat)], [set])))));
   assert.ok(3n * ascending < descending, `${ascending} instructions, and ${descending} in the opposite order`);
+});
+
+test('the types of references are compared once', async () => {
+  const { Nat, Null, Vec, Opt, Rec, Record, Func } = IDL, many = (n, x) => Array(n).fill(x), method = [Principal.managementCanister(), 'm'];
+  /** The instructions for each byte of a message. */
+  const cost = async (name, type, value) => {
+    const message = new Uint8Array(IDL.encode([type], [value]));
+    return Number(await c[name](message)) / message.length;
+  };
+  const Page = Rec(), Account = Rec();
+  Page.fill(Record({ items: Vec(Nat), next: Opt(Func([Nat], [Page], ['query'])) }));
+  // Methods with different types, which have one with 5,000 fields in common.
+  Account.fill(Record({ owner: IDL.Principal, subaccount: Opt(Vec(IDL.Nat8)), ...Object.fromEntries(many(5000, Null).map((type, i) => [`_${i}_`, type])) }));
+  let Methods = Null, methods = [];
+  for (let i = 0; i < 200; i++) {
+    Methods = Record({ method: Func([Account, ...many(i, Null)], [Nat], ['query']), more: Opt(Methods) });
+    methods = [{ method, more: methods }];
+  }
+  const costs = await Promise.all([
+    cost('costOfMethod', Vec(Func([Nat, ...many(10_000, Null)], [Nat], ['query'])), many(10_000, method)),
+    cost('costOfPages', Vec(Page), many(5000, { items: [], next: [method] })),
+    cost('costOfMethods', Methods, methods[0])]);
+  assert.ok(costs.every(cost => cost < 4000), `${costs.map(Math.round)} instructions for each byte`);
 });
 
 test('parameters without a name, or with that of another one', async () => {

@@ -92,6 +92,13 @@ structure References where
   notify : Option (MethodRef .oneway (Array Rose → Unit))
   deriving CandidType
 
+/-- References whose types have parts in common. That of `next` has the type itself in it. -/
+structure Page where
+  next : Option (MethodRef .query (Nat → Page))
+  account : Array (Option (MethodRef .query (Nat → Account)))
+  accounts : Option (MethodRef .query (Nat → Array Account))
+  deriving CandidType
+
 /-! ## The two decoders -/
 
 /-- What a decoder says of a message. -/
@@ -192,7 +199,8 @@ def subjects : Array Subject := maps ++ sets ++ #[
   subject "Args" (Args (Account × Option Nat × Principal × Option Bool)),
   subject "Tuple" (Nat × Option String × Bool × (Int × Unit) × Option Nat),
   subject "Empty" (Option Empty),
-  subject "Pairs in pairs" (((((Reserved × Nat) × Unit) × Unit) × Option Unit) × Reserved) ]
+  subject "Pairs in pairs" (((((Reserved × Nat) × Unit) × Unit) × Option Unit) × Reserved),
+  subject "Pages" (Array Page) ]
 
 /-! ## Messages -/
 
