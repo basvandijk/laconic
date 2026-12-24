@@ -43,7 +43,7 @@ root = "IC.Tool"
 [[lean_lib]]
 name = "TestCanisters"
 srcDir = "tests/canisters"
-roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeMissing", "OddLedger", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap"]
+roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeMissing", "OddLedger", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields"]
 
 [[lean_lib]]
 name = "Examples"

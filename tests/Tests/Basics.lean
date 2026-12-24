@@ -220,6 +220,8 @@ private def refused (α : Type) [CandidArgs α] [CandidArgs β] (message : β) :
   | .ok _ => "accepted"
   | .error e => toString e
 
+private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : Bool := (decodeCandid α (encodeCandid message)).toOption.isSome
+
 #guard (decodeCandid (Option Even) (encodeCandid (some 4))).toOption == some (some ⟨2⟩)
 #guard (decodeCandid (Option Even) (encodeCandid (some "4"))).toOption == some none
 #guard refused (Option Even) (some 5) == "0: 5 is odd"
@@ -228,9 +230,32 @@ private def refused (α : Type) [CandidArgs α] [CandidArgs β] (message : β) :
 #guard refused Interval (1, 2) != "accepted"
 #guard refused (Option Interval) (some ({ first := 1, last := 2, ordered := by decide } : Interval)) == "accepted"
 
-/-! ## How many values a message may have -/
+/-- More fields than one function reads, and proofs, of which the last needs the one before it. -/
+private structure Checked where
+  (a b c d e f g h i j k l m n o p q : Nat)
+  ordered : a < b
+  limits : Array Nat
+  enough : b < limits.size
+  within : q < limits[b]
+  deriving CandidType
 
-private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : Bool := (decodeCandid α (encodeCandid message)).toOption.isSome
+private structure Unchecked where
+  (a b c d e f g h i j k l m n o p q : Nat := 0)
+  limits : Array Nat := #[0, 10]
+  deriving CandidType
+
+private structure Shorter where
+  (a b c d e f g h i j k l m n o p q : Nat := 0)
+  deriving CandidType
+
+#guard isRead Checked ({ b := 1 } : Unchecked)
+#guard refused Checked ({} : Unchecked) == "0: a < b does not hold"
+#guard refused Checked ({ b := 2 } : Unchecked) == "0: b < limits.size does not hold"
+#guard refused Checked ({ b := 1, q := 10 } : Unchecked) == "0: q < limits[b] does not hold"
+-- What does not fit the Candid type comes first.
+#guard refused Checked ({} : Shorter) == "0: limits is missing"
+
+/-! ## How many values a message may have -/
 
 -- 16 for each byte, whether they are read or passed over.
 #guard isRead (Array (Unit × Unit × Bool)) (Array.replicate 100_000 ((), (), true))

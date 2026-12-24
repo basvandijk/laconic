@@ -99,6 +99,24 @@ structure Page where
   accounts : Option (MethodRef .query (Nat → Array Account))
   deriving CandidType
 
+/-- More fields than one function reads (`Derive.groupSize`). -/
+structure Many (α β : Type) where
+  (a b c d e f g h i j : Option α)
+  (k l m n o p q r s t : β)
+  (u v w x y z : Unit)
+  (A B C D : Option Reserved)
+  (E F : Array (Option β))
+  _7_ : Option (α × β)
+  _4000000000_ : α
+  deriving CandidType
+
+/-- The same in a type that is in itself. -/
+inductive Long where
+  | short (n : Nat)
+  | long (a b c d e f g h i j k l m n o p : Option Nat) (q r : Nat) (s : Option Long) (t : Array Long)
+  | plain (_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ : Option Bool)
+  deriving CandidType
+
 /-! ## The two decoders -/
 
 /-- What a decoder says of a message. -/
@@ -194,6 +212,9 @@ def subjects : Array Subject := maps ++ sets ++ #[
   subject "Rose" Rose,
   subject "Numbers" Numbers,
   subject "Nulls" (Array Nulls),
+  subject "Many" (Many Nat String),
+  subject "Many in Many" (Option (Many Bool (Many Int Unit))),
+  subject "Long" Long,
   subject "References" References,
   subject "Option References" (Option References),
   subject "Args" (Args (Account × Option Nat × Principal × Option Bool)),

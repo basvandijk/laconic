@@ -31,8 +31,16 @@ export const icSources = [...hostSources, 'lasm_ic0_lean.c', 'lasm_ic.h', 'ic0.h
  * replica's own limit on the Wasm stack first. The module may use all of the heap that the
  * replica gives it: 4 GiB, or with 64-bit addresses (`wasm64`) 18 GiB at the end of 2026.
  * Then it declares no maximum, so that the replica's holds, and `maximumMiB` is what the
- * memory manager's page map covers: 35 bits. */
-export const icLinkSettings = wasm64 => ({ stackMiB: 1, initialMiB: 4, optimize: '-O3',
+ * memory manager's page map covers: 35 bits.
+ *
+ * The replica refuses a module with a function that is too complex. By default wasm-opt inlines a
+ * function that has only one caller, whatever its size, and so makes such a function of many that
+ * are not: one that reads a structure, with all that reads its parts, and theirs. Here a function
+ * of more than 3000 expressions stays one, since a call costs next to nothing then, and nothing is
+ * inlined into a function that has grown to 100 kB. With 2000 instead of 3000, values could not be
+ * nested as deeply, since more of the functions that read them have a frame of their own. */
+export const icLinkSettings = wasm64 => ({ stackMiB: 1, initialMiB: 4,
+  optimize: ['-O3', '--one-caller-inline-max-function-size=3000', '--inline-max-combined-binary-size=100000'],
   ...(wasm64 ? { addressBits: 64, maximumMiB: 32768, mimalloc: { ...mimallocSettings, addressBits: 35 } }
     : { addressBits: 32, maximumMiB: 4096, mimalloc: mimallocSettings }) });
 
@@ -115,7 +123,7 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, set
   // calls a call's callbacks there; the export lasm_ic_callback stands for it until the end.
   const metadata = describeModule(readFileSync(described), settings);
   writeFileSync(lowered, keepExports(readFileSync(lowered), name => isEntry(name) || name === 'lasm_ic_callback'));
-  run('wasm-opt', [...lowering, testUnoptimized() ? '-O0' : settings.optimize, ...strip, lowered, '-o', program]);
+  run('wasm-opt', [...lowering, ...(testUnoptimized() ? ['-O0'] : settings.optimize), ...strip, lowered, '-o', program]);
   const bytes = keepExports(readFileSync(program), isEntry);
   checkIcModule(bytes);
   writeFileSync(program, bytes);

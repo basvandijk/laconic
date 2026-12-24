@@ -157,7 +157,8 @@ in the place of the JavaScript one:
    lowers the memory and the table to 32 bits, unless `--wasm64` is given.
 3. The metadata is read (see above).
 4. `wasm-opt -O3` optimizes the module, and the link checks that it imports only
-   functions of `ic0`.
+   functions of `ic0`. A large function that has only one caller is not inlined,
+   as it would be by default: the replica refuses functions that are too complex.
 
 Lasm keeps the Node build of every version of a program in `.lake/lasm`. Here it
 is only a step on the way, so all but the last four are removed.

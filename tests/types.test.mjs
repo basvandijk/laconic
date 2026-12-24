@@ -3,9 +3,9 @@
 // file says what the canister speaks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canister, IDL, Principal, replica, user } from './replica.mjs';
+import { both, canister, failure, IDL, Principal, replica, user } from './replica.mjs';
 
-const program = await canister('Types');
+const [program, large] = await Promise.all([canister('Types'), both('ManyFields')]);
 const ic = await replica(), c = await ic.deploy(program);
 
 // The same values every time.
@@ -57,6 +57,26 @@ for (const name of Object.keys(types).filter(name => !name.startsWith('costOf') 
       const result = await c[name](...values);
       assert.deepEqual(result, values.length === 1 ? values[0] : values);
     }));
+  });
+}
+
+for (const program of large) {
+  test(`structures with many fields, in a canister with ${program.addressBits}-bit addresses`, async () => {
+    // The network refuses a module with a function that is too complex, so that this can be installed says the most.
+    const c = await ic.deploy(program), { options, mixed } = Object.fromEntries(program.service._fields);
+    for (let i = 0; i < 5; i++) {
+      const [some, all] = [options, mixed].map(({ argTypes: [type] }) => type.accept(new Random(), 0));
+      assert.deepEqual(await c.options(some), some);
+      assert.deepEqual(await c.mixed(all), all);
+    }
+    const numbers = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${i}`, BigInt(i)]));
+    assert.deepEqual(await c.numbers(numbers), numbers);
+    await assert.rejects(c.numbers({ ...numbers, f59: 1000n }), failure(/x: f59 < 1000 does not hold/));
+    // The sender may leave out what is optional, and send more.
+    const fields = { f7: IDL.Nat, f198: IDL.Nat, f200: IDL.Text };
+    const reply = await c.pic.query(c.id, 'options', new Uint8Array(IDL.encode([IDL.Record(fields)], [{ f7: 7n, f198: 198n, f200: 'more' }])));
+    const [read] = IDL.decode(options.retTypes, reply);
+    assert.deepEqual(Object.entries(read).filter(([, value]) => value.length), [['f7', [7n]], ['f198', [198n]]]);
   });
 }
 

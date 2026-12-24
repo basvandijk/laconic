@@ -661,6 +661,10 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
 - So thousands of records with few bytes can be refused if their structure has many `Option`s: a record needs
   about a byte for every three fields, with those of the records in it. If you add many fields to a small
   structure, put them into a structure of their own, in one `Option` field.
+- Lean allows 255 fields in a structure. `Bool`s and numbers of a fixed size do not count, but have to take less
+  than 1 KiB, so there can be 127 `UInt64`. A type can have about 500 fields in all, with those of the structures
+  in it, but without those in arrays and maps, and a method about 40 parameters. With more, the network can
+  refuse the module, because one of its functions is too complex.
 - A small canister takes 0.6 MiB (0.16 compressed), a ledger 1.1 MiB (0.24). Most of the first is Lean's
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
@@ -680,7 +684,10 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
   newer.
 - *The build stops with "No such file or directory" for a file that exists, on NixOS.* The compiler's programs
   need nix-ld (see [What you need](#what-you-need)).
-- *The replica refuses the module.* That should not happen, and is a bug of this library.
+- *The replica refuses the module, since a function has a complexity that exceeds the maximum.* A type has too
+  many fields, or a method too many parameters (see [Limits and costs](#limits-and-costs)), or a function of
+  yours is very long.
+- *The replica refuses the module for another reason.* That should not happen, and is a bug of this library.
 - *The canister traps.* The error has the message, and `icp canister logs` what the canister printed before.
 - *An upgrade fails with "the old version has a variable …".* Then the canister still has its old version and
   all its data. The message says what to do; see [State and upgrades](#state-and-upgrades).

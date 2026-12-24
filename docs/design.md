@@ -78,6 +78,16 @@ Most edits put the target into lists. Two change what Lasm does for all its targ
 - *Compiling.* The C files of a program are compiled at the same time and not one after the other, and
   programs share the results, since the canisters of a project use the same library.
 
+**Functions of a limited size.** The replica refuses a module if one of its functions is too complex: a call or
+a branch counts 50, most other instructions 1 to 3, and a function may have a million. By default `wasm-opt`
+makes such functions of many small ones, since it puts a function that has only one caller into it, whatever
+its size. What reads a structure calls what reads its fields, and if a type is used for one field only, that has
+no other caller. So the network refused a structure with 16 fields of different types, and also one with three
+fields, if each was a structure with three fields, and so on for four levels. Now a function stays one if it has
+more than 3,000 of `wasm-opt`'s expressions, and nothing is put into one that has grown to 100 kB. In tests this
+costs at most 0.2% more instructions, and the module of `Ledger.lean` has 390 bytes more. With large types the
+link takes seconds where it took minutes.
+
 **32 or 64 bits.** Lasm compiles to 64-bit WebAssembly, and the target lowers that to 32 bits unless it is told
 not to (`--wasm64`). The network runs both. It gives a 64-bit canister a heap of 18 GiB instead of 4, but charges
 twice as much for its instructions (see [Costs](#costs)), so 32 bits are the default. An upgrade can change
@@ -234,6 +244,13 @@ A `TreeMap` arrives in the order of its keys. So nothing has to be searched: its
 as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Codec/Tree.lean)). If a
 key does not come after all others, that entry and the rest are inserted one by one. The result is the same as if
 all had been inserted, which is [proved](../tests/Tests/Tree.lean).
+
+If a field cannot be read, the fields before it have to be released. Lean writes that out for each field, so the
+code of a function that reads them all grows with the square of their number, and with 46 optional numbers it was
+too complex for the replica. So a structure with more than 16 fields is read in groups of 16, each by a function
+of its own. A group gets the function that makes the value of its fields and all after them, and applies it to its
+own. What it passes on is one object, however many fields there were before. This costs 3 to 8% more instructions,
+which is why smaller structures have no groups.
 
 A field that is a proof has no counterpart in Candid. The decoder decides the proposition, for which it needs
 a `Decidable` instance, and refuses the message if it is false. So a value of such a type comes only from code

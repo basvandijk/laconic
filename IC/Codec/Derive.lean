@@ -131,6 +131,13 @@ def constructor (siblings : List Name) (parameters : Array Name) (isStructure : 
         | fs => pure (.record (fs.mapIdx fun i f => { f with label := .id i.toUInt32 }))
     return { name, function := ← `((@$(mkCIdent name) $(parameters.map (mkIdent · : Name → Term))*)), label := labelOf (lastPart name), vars, payload, proofs }
 
+/-- How many fields of a record one function reads or writes. Where a field cannot be read, those before it have to be
+released, so the code of a function grows with the square of the number of its fields. The replica refuses a module
+with a function that is too complex, for which 46 optional numbers were enough. So a record with more fields than this
+is read and written in groups of them, each by a function of its own. That takes a little more time, which is why a
+smaller record has no groups. -/
+def groupSize := 16
+
 namespace Constructor
 variable (c : Constructor)
 
@@ -150,11 +157,27 @@ def type : CommandElabM Term := match c.payload with
   | .value f => c.candid f
   | .record fs => c.recordType fs
 
+/-- The groups of `fs`, each with a name for its function. -/
+def groups (what : String) (fs : Array Field) : Array (Ident × Array Field) := Id.run do
+  let mut groups := #[]
+  for start in [0:fs.size:groupSize] do
+    groups := groups.push (mkIdent (.mkSimple s!"{what}_{lastPart c.name}_{groups.size}"), fs.extract start (start + groupSize))
+  return groups
+
 /-- Appends the alternative's value to `bs`. -/
 def encode (bs : Term) : CommandElabM Term := do match c.payload with
   | .null => return bs
   | .value f => `(IC.CandidType.encode $f.var $bs)
-  | .record fs => (← sortById c.name (·.label) fs).foldlM (init := bs) fun bs f => `(IC.CandidType.encode $f.var $bs)
+  | .record fs => do
+    let fs ← sortById c.name (·.label) fs
+    let write (fs : Array Field) (bs : Term) : CommandElabM Term :=
+      fs.foldlM (init := bs) fun bs f => `(IC.CandidType.encode $f.var $bs)
+    if fs.size ≤ groupSize then return ← write fs bs
+    let groups := c.groups "write" fs
+    let written ← groups.foldlM (init := bs) fun bs (function, _) => `($function $bs)
+    let bs := mkIdent (← liftCoreM (mkFreshUserName `bs))
+    groups.foldrM (init := written) fun (function, fs) body => do
+      `(let rec @[noinline] $function:ident ($bs : ByteArray) : ByteArray := $(← write fs bs); $body)
 
 /-- The constructor, applied to its variables. If some are proofs it is an `Except String`:
 the constructor if what they prove holds, and what does not otherwise. -/
@@ -171,11 +194,26 @@ def decode : CommandElabM Term := do
     | .null => `(IC.Codec.Decoder.map (fun _ => $value) (IC.CandidType.decode (α := Unit)))
     | .value f => `(IC.Codec.Decoder.map (fun $f.var => $value) (IC.CandidType.decode (α := $(← c.lean f))))
     | .record fs => do
-      let fields ← (← sortById c.name (·.label) fs).foldrM (init := ← `(IC.Codec.FieldDecoder.pure $value)) fun f rest => do
-        `(IC.Codec.FieldDecoder.bind
-            (IC.Codec.field $(← quoteLabel f.label) $(numeral f.label.fieldId.toNat) IC.CandidType.default? IC.CandidType.decode)
-            fun ($f.var : $(← c.lean f)) => $rest)
-      `(IC.Codec.record $(numeral fs.size) $fields)
+      let fs ← sortById c.name (·.label) fs
+      let size := numeral fs.size
+      let read (fs : Array Field) (value : Term) : CommandElabM Term := do
+        fs.foldrM (init := ← `(IC.Codec.FieldDecoder.pure $value)) fun f rest => do
+          `(IC.Codec.FieldDecoder.bind
+              (IC.Codec.field $(← quoteLabel f.label) $(numeral f.label.fieldId.toNat) IC.CandidType.default? IC.CandidType.decode)
+              fun ($f.var : $(← c.lean f)) => $rest)
+      if fs.size ≤ groupSize then `(IC.Codec.record $size $(← read fs value)) else do
+        -- A group gets the function that makes the value of its fields and those after them, and
+        -- applies it to its own. If the value has proofs, the function that makes it at the end
+        -- borrows the fields, so that it need not release them all wherever a proof does not hold.
+        let groups := c.groups "read" fs
+        let types ← fs.mapM fun f => do if c.proofs.isEmpty then c.lean f else `(@& $(← c.lean f))
+        let fields ← groups.foldlM (init := ← `(IC.Codec.FieldDecoder.pure fun $[($(fs.map (·.var)) : $types)]* => $value))
+          fun fields (function, _) => `(IC.Codec.FieldDecoder.bind $fields $function)
+        let make := mkIdent (← liftCoreM (mkFreshUserName `make))
+        groups.foldrM (init := ← `(IC.Codec.record $size $fields)) fun (function, fs) body => do
+          let type ← fs.foldrM (init := ← `(β)) fun f type => do `($(← c.lean f) → $type)
+          `(let rec @[noinline] $function:ident {β : Type} ($make : $type) : IC.Codec.FieldDecoder β :=
+              $(← read fs (← `($make $(fs.map (·.var))*))); $body)
   if c.proofs.isEmpty then return decoder else `(IC.Codec.Decoder.filterMap id $decoder)
 
 end Constructor
