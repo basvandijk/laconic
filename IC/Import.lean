@@ -473,20 +473,21 @@ def arrange (declarations : Array Declaration) : List Group × List (String × S
       groups := groups ++ [types.map expanded] ++ order.map (·.filterMap (byName[·]?))
   return (groups, omitted)
 
-/-- The names of the types that have a value, as Lean will find. -/
-partial def inhabited (declarations : List Declaration) : Std.HashSet String :=
-  let rec go (known : Std.HashSet String) : Std.HashSet String :=
-    let more := declarations.filter fun d => !known.contains d.name && holds known d.body
-    if more.isEmpty then known else go (more.foldl (·.insert ·.name) known)
-  go {}
+/-- The names of the types that have a value, as Lean will find, and their places in an order in which each
+needs only the values of those before it. If the given order is like that, it stays. -/
+partial def inhabited (declarations : List Declaration) : Std.HashMap String Nat := go {} declarations
 where
-  code (known : Std.HashSet String) : Code → Bool
+  go (known : Std.HashMap String Nat) (rest : List Declaration) : Std.HashMap String Nat :=
+    match rest.find? (holds known ·.body) with
+    | some d => go (known.insert d.name known.size) (rest.eraseP (·.name == d.name))
+    | none => known
+  code (known : Std.HashMap String Nat) : Code → Bool
     | .builtin name => name != "Empty"
     | .declared name => known.contains name
     | .apply "Except" (error :: _) => code known error
     | .tuple parts => parts.all (code known)
     | _ => true
-  holds (known : Std.HashSet String) : Body → Bool
+  holds (known : Std.HashMap String Nat) : Body → Bool
     | .structure fields => fields.all (code known ·.2)
     | .inductive alternatives => alternatives.any fun (_, payload) => match payload with
       | .nothing => true
@@ -681,6 +682,10 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let printer : Printer := {
     shadowed := fun x => inFull || names.contains x
     reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100 }
+  -- Lean derives `Inhabited` for the types of a group one after the other, so none can need the value of a
+  -- later one. It is not derived for strange types, which stay as they are.
+  let groups := groups.map fun g => if g.any printer.isStrange then g else
+    g.mergeSort fun a b => inhabited.getD a.name 0 ≤ inhabited.getD b.name 0
   let self := printer.identifier name
   let mut omitted := omitted.map fun (name, reason) => (s!"the type {name}", reason)
   let mut functions := []

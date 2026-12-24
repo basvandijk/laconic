@@ -2,8 +2,8 @@
 Checks of `import_candid` and of `IC.Management`: what they declare for a `.did` file has the
 types that the file has according to the reference implementation.
 
-This has the commands. `Tests.Import.Management` and `Tests.Import.Examples` use them, and the checks
-run when these are compiled.
+This has the commands. `Tests.Import.Management`, `Tests.Import.Examples` and `Tests.Import.Icrc3` use
+them, and the checks run when these are compiled.
 -/
 import Lean
 import IC.Meta.Import

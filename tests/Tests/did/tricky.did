@@ -36,6 +36,10 @@ type tree = record { left : opt tree; label : record { x : float64; y : vec tree
 type even = opt record { nat; odd };
 type odd = opt record { even; text };
 type stream = opt record { head : nat; next : func () -> (stream) query };
+// A value of the first needs one of the second, and that needs one of the third.
+type company = record { owner : person };
+type person = record { name : text; job : job };
+type job = variant { at : company; idle };
 
 // Tuples. One at the end of another cannot be a tuple in Lean, where `Nat × (Nat × Nat)` has three components.
 type triple = record { nat; opt text; bool };

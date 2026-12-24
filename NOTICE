@@ -24,7 +24,7 @@ The interface of the management canister, https://github.com/dfinity/developer-d
   Licensed under the Apache License, Version 2.0.
   tests/Tests/did/ic.did
 
-The interface of ICRC-1 tokens, https://github.com/dfinity/ICRC-1
+The interfaces of the standards ICRC-1 and ICRC-3, https://github.com/dfinity/ICRC-1
   Copyright 2023 DFINITY Foundation
   Licensed under the Apache License, Version 2.0.
-  examples/icrc1.did
+  examples/icrc1.did and tests/Tests/did/icrc3.did

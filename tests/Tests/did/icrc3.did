@@ -1,0 +1,52 @@
+// The interface of the standard ICRC-3, from https://github.com/dfinity/ICRC-1 (Apache License 2.0), with other comments.
+
+// What a block consists of.
+type Value = variant {
+    Blob : blob;
+    Text : text;
+    Nat : nat;
+    Int : int;
+    Array : vec Value;
+    Map : vec record { text; Value };
+};
+
+type GetArchivesArgs = record {
+    // The last archive that the caller knows. Those after it are returned, or the first ones without it.
+    from : opt principal;
+};
+
+type GetArchivesResult = vec record {
+    canister_id : principal;
+    // The first and the last block that it has.
+    start : nat;
+    end : nat;
+};
+
+type GetBlocksArgs = vec record { start : nat; length : nat };
+
+type GetBlocksResult = record {
+    // The number of all blocks.
+    log_length : nat;
+
+    // Those that the ledger has itself.
+    blocks : vec record { id : nat; block : Value };
+
+    // Where the others are.
+    archived_blocks : vec record {
+        args : GetBlocksArgs;
+        callback : func (GetBlocksArgs) -> (GetBlocksResult) query;
+    };
+};
+
+type DataCertificate = record {
+    certificate : blob;
+    // In CBOR.
+    hash_tree : blob;
+};
+
+service : {
+    icrc3_get_archives : (GetArchivesArgs) -> (GetArchivesResult) query;
+    icrc3_get_tip_certificate : () -> (opt DataCertificate) query;
+    icrc3_get_blocks : (GetBlocksArgs) -> (GetBlocksResult) query;
+    icrc3_supported_block_types : () -> (vec record { block_type : text; url : text }) query;
+}

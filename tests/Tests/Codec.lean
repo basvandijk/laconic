@@ -403,7 +403,7 @@ def check (s : Subject) (bytes : ByteArray) (fuel : Nat) (counts : Counts) : IO 
       | .error .. => { counts with errors := counts.errors + 1 }
 
 /-- Checks `rounds` random messages for each type. -/
-def differential (seed rounds : Nat) : IO Counts := do
+def differential (seed rounds : Nat) (subjects : Array Subject := subjects) : IO Counts := do
   let mut g := mkStdGen seed
   let mut counts : Counts := {}
   for s in subjects do
