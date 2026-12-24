@@ -24,7 +24,7 @@ variable [CandidType κ] [CandidType α]
 /-- A key and its value: a record of two, also if the value is a tuple. -/
 private def entryType (κ α : Type) [CandidType κ] [CandidType α] : Ty := .record [(.id 0, type κ), (.id 1, type α)]
 @[inline] private def entry : Decoder (κ × α) :=
-  record do return (← field (.id 0) 0 default? decode, ← field (.id 1) 1 default? decode)
+  record 2 do return (← field (.id 0) 0 default? decode, ← field (.id 1) 1 default? decode)
 
 /-- The table grows with the entries, though the sender says how many there are. If it had room for all of them from the
 start, they would come in another order than in earlier versions of this library, also where `encodeCandid` writes them

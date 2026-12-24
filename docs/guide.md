@@ -254,6 +254,10 @@ if the new one only *adds*: methods, fields in results, `Option` fields in param
 and it is an error if a client of that interface could not use the canister. The same serves to implement a
 standard: [Ledger.lean](../examples/Ledger.lean) `implements "icrc1.did"`.
 
+One thing Lean does not check: the limit for the values of a message. A client that sends thousands of small
+records at once can be refused after you have added many `Option` fields to them. [Limits and
+costs](#limits-and-costs) says how to avoid it.
+
 ## State and upgrades
 
 `state` declares a variable of the canister. Between messages it keeps its value, and in upgrades as well.
@@ -650,10 +654,13 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
   [Ledger.lean](../examples/Ledger.lean) two to four million.
 - A GiB of memory costs 10 trillion cycles a year. The heap stays as large as it ever was until the next upgrade.
 - A message can have 2 MiB; calls between canisters on the same subnet 10 MiB; the answer of a query 3 MiB.
-- A message can have 10,000 values, and 16 more for each of its bytes; one with more is refused. Some values
-  take no bytes, but room in the heap: a `null` in an array, and a record with nothing but `null`s in it. After
-  the first 10,000 values each of these counts for 15, so there can be about as many of them as the message
-  has bytes. What is in the `state` has no such limit.
+- A message can have 10,000 values, and 16 more for each of its bytes. One that has more is refused, with the
+  error "more values than the limit". After the first 10,000 values, what takes room in the heap without bytes
+  counts for more: a `null` in an array for 15, and a record for 3 for each field of its structure, also for
+  those that the sender leaves out, and for 14 more if it has no bytes. What is in the `state` has no such limit.
+- So thousands of records with few bytes can be refused if their structure has many `Option`s: a record needs
+  about a byte for every three fields, with those of the records in it. If you add many fields to a small
+  structure, put them into a structure of their own, in one `Option` field.
 - A small canister takes 0.6 MiB (0.16 compressed), a ledger 1.1 MiB (0.24). Most of the first is Lean's
   runtime.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`

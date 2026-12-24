@@ -128,6 +128,8 @@ is not a component but more of them. To have a tuple there, put it in a structur
 variable is one component, whatever it stands for. -/
 class Components (α : Type) where
   types : List Ty
+  /-- How many fields the pairs have that Lean makes of the components. Each pair has two. -/
+  fields : Nat
   encode : α → ByteArray → ByteArray
   /-- Reads the components, of which the first is the field `i`. -/
   decode : (i : Candid.FieldId) → FieldDecoder α
@@ -135,11 +137,13 @@ class Components (α : Type) where
 /-- The last one. -/
 instance (priority := low) [CandidType α] : Components α where
   types := [CandidType.type α]
+  fields := 0
   encode := CandidType.encode
   decode i := field (.id i) i CandidType.default? CandidType.decode
 
 instance [CandidType α] [Components β] : Components (α × β) where
   types := CandidType.type α :: Components.types β
+  fields := Components.fields β + 2
   encode p bs := Components.encode p.2 (CandidType.encode p.1 bs)
   decode i := do
     let a ← field (.id i) i CandidType.default? CandidType.decode
@@ -150,7 +154,7 @@ instance [CandidType α] [Components β] : Components (α × β) where
 instance [Components (α × β)] : CandidType (α × β) where
   type := .record ((Components.types (α × β)).mapIdx fun i t => (.id i.toUInt32, t))
   encode := Components.encode
-  decode := record (Components.decode 0)
+  decode := record (Components.fields (α × β)) (Components.decode 0)
 
 /-! ## The values of a message -/
 

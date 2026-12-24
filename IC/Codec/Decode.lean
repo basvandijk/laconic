@@ -149,8 +149,8 @@ def principal : Decoder Principal := fun input wire stall pos fuel =>
     match skip input wire stall pos fuel with
     | .ok pos fuel => .ok none pos fuel
     | .error e => .error e
-  -- A value of a type without `null`: the option around it is left out.
-  | .primitive _ => present stall pos fuel wire
+  -- A value of a type without `null`: the option around it is left out, so no byte has paid for the `some`.
+  | .primitive _ => present stall pos (input.chargeObject 3 fuel) wire
   | .ref i => match input.table[i]! with
     | .opt wire =>
       if fuel = 0 then .error (tooManyValues pos) else match readByte input.bytes pos with
@@ -158,7 +158,7 @@ def principal : Decoder Principal := fun input wire stall pos fuel =>
         | .ok 1 pos => present 0 pos (fuel - 1) wire
         | .ok tag _ => .error (notAnOptTag pos tag)
         | .error e => .error e
-    | _ => present stall pos fuel wire
+    | _ => present stall pos (input.chargeObject 3 fuel) wire
 
 /-- Passes over the rest of a vector after an element that does not fit. -/
 def refuseRest (why : Mismatch) (input : Input) (wire : Slot) (n pos fuel : Nat) : Result α :=
@@ -310,8 +310,9 @@ value if there is none, which only a type that accepts `null` has. -/
   | .mismatch why pos fuel => .mismatch why pos fuel
   | .error e => .error e
 
-/-- A record, whose fields `fields` reads. -/
-@[inline] def record (fields : FieldDecoder α) : Decoder α := fun input wire stall pos fuel =>
+/-- A record, whose fields `fields` reads. `size` is how many fields the result has in Lean: those of the structure
+without its proofs, or two for each pair of a tuple. -/
+@[inline] def record (size : Nat) (fields : FieldDecoder α) : Decoder α := fun input wire stall pos fuel =>
   let other (_ : Unit) := refuse (.expected "record" wire) input wire stall pos fuel
   match wire with
   | .ref i => match input.table[i]! with
@@ -319,7 +320,7 @@ value if there is none, which only a type that accepts `null` has. -/
       if fuel = 0 then .error (tooManyValues pos)
       else if stall < input.table.size then
         let r : Fields := { input, fields := sent, start := pos, stall := stall + 1 }
-        (fields r 0 pos (fuel - 1)).complete r
+        (fields r 0 pos (input.chargeObject (3 * size - 1) (fuel - 1))).complete r
       else .error (recordWithoutValue pos)
     | _ => other ()
   | _ => other ()
@@ -338,7 +339,8 @@ inductive Unreadable where
 `null`, or a record of such values. A message can have a few for each byte in good faith, but
 it can also have a vector of a billion of them, which would cost the receiver dearly. After
 the first 10,000 values, those of them that take room in the heap count for more, so that
-there can be only about as many as the message has bytes (`Input.dear`). -/
+there can be only about as many as the message has bytes. A record also counts for more, for the
+fields of its structure, which take room even if the sender leaves them out (`Input.dear`). -/
 def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
 
 /-- The arguments of a message, which are read as the fields 0, 1, … of a record. -/

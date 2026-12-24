@@ -50,7 +50,7 @@ class Random extends IDL.Visitor {
 }
 
 const types = Object.fromEntries(program.service._fields);
-for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'nulls', 'costOfSet'].includes(name))) {
+for (const name of Object.keys(types).filter(name => !['units', 'nothing', 'set', 'map', 'shown', 'shadowed', 'known', 'readNest', 'nulls', 'wide', 'costOfSet'].includes(name))) {
   test(`${name}: ${types[name].argTypes.map(type => type.display()).join(', ').slice(0, 90)}`, async () => {
     await Promise.all(Array.from({ length: 25 }, async () => {
       const values = types[name].argTypes.map(type => type.accept(new Random(), 0));
@@ -117,17 +117,31 @@ test('a message gets memory for no more values than it has bytes', async () => {
   }));
 });
 
+/** A message of 1.9 MB: `count` arrays of 1,022 elements, and then a text that the method does not know. `types` are entries of the type table,
+ * of which the last is the type of these arrays, and `element` has the bytes of an element. */
+function arrays(count, types, element) {
+  const inner = new Uint8Array([...leb(1022), ...Array(1022).fill(element).flat()]), n = types.length;
+  const start = [...new TextEncoder().encode('DIDL'), n + 1, ...types.flat(), 0x6d, n - 1, 2, n, 0x71, ...leb(count)], end = start.length + count * inner.length;
+  const bytes = new Uint8Array(1_900_000);
+  bytes.set(start);
+  for (let i = 0; i < count; i++) bytes.set(inner, start.length + i * inner.length);
+  bytes.set(leb(bytes.length - end - 3), end);
+  return bytes;
+}
+
 test('nulls get no more memory than if they had a byte', async () => {
-  // So many arrays of 1,022 nulls, each of which takes two bytes, and then a text that the method does not know.
-  const message = count => {
-    const start = [...new TextEncoder().encode('DIDL'), 2, 0x6d, 1, 0x6d, 0x7f, 2, 0, 0x71, ...leb(count), ...Array(count).fill(leb(1022)).flat()];
-    const bytes = new Uint8Array(1_900_000);
-    bytes.set([...start, ...leb(bytes.length - start.length - 3)]);
-    return bytes;
-  };
   const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  const message = count => arrays(count, [[0x6d, 0x7f]], []);
   assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'nulls', message(1990))), [1990n]);
   await assert.rejects(ic.update(id, 'nulls', message(2000)), /more values than the limit/);
+});
+
+test('fields that the sender leaves out cannot fill the heap', async () => {
+  const { id } = await ic.deploy(program, { settings: { wasm_memory_limit: [200n << 20n] } });
+  // Records with one byte, in a field that the method does not know.
+  const message = count => arrays(count, [[0x6c, 1, 0, 0x7e], [0x6d, 0]], [1]);
+  assert.deepEqual(IDL.decode([IDL.Nat], await ic.update(id, 'wide', message(960))), [960n]);
+  await assert.rejects(ic.update(id, 'wide', message(970)), /more values than the limit/);
 });
 
 test('values that are 7,200 levels deep', async () => {

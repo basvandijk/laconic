@@ -198,10 +198,26 @@ How many values a message may have is limited, because `null` and records of suc
 specification [leaves the limit to the decoder](https://github.com/dfinity/candid/blob/master/lean/Spec/Binary.md#9-resource-limits).
 Here it is 10,000, and 16 for each byte. By itself this would still let a message of 1.9 MB fill 2.2 GiB of the
 heap: with 29,700 arrays of 1,022 `null`s, for each of which the memory manager needs 76 KiB. So after the first
-10,000 values, those that take room in the heap but no bytes count for 15: a `null` in an array, and a record
-without bytes. There can be only about as many of them as the message has bytes, and 1.9 MB of such arrays take
-164 MiB, about as much as if they had bytes in them. After an upgrade the state is read without a limit, since
-whatever was saved must be readable.
+10,000 values, those that take room in the heap but no bytes count for 14 more: a `null` in an array, and a
+record without bytes. There can be only about as many of them as the message has bytes, and 1.9 MB of such
+arrays take 164 MiB, about as much as if they had bytes in them.
+
+A structure has room for all its fields, also for the optional ones that the sender leaves out. With only these
+limits, 1.9 MB of records with one byte each would take 630 MiB as structures with 30 such fields, and 822 MiB
+as tuples of 20. So after the first 10,000 values a record counts for 3 for each field of its structure. It does
+not matter which of them the sender sent, since a `null` takes no bytes either. A tuple counts as the pairs that
+Lean makes of it, which have two fields each. The `some` around a value that was sent without an option counts
+for 3 too. Otherwise one byte could pay for many of them, with records in one another.
+
+An honest message is refused for this only if it has more than 10,000 values, among them many records with few
+bytes and many fields. One byte is enough for about three fields, and at best for five, since the values that
+the sender sent count as well. The fields of the records in a record count too.
+
+In tests, 1.9 MB of records then took at most 341 MiB. That is no more than other values can take: texts and
+`null`s together took 373. Only hash sets and maps took more, up to 566 MiB if their keys can be `null`, since
+the table of one element needs more than 200 bytes.
+
+After an upgrade the state is read without a limit, since whatever was saved must be readable.
 
 A `TreeMap` arrives in the order of its keys. So nothing has to be searched: its entries become parts of the tree
 as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Codec/Tree.lean)). If a

@@ -209,7 +209,7 @@ private def refused (α : Type) [CandidArgs α] [CandidArgs β] (message : β) :
 private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : Bool := (decodeCandid α (encodeCandid message)).toOption.isSome
 
 -- 16 for each byte, whether they are read or passed over.
-#guard isRead (Array (Unit × Unit × Unit × Bool)) (Array.replicate 100_000 ((), (), (), true))
+#guard isRead (Array (Unit × Unit × Bool)) (Array.replicate 100_000 ((), (), true))
 #guard isRead (Array (Option Nat)) (Array.replicate 100_000 ((), (), (), true))
 -- But of `null`s, 10,000 with the array they are in, and then one for each of the 11 bytes.
 #guard isRead (Array Unit) (Array.replicate 10_010 ())
@@ -218,15 +218,91 @@ private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : 
 #guard isRead (Array (Array Unit)) (Array.replicate 100 (Array.replicate 100 ()))
 #guard !isRead (Array (Array Unit)) (Array.replicate 100 (Array.replicate 101 ()))
 -- It is the same with records that take no bytes, of which each is three values here, also if they are read as something else,
-#guard isRead (Array (Unit × Unit)) (Array.replicate 3_349 ((), ()))
-#guard !isRead (Array (Unit × Unit)) (Array.replicate 3_350 ((), ()))
-#guard !isRead (Array (Option Nat)) (Array.replicate 3_350 ((), ()))
+#guard isRead (Array (Unit × Unit)) (Array.replicate 3_345 ((), ()))
+#guard !isRead (Array (Unit × Unit)) (Array.replicate 3_346 ((), ()))
+#guard isRead (Array (Option Nat)) (Array.replicate 3_346 ((), ()))
+#guard !isRead (Array (Option Nat)) (Array.replicate 3_347 ((), ()))
 -- and if there are bytes beside them.
-#guard !isRead (Array ((Unit × Unit) × Bool)) (Array.replicate 13_000 (((), ()), true))
+#guard isRead (Array (Option Nat)) (Array.replicate 7_392 (((), ()), true))
+#guard !isRead (Array (Option Nat)) (Array.replicate 7_393 (((), ()), true))
 -- The byte of an option is enough for an empty record in it.
 #guard isRead (Array (Option Nothing)) (Array.replicate 100_000 (some Nothing.mk))
--- The canister's own data can have any number.
+
+/-- A record as it was once, with one byte here, -/
+private structure Before where
+  a : Option Nat := none
+  deriving CandidType
+/-- and as it is now. -/
+private structure Now where
+  (a b c d e f g h i j : Option Nat := none)
+  deriving CandidType
+private structure Five where
+  (a b c d e : Option Nat := none)
+  deriving CandidType
+private structure Six where
+  (a b c d e f : Option Nat := none)
+  deriving CandidType
+private structure Nulls where
+  a : Option Nat := none
+  (b c d e f g h i j : Unit := ())
+  deriving CandidType
+private structure Later where
+  a : Option Nat := none
+  more : Option Now := none
+  deriving CandidType
+private inductive Letter where
+  | a | b
+  deriving CandidType
+private structure Sent where
+  a : Letter := .a
+  (b c : Unit := ())
+  deriving CandidType
+private structure Three where
+  a : Option Letter
+  (b c : Option Nat)
+  deriving CandidType
+private inductive ChoiceBefore where
+  | first (a : Option Nat)
+  deriving CandidType
+private inductive ChoiceNow where
+  | first (a b c d e f g h i j k : Option Nat)
+  deriving CandidType
+private structure In (α : Type) where
+  inner : α
+  deriving CandidType
+private structure InOption (α : Type) where
+  inner : Option α
+  other : Option Nat := none
+  deriving CandidType
+
+-- A structure has room for all its fields, so each of them counts for 3, also if the sender leaves it out,
+#guard isRead (Array Now) (Array.replicate 10_349 ({} : Before))
+#guard !isRead (Array Now) (Array.replicate 10_350 ({} : Before))
+-- or sends a `null` for it, which has no byte either,
+#guard isRead (Array Now) (Array.replicate 1_538 ({} : Nulls))
+#guard !isRead (Array Now) (Array.replicate 1_539 ({} : Nulls))
+-- and in a tuple, where each pair is a structure with two.
+#guard isRead (Array (Unit × Unit × Unit × Bool)) (Array.replicate 7_389 ((), (), (), true))
+#guard !isRead (Array (Unit × Unit × Unit × Bool)) (Array.replicate 7_390 ((), (), (), true))
+-- The arguments of a constructor are fields too, if they have names or if there are several,
+#guard !isRead (Array ChoiceNow) (Array.replicate 50_000 (ChoiceBefore.first none))
+-- and an entry of a map is a pair.
+#guard isRead (Std.HashMap Unit Unit) (Array.replicate 3_345 ((), ()))
+#guard !isRead (Std.HashMap Unit Unit) (Array.replicate 3_346 ((), ()))
+-- The `some` around a value that was sent without an option counts for 3 as well.
+#guard isRead (Array (InOption (InOption Bool))) (Array.replicate 21_258 (In.mk (In.mk true)))
+#guard !isRead (Array (InOption (InOption Bool))) (Array.replicate 21_259 (In.mk (In.mk true)))
+-- But one byte can be enough for five fields, though not for six,
+#guard isRead (Array Five) (Array.replicate 100_000 ({} : Before))
+#guard !isRead (Array Six) (Array.replicate 100_000 ({} : Before))
+-- and for three it is enough also if it is a variant that is read as an option, with two `null`s beside it.
+#guard isRead (Array Three) (Array.replicate 100_000 ({} : Sent))
+-- There can be any number of records with a byte for each field, and new fields can be in a structure of their own.
+#guard isRead (Array Now) (Array.replicate 100_000 ({} : Now))
+#guard isRead (Array Later) (Array.replicate 100_000 ({} : Before))
+-- The canister's own data can have any number of values.
 #guard (decodeCandid (Array Unit) (encodeCandid (Array.replicate 100_000 ())) (fuel := 2 ^ 62)).toOption.isSome
+#guard (decodeCandid (Array Now) (encodeCandid (Array.replicate 100_000 ({} : Before))) (fuel := 2 ^ 62)).toOption.isSome
 
 /-! ## The order of principals -/
 

@@ -175,7 +175,7 @@ def decode : CommandElabM Term := do
         `(IC.Codec.FieldDecoder.bind
             (IC.Codec.field $(← quoteLabel f.label) $(numeral f.label.fieldId.toNat) IC.CandidType.default? IC.CandidType.decode)
             fun ($f.var : $(← c.lean f)) => $rest)
-      `(IC.Codec.record $fields)
+      `(IC.Codec.record $(numeral fs.size) $fields)
   if c.proofs.isEmpty then return decoder else `(IC.Codec.Decoder.filterMap id $decoder)
 
 end Constructor

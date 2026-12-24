@@ -329,14 +329,20 @@ structure Input where
   table : Table
   /-- How many elements a vector may make room for before it has read them. -/
   room : Nat
-  /-- When no more values than these may be read, those that take room in the heap but no bytes count for 15: a `null`
-  that is an element of a vector, and a record without bytes. -/
+  /-- When no more values than these may be read, what can take room in the heap without bytes counts for more: a `null`
+  that is an element of a vector, and a record without bytes, for 14 more (`charge`); a record for 3 for each field of
+  its structure, and the `some` around a value that was sent without an option for 3 (`chargeObject`). -/
   dear : Nat
   deriving Inhabited
 
-/-- What is left of `fuel` when `n` such values have been charged for, beside the 1 that each counts for anyway. (With 15
-in all, the byte of an option or a variant is enough for an empty record in it.) -/
+/-- What is left of `fuel` when `n` `null`s or records without bytes have been charged for, beside what they count for
+anyway. (So the byte of an option or a variant is enough for an empty record in it, if its structure has no fields.) -/
 @[noinline] def Input.charge (input : Input) (n fuel : Nat) : Nat := fuel - 14 * (n - (fuel - input.dear))
+
+/-- What is left of `fuel` when an object has been charged for: a structure, which has room for all its fields, also for
+those that the sender leaves out, or the `some` around a value that was sent without an option. `price` is 3 for each
+field, less the 1 that a record counts for anyway. (So one byte is enough for five fields at best.) -/
+@[noinline] def Input.chargeObject (input : Input) (price fuel : Nat) : Nat := if fuel ≤ input.dear then fuel - price else fuel
 
 /-- Where a value that was passed over ends, and how many more values may be read. -/
 inductive Skipped where

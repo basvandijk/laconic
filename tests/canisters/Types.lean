@@ -95,6 +95,12 @@ structure Nest where
 /-- What it takes needs no bytes in a message, apart from the lengths of the inner arrays. -/
 @[update] def nulls (x : Array (Array (Option Nat))) : Update Nat := return x.size
 
+/-- The sender can leave out all of these. -/
+structure Wide where
+  (a b c d e f g h i j : Option Nat)
+  deriving CandidType
+@[update] def wide (x : Array (Array Wide)) : Update Nat := return x.size
+
 /-- The instructions that it takes to read a set. -/
 @[query] def costOfSet (message : ByteArray) : Query Nat := do
   let before ← instructionCounter
