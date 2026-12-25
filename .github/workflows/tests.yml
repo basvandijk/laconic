@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Only repositories of organizations can have a merge queue.
+  merge_group:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the old one. All other runs go to their end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    strategy:
+      # A failure on one system does not stop the tests on the other.
+      fail-fast: false
+      matrix:
+        # The versions that Lasm is tested on. Also, Lean before 4.37 can fail to start processes on Ubuntu 26.04 (leanprover/lean4#17159).
+        system: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Elan with Lean, and Lasm's tools and library, which takes two minutes to compile. A change of the files in `key` makes a new cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Lasm's directory is the second on Linux and the third on macOS.
+          path: |
+            ~/.elan
+            ~/.cache/lasm
+            ~/Library/Caches/lasm
+          key: tools-${{ matrix.system }}-${{ hashFiles('lean-toolchain', 'lasm/package-lock.json', 'lasm/apply.mjs') }}
+
+      # What the README asks for without Nix: elan, Node.js and PocketIC.
+      - name: Install elan, unless the cache has it
+        run: |
+          if [ ! -e ~/.elan/bin/elan ]; then
+            curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/elan-init.sh" https://elan.lean-lang.org/elan-init.sh
+            sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install PocketIC, the version and hash from nix/pocket-ic.nix
+        run: |
+          version=$(sed -nE 's/^  version = "(.+)";$/\1/p' nix/pocket-ic.nix)
+          # x86_64-linux or arm64-darwin
+          name=$(uname -m)-$(uname -s | tr '[:upper:]' '[:lower:]')
+          hash=$(grep "name = \"$name\"" nix/pocket-ic.nix | grep -oE '[0-9a-f]{64}')
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors -o pocket-ic.gz "https://github.com/dfinity/pocketic/releases/download/$version/pocket-ic-$name.gz"
+          echo "$hash  pocket-ic.gz" | shasum -a 256 --check
+          gzip -d pocket-ic.gz
+          chmod +x pocket-ic
+          echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
+
+      - run: npm ci --prefix tests
+      - run: node tests/run.mjs

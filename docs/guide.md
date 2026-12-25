@@ -29,8 +29,8 @@ directory to canisters that call others and keep money apart, with proofs where 
 - git, with which Lake (Lean's build tool) fetches this library.
 
 That is all. The first build installs the compiler, [Lasm](https://github.com/Millillion/lasm), in a cache of
-its own. Everything has so far been tested on Linux with an x86-64 processor only; Lasm also supports ARM64,
-macOS and Windows.
+its own. Everything is tested on Linux with an x86-64 processor and on macOS with Apple's. Lasm also supports
+Linux on ARM64, macOS on x86-64, and Windows.
 
 Nix is not needed. With Nix, `nix develop` in this repository gives a shell with these programs and those for
 the [tests](#tests). On NixOS some of the compiler's programs, which are downloaded, need

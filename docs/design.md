@@ -432,7 +432,8 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 
 ## Tests
 
-`node tests/run.mjs` runs all of them.
+`node tests/run.mjs` runs all of them, and GitHub does so [for every pull request](../.github/workflows/tests.yml),
+on Linux and macOS.
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
@@ -501,9 +502,10 @@ MiB. Compressed it is a quarter of that.
 ## What is missing
 
 - *Maps in stable memory*, as in `ic-stable-structures`. There are only regions of bytes.
-- *Use.* No canister that was made with this has run on the real network. Everything was tested in PocketIC,
-  on Linux with an x86-64 processor. Lasm supports ARM64, macOS and Windows too, but nobody has tried this
-  library there. The commands for `icp` in the guide follow DFINITY's documentation and have not been run.
+- *Use.* No canister that was made with this has run on the real network. Everything is tested in PocketIC, on
+  Linux with an x86-64 processor and on macOS with Apple's. Lasm supports Linux on ARM64, macOS on x86-64 and
+  Windows too, but nobody has tried this library there. The commands for `icp` in the guide follow DFINITY's
+  documentation and have not been run.
 - *An audit.*
 
 And some limits that are known:
