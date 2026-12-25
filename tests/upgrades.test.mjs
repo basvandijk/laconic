@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canister, failure, replica, user } from './replica.mjs';
 
-const [first, second, wrong, loss, missing, ownMemory] = await Promise.all(['Upgrade1', 'Upgrade2', 'UpgradeWrong', 'UpgradeLoss', 'UpgradeMissing', 'OwnMemory'].map(name => canister(name)));
+const [first, second, wrong, loss, order, missing, ownMemory] =
+  await Promise.all(['Upgrade1', 'Upgrade2', 'UpgradeWrong', 'UpgradeLoss', 'UpgradeOrder', 'UpgradeMissing', 'OwnMemory'].map(name => canister(name)));
 const ic = await replica();
 const make = async () => { const c = await ic.deploy(first); await c.add(user(1), 10n); await c.add(user(2), 20n); return c; };
 
@@ -33,6 +34,8 @@ test('a version that cannot read the state does not replace the old one', async 
   await assert.rejects(c.upgrade(wrong), failure(/the saved value of the variable `name` cannot be read/));
   assert.deepEqual(await c.get(), [2n, 'first', 2n, 2n]);
   await assert.rejects(c.upgrade(loss), failure(/the saved value of the variable `name` cannot be read: .*expected nat, got text/));
+  assert.deepEqual(await c.get(), [2n, 'first', 2n, 2n]);
+  await assert.rejects(c.upgrade(order), failure(/the saved value of the variable `index` cannot be read: .*of its 2 entries only 1 would be left/));
   assert.deepEqual(await c.get(), [2n, 'first', 2n, 2n]);
   await assert.rejects(c.upgrade(missing), failure(/the old version has a variable `.*`, and the new one does not.*former state/s));
   assert.deepEqual(await c.get(), [2n, 'first', 2n, 2n]);

@@ -284,9 +284,10 @@ and reads it again. A `transient state` does not.
 **Upgrades.** A new version may have new variables, which begin with their initial values. The type of an old
 one may change as a Candid type may: a structure can get a new `Option` field, a `Nat` can become an `Int`. If
 the new version cannot read a variable, or does not have it, the upgrade fails, and the canister goes on with
-the old version. It fails as well if a value does not fit in an `Option`, which would be `none` in a message.
-So nothing gets lost by mistake, except for fields that are not in the new type. To remove or rename a variable,
-say so with `former state`. In this version of a canister `owner` has become `owners`:
+the old version. It fails as well if a value does not fit in an `Option`, which would be `none` in a message,
+or if some keys of a map or a set are equal now. So nothing gets lost by mistake, except for fields that are
+not in the new type. To remove or rename a variable, say so with `former state`. In this version of a canister
+`owner` has become `owners`:
 
 ```lean
 former state owner : Principal

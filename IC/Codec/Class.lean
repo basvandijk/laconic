@@ -194,7 +194,7 @@ def encodeCandid [CandidArgs α] (a : α) : ByteArray :=
   CandidArgs.encode a (header (CandidArgs.types α))
 
 /-- Reads a Candid message, which may have `fuel` values (`defaultFuel`). A value that does not fit in an `opt` is `none` there, unless
-`strict`: then it is an error. -/
+`strict`: then it is an error, and so are equal keys in a map or a set. -/
 def decodeCandid (α : Type) [CandidArgs α] (bytes : ByteArray) (fuel : Nat := defaultFuel bytes.size) (strict := false) :
     Except Unreadable α :=
   readMessage (CandidArgs.decode 0) bytes fuel strict

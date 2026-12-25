@@ -270,8 +270,9 @@ that has proved it, or from this check.
 Lean's heap is of no use to a new version of the program: it is full of addresses of functions and constants
 of the old one. So before an upgrade the old version writes each `state` variable to stable memory, as a
 Candid message with its type, and the new version reads them. That is how types can change: by the rules of
-Candid, which were made for programs of different versions. In one case the state is read more strictly than a
-message, since something would get lost: a value that does not fit in an `opt` is an error, and not `none`.
+Candid, which were made for programs of different versions. In two cases the state is read more strictly than
+a message, since something would get lost: a value that does not fit in an `opt` is an error, and not `none`,
+and so are equal keys in a map or a set.
 
 What the new version cannot read, or does not know, makes it trap, and the system then keeps the old version
 with all its data. The alternative for a variable that is missing would be to go on without it, and then a

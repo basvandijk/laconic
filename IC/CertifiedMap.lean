@@ -205,7 +205,7 @@ open Codec CandidType in
 instance [CandidType κ] [CandidType α] : CandidType (CertifiedMap κ α) where
   type := .vec (entryType κ α)
   encode m bs := m.foldl (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
-  decode := (vector entry (fun es (k, a) => es.add k a) (Entries.ascending (.map ∅))).map Entries.toMap
+  decode := distinct (·.size) ((vector entry (fun es (k, a) => es.add k a) (Entries.ascending (.map ∅))).map Entries.toMap)
 
 end CertifiedMap
 

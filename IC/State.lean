@@ -19,9 +19,9 @@ in stable memory, each as a Candid message, and the new version reads them. So t
 of a variable may change as a Candid type may: a record may get a new `Option` field, or a
 number may become an `Int`. A variable that the old version did not have gets its initial
 value. If the new version cannot read a variable, the upgrade fails, and the old version stays.
-That includes a value that does not fit in an `Option`, which would be `none` in a message. The
-upgrade also fails if the old version has a variable that the new one does not have. There are
-two more kinds of variables for this.
+That includes a value that does not fit in an `Option`, which would be `none` in a message, and
+keys of a map or a set that are equal now. The upgrade also fails if the old version has a
+variable that the new one does not have. There are two more kinds of variables for this.
 
 * `transient state x : T := …` is not saved. It gets its initial value at every upgrade.
 * `former state x : T` was a variable of an earlier version. The new version can read it with

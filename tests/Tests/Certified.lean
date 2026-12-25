@@ -167,6 +167,9 @@ def maps : Gen (Option String) := do
     match decodeCandid (CertifiedMap ByteArray ByteArray) (encodeCandid sent) with
     | .ok read => if read.digest != map.digest || read.toList != list || read.size != map.size then return "another map after a message"
     | .error _ => return "the map cannot be read"
+    -- In the state that an upgrade reads, equal keys are an error.
+    let isKept := (decodeCandid (CertifiedMap ByteArray ByteArray) (encodeCandid sent) (strict := true)).toOption.isSome
+    if isKept != (sent.size == list.length) then return "equal keys in the state"
   if encodeCandid map != encodeCandid entries then return "another message than that of a tree map"
   return none
 

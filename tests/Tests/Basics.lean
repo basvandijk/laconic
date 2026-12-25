@@ -400,6 +400,12 @@ def containers : Gen (Option String) := do
       return s!"{pairs}: a hash map"
     unless encodeCandid m == encodeCandid m.toArray && encodeCandid s == encodeCandid s.toArray do return s!"{pairs}: writing a hash map"
   | _, _ => return s!"{pairs}: reading a hash map"
+  -- In the state that an upgrade reads, equal keys are an error.
+  let isKept (α : Type) [CandidType α] (saved : ByteArray) := (decodeCandid α saved (strict := true)).toOption.isSome
+  let (saved, savedKeys) := (encodeCandid pairs, encodeCandid keys)
+  for (kind, kept) in [("tree map", isKept (Std.TreeMap Nat Nat) saved), ("hash map", isKept (Std.HashMap Nat Nat) saved),
+      ("tree set", isKept (Std.TreeSet Nat) savedKeys), ("hash set", isKept (Std.HashSet Nat) savedKeys)] do
+    unless kept == (last.size == pairs.length) do return s!"{pairs}: a {kind} in the state"
   -- In one another. An inner array makes room for its elements while the outer one has not ended.
   let nested := pairs.map fun (k, a) => (k, (pairs.take (a % 50)).toArray)
   unless (decodeCandid (Array (Nat × Array (Nat × Nat))) (encodeCandid nested)).toOption == some nested.toArray do return s!"{nested}: arrays of arrays"
