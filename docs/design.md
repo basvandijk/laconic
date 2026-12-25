@@ -11,6 +11,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 - [Candid](#candid)
 - [State and upgrades](#state-and-upgrades)
 - [Timers](#timers)
+- [Certified data](#certified-data)
 - [What has to be trusted](#what-has-to-be-trusted)
 - [Tests](#tests)
 - [Costs](#costs)
@@ -38,6 +39,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Call](../IC/Call.lean) | calls of other canisters, `await`, futures, locks |
 | [IC.State](../IC/State.lean), [IC.Stable](../IC/Stable.lean) | variables that outlast upgrades, and stable memory |
 | [IC.Timer](../IC/Timer.lean) | timers |
+| [IC.CertifiedMap](../IC/CertifiedMap.lean), [IC.HashTree](../IC/HashTree.lean), [IC.Sha256](../IC/Sha256.lean), [IC.Certified](../IC/Certified.lean) | certified data: maps with a hash tree, and answers with a proof |
 | [IC.Codec](../IC/Codec) | Candid: `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -299,6 +301,70 @@ itself, and the timer's code runs when the response to that comes, in a message 
 method that it calls does not exist, so nobody else can call it either. The response is then an error, but it
 comes for certain (property 7).
 
+## Certified data
+
+One node answers a query. To prove the answer, the canister keeps a *hash tree* of its data, as the [interface
+specification](https://docs.internetcomputer.org/references/ic-interface-spec/certification) defines it, and
+has the subnet sign the hash at its root. [The guide](guide.md#certified-answers) says how to use that.
+
+**One tree.** The subnet signs 32 bytes for the whole canister, but several of its variables may have to be
+proved, and those of libraries too. In Rust and Motoko the author of a canister joins them, and sets the
+certified data after the installation, after upgrades and after each change. Here the library does that: a
+`certified state` has a label in the library's tree, and `set` and `modify` put the hash of the new value
+there. The label is the full name of the variable, so libraries cannot get in each other's way.
+`export_canister` refuses two variables with the same label, and a canister that has such variables and also a
+definition that uses `setCertifiedData`. A version that certifies nothing takes back what the old one has
+certified. Otherwise a node could go on to prove that. One that has a definition with `setCertifiedData`, even
+if nothing uses it, has to call that function in `@[post_upgrade]`: until then the old hash stays signed.
+
+**One reader.** What `certified` runs is of a type of its own, `Witnessed`. It can read certified variables
+and nothing else, and every step puts what it reads into the witness. With `names.at user` a key is written
+once, for the value and for its proof. What the code makes of the values is not proved. It has to take care
+with `revealOnly`, which gives it all of a value and shows only a part, and with what was read before, with
+`get`.
+
+**The proof.** A witness is the tree with hashes in the place of what is left out. [It is
+proved](../IC/HashTree/Sound.lean) that nobody can make another one with the same root hash that shows
+something else, unless they find two texts with the same SHA-256 hash. This holds for trees that are complete
+themselves and have their labels in order, as the library makes them, and if all hashes in the witness have 32
+bytes, so a client has to refuse others. Otherwise a node could move the end of a label into the hash that
+follows it, and prove that the label is not there.
+
+**The map.** The entries of a `CertifiedMap` are the ends of a binary tree, in which two labels part at the
+first bit in which they differ. Motoko's library has the same tree. Its shape depends only on the labels in
+it. So two maps with the same entries have the same root hash, however they were made. An upgrade makes the
+map again from its entries, and what was certified before still is. In Rust's library the maps are red-black
+trees, and their hash depends on the order of the changes. (If the entries in a message are not in order, they
+are sorted first. Added one by one, 414 KB that a sender has chosen for that would use up the instructions of
+an update.)
+
+Every fork has the hashes of its two children in it, and every entry that of its value. A change or a proof
+needs the hashes of the siblings along one path, and has them without looking at the siblings: what a small
+message costs is mostly the memory that it touches. In a map with 1,000 entries, one more takes about 24
+blocks of SHA-256, and in Rust about 88: there the inner nodes have entries too, and the tree has to be
+balanced. (Hashing only when the root hash is asked for was tried as well. Filling a map then costs half, but
+a single change in one with 10,000 entries two to three times as much, because the hashes of the siblings are
+not at hand.)
+
+The price is that the depth has no limit but the length of the labels, nine levels for each byte. With
+principals of callers, hashes and ordinary names it is 10 to 25 with 1,000 to 100,000 entries. But whoever may
+choose keys freely can choose them so that the proof for a certain other key gets long: 902 levels and 34 KB
+for one of 100 bytes, with 901 entries. Clients with Rust's `serde_cbor` cannot read more than 127 levels, for
+which keys of 14 bytes are enough. So limit the length of such keys, or take their hash. (In the canister a
+map can have 14,241 levels before an `insert` runs out of stack and traps. Everything else, upgrades too,
+works there with such a map.)
+
+**After a trap** the system runs the last part of `try … finally` in a context in which it does not allow
+`certified_data_set`, and a trap there would undo that part. So a change of a certified variable waits there:
+queries go on to prove the old value, and the system's timer is set to a time that has passed, so that the
+system calls as soon as it can. Then the new value is certified, and the timer goes back to the time that the
+canister has set. If that has come too, what the canister does then gets a message execution of its own,
+because a trap in it would undo what was certified. Until that runs, the canister can still set another time.
+`setTimer` and `setGlobalTimer` know of all this. `System.globalTimerSet` does not, so `export_canister`
+refuses it in a canister that certifies something. (While a canister is stopped its timer does not run, and
+loading a snapshot does not bring back the timer that there was. If one is taken in that moment, and loaded
+later, what waits is certified with the next change, or when the canister sets a timer.)
+
 ## What has to be trusted
 
 A theorem says what a Lean function computes. That the canister computes the same depends on more:
@@ -311,12 +377,15 @@ A theorem says what a Lean function computes. That the canister computes the sam
   are about.
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
-- *This library.* Its codec is tested, not proved correct. What the functions of the System API do is
-  described nowhere in Lean. In four places the code that runs is not the definition but another
-  (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's
-  types.
+- *This library.* Its codec, the compression function of SHA-256, the CBOR of witnesses, and that
+  `HashTree.lookup` finds what the specification says, are tested, not proved correct. What the functions of
+  the System API do is described nowhere in Lean. In four places the code that runs is not the definition but
+  another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a
+  message's types.
 - *The Internet Computer.* An update is run by all nodes of a subnet, of which more than two thirds have to be
-  honest. The answer to a query comes from one node.
+  honest. The answer to a query comes from one node, and only a [proof](#certified-data) that the client checks
+  makes it as good as that of an update, except that it can be five minutes old, if nobody finds two texts with
+  the same SHA-256 hash.
 - *The controllers of the canister*, who can replace it by another one.
 
 It also depends on what the theorem is about. Lean proves nothing about the contents of an `IO.Ref`, or about
@@ -345,6 +414,9 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
   upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
   canister is built as it says, installed and upgraded.
+- *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
+  cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
+  `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.
 
 ## Costs
 
@@ -374,6 +446,17 @@ And reading a message, and adding up what is in it:
 | a `vec nat` with 100,000 elements | 58 |
 | 10,000 records of a text, a number and an `opt` | 61 |
 
+A certified map costs more than a `Std.TreeMap`, above all in an upgrade, which has to make all hashes again.
+Whole messages, with texts of 20 bytes in a map of 10,000:
+
+| Million instructions | `Std.TreeMap` | `CertifiedMap` |
+| --- | --- | --- |
+| an update that adds an entry | 2.3 to 2.8 | 2.6 to 3.9 |
+| a query for an entry, here with the proof | 1.2 | 1.8 |
+| what each entry adds to an upgrade | 0.012 | 0.050 |
+
+An upgrade may take 300 billion instructions. That is enough for more than five million such entries.
+
 What a small message costs is mostly memory. The replica counts 80,000 instructions for each block of 64 KiB
 that a message execution touches in the heap, and in an update another 80,000 for each that it changes. A
 query that does nothing touches six: there are Lean's constants and variables, the stack, and what the memory
@@ -384,8 +467,6 @@ MiB. Compressed it is a quarter of that.
 
 ## What is missing
 
-- *Certified answers.* `setCertifiedData` and `dataCertificate?` are there, but not the hash trees that have
-  to go with them. Until then, answers that clients must be able to trust have to come from updates.
 - *Maps in stable memory*, as in `ic-stable-structures`. There are only regions of bytes.
 - *Use.* No canister that was made with this has run on the real network. Everything was tested in PocketIC,
   on Linux with an x86-64 processor. Lasm supports ARM64, macOS and Windows too, but nobody has tried this
@@ -395,8 +476,8 @@ MiB. Compressed it is a quarter of that.
 And some limits that are known:
 
 - `Locks` is a list. It is meant for as many keys as there are calls open, not for many thousands.
-- In the last part of `try … finally`, after a trap, the system does not allow everything. `acceptCycles` and
-  `setCertifiedData` trap there.
+- In the last part of `try … finally`, after a trap, the system does not allow everything. `acceptCycles`
+  traps there, and `setCertifiedData` takes effect a moment later.
 - If a future is never awaited, an error in it goes unnoticed.
 - Recursion takes stack, and a canister that uses up its 5 MiB traps. They are enough for about 100,000 levels
   of a simple function, and for 20,000 to 40,000 of one that may wait. (WebAssembly's tail calls would help in

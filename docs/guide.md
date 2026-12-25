@@ -14,6 +14,7 @@ directory to canisters that call others and keep money apart, with proofs where 
 - [Calling other canisters](#calling-other-canisters)
 - [Timers and other hooks](#timers-and-other-hooks)
 - [What the system can do for you](#what-the-system-can-do-for-you)
+- [Certified answers](#certified-answers)
 - [Web pages](#web-pages)
 - [A lot of data](#a-lot-of-data)
 - [Proofs](#proofs)
@@ -205,7 +206,7 @@ that throws an error if the caller may not do this.
 | `Principal`, `ByteArray`, `Unit` | `principal`, `blob`, `null` |
 | `Option α`, `Array α`, `List α` | `opt α`, `vec α`, `vec α` |
 | `α × β × γ` | `record { α; β; γ }` |
-| `Std.TreeMap κ α`, `Std.HashMap κ α` | `vec record { κ; α }` |
+| `Std.TreeMap κ α`, `Std.HashMap κ α`, `CertifiedMap κ α` | `vec record { κ; α }` |
 | `Except ε α` | `variant { Ok : α; Err : ε }` |
 | your structures and inductive types, with `deriving CandidType` | `record` and `variant` |
 | `MethodRef .query (α → β)` | `func (α) -> (β) query` |
@@ -521,14 +522,263 @@ The Bitcoin methods of the management canister are deprecated. In their place th
 `ghsi2-tqaaa-aaaan-aaaca-cai` and `g4xu7-jiaaa-aaaan-aaaaq-cai` for the test network: use `import_candid` with
 their interface.
 
+## Certified answers
+
+One node answers a query, and it could lie. A client that has to trust the answer can call the query as an
+update: then all nodes work it out, which takes a second or two. Or the answer comes with a proof:
+
+```lean
+/-- The name of every user who has set one. -/
+certified state names : CertifiedMap Principal String := {}
+
+@[update] def setName (name : String) : Update Unit := do
+  if name.length > 100 then fail "too long"
+  names.modify (·.insert (← caller) name)
+
+@[query] def nameOf (user : Principal) : Query (Certified (Option String)) := certified (names.at user)
+```
+
+A `certified state` is a variable like any other `state`. But the canister also keeps a *hash tree* of what is
+in such variables, and gives the subnet the hash at its root, which the subnet signs. This happens at the
+installation, after each change, and after an upgrade. A `CertifiedMap` has the hash tree of its entries in
+it. It is used like a `Std.TreeMap`, though it has fewer functions: `insert`, `erase`, `alter`, `modify`,
+`m[k]?`, `getD`, `contains`, `size`, `isEmpty`, `foldl`, `toList`, `ofList`, `range`, and `for`.
+
+`names.at user` is what the map has at a key, and `certified` makes a record of three things:
+
+- the `value`,
+- the `certificate`, with the subnet's signature, the root hash and the time,
+- the `witness`: the part of the hash tree that leads to the value, with hashes in place of all other parts.
+  If there is no value, it shows the labels on both sides of the place where it would be.
+
+There is a certificate only if a user calls the method as a query, for which `icp canister call` has
+`--query`. In a composite query it is there until the first `await`. Without one `certified` fails, and
+`certified?` gives `none`.
+
+What is certified is public, even if a query gives callers only what is theirs: a proof that there is no value
+has the hashes of the values beside that place, and a number or a short text can be found from its hash by
+trying.
+
+In an upgrade a `state` can become a `certified state`, and a `Std.TreeMap` or `Std.HashMap` in it a
+`CertifiedMap`. But give the certified answer a method of its own. A client that still expects an `opt` reads
+`null` from a `Certified`, and `implements` does not notice.
+
+### The client's part
+
+The proof is worth nothing if the client does not check it. This does, with `@icp-sdk/core` 6.1.4 or later.
+(Earlier versions can be deceived. A client in another language has to refuse a witness with a hash that does
+not have 32 bytes.)
+
+```js
+import { Cbor, Certificate, LookupPathStatus, LookupSubtreeStatus, NodeType, flatten_forks, lookup_path, lookup_subtree,
+  reconstruct } from '@icp-sdk/core/agent';
+
+/** The hash tree in an answer. Throws if it is not what the canister has certified in the last five minutes. */
+export async function verify({ certificate, witness }, { canisterId, rootKey }) {
+  // Copies, since the library reads a `Buffer` of Node wrongly.
+  [certificate, witness] = [new Uint8Array(certificate), new Uint8Array(witness)];
+  const signed = await Certificate.create({ certificate, rootKey, principal: { canisterId } });
+  const rootHash = signed.lookup_path(['canister', canisterId.toUint8Array(), 'certified_data']);
+  const tree = Cbor.decode(witness);
+  if (rootHash.status !== LookupPathStatus.Found || compare(await reconstruct(tree), rootHash.value) !== 0)
+    throw new Error('the answer does not belong to the certificate');
+  return tree;
+}
+
+/** The bytes at a path of labels, or `undefined` if there is nothing. Throws if the tree does not show which. */
+export function lookup(tree, path) {
+  const result = lookup_path(path.map(label), tree);
+  if (result.status === LookupPathStatus.Found) return result.value;
+  if (result.status === LookupPathStatus.Absent) return undefined;
+  throw new Error('the answer does not prove anything about this');
+}
+
+/** The bytes of a label. For other values a tree would seem to have nothing. */
+const label = x => {
+  if (typeof x === 'string') return new TextEncoder().encode(x);
+  if (x instanceof Uint8Array) return x;
+  throw new TypeError('a label has to be a text or a Uint8Array');
+};
+
+const compare = (a, b) => {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return a.length - b.length;
+};
+```
+
+```js
+const tree = await verify(await canister.nameOf(user), { canisterId, rootKey: agent.rootKey });
+const name = lookup(tree, ['names', user.toUint8Array()]); // The bytes of the text, or `undefined`.
+```
+
+Take the value from the tree, as here, or compare `value` with it: by itself `value` is only what the node
+says. The path has the full name of the variable, which is `Shop.prices` for `prices` in the namespace `Shop`,
+and then the keys. If the path is wrong, `lookup` gives `undefined` as well.
+
+`agent.rootKey` is the key of the Internet Computer, which the library contains, unless the agent was told to
+fetch it (`shouldFetchRootKey`, `fetchRootKey`). Do that only with a local network: a node that also sends the
+key can prove anything.
+
+An answer can be up to five minutes old, and the node chooses which one it shows. Parts of a list that you ask
+for one after another can come from different moments, and an entry that has moved may be in none of them.
+Where that matters, put a certified number of changes into each answer, like `changes` below, and compare, or
+call an ordinary query as an update.
+
+`verifyCertification` in version 4 of DFINITY's package `@dfinity/certificate-verification` checks the same,
+if it uses `@icp-sdk/core` 6.1.4 or later and gets `maxCertificateTimeOffsetMs: 300_000`. Without that it
+accepts answers of any age.
+
+### What can be proved
+
+- `x.at key` is an entry of a map, or `none`, which is proved as well.
+- `x.range first last` has the entries from one key to another, with both of them, and a proof that there are
+  no others. An answer can have 3 MiB, so do not let callers ask for more.
+- `x.reveal` is all of a variable.
+- `x.revealOnly part` is that as well, but the witness shows only a part: `part` makes the hash tree of the
+  value, with `.pruned` hashes in place of the rest. Take care that the answer depends on nothing else.
+
+What `certified` gets is a `Witnessed` value: code that can do nothing but read certified variables. The
+witness shows all that it reads, except with `revealOnly`. (What the code makes of that is not proved.
+`certified (return 5)` compiles too.) So an answer can be about several variables. If there is a map in a map,
+`at` finds the inner one, of which nothing is shown until you ask for one of its entries:
+
+```lean
+/-- For every token the balances of its owners. -/
+certified state balances : CertifiedMap Principal (CertifiedMap Principal Nat) := {}
+/-- How often a balance has changed. -/
+certified state changes : Nat := 0
+
+@[query] def balanceOf (token owner : Principal) : Query (Certified (Option Nat × Nat)) := certified do
+  let some owners ← balances.at token | return (none, ← changes.reveal)
+  return (← owners.at owner, ← changes.reveal)
+```
+
+The client finds the balance at `['balances', token, owner]`, both as bytes, and the number of changes at
+`['changes']`. If there is no such token, the answer proves that. An error would prove nothing: any node can
+make one up.
+
+For a range the client goes through the labels itself:
+
+```js
+/** The labels from `first` to `last` below a path, and the tree below each. Throws if one could be left out. */
+export function entriesBetween(tree, path, first, last) {
+  const map = lookup_subtree(path.map(label), tree), entries = [];
+  [first, last] = [label(first), label(last)];
+  if (map.status === LookupSubtreeStatus.Absent || compare(first, last) > 0) return entries;
+  if (map.status !== LookupSubtreeStatus.Found) throw new Error('the answer does not prove anything about this');
+  let previous, hidden = false; // Is something left out since the previous label?
+  const pass = next => {
+    if (hidden && (!next || compare(next, first) > 0) && (!previous || compare(previous, last) < 0))
+      throw new Error('something is left out');
+    hidden = false;
+  };
+  for (const node of flatten_forks(map.value)) {
+    if (node[0] !== NodeType.Labeled) { hidden = true; continue; }
+    const [, key, subtree] = node;
+    pass(key);
+    if (compare(key, first) >= 0 && compare(key, last) <= 0) entries.push([key, subtree]);
+    previous = key;
+  }
+  pass();
+  return entries;
+}
+```
+
+With it `entriesBetween(tree, ['names'], first, last).map(([user, name]) => [user, lookup(name, [])])` are the
+users and their names, as bytes.
+
+### Keys and values
+
+The keys of a `CertifiedMap` are texts, byte arrays, principals, hashes, `UInt32` and `UInt64`. Their bytes
+are the labels, a number's highest byte first. A type of your own needs a proof that different keys have
+different labels: `instance : ToLabel UserId := .via UserId.number` finds it. For a key of two parts take a
+map in a map.
+
+If strangers can choose a key, limit its length. A long key, and others that begin like it, can make a proof
+long, with up to nine levels for each byte, and some clients refuse more than 127. A principal that comes as
+an argument is such a key as well, since any 29 bytes are one. If that matters, take the hash of the key.
+
+Texts, byte arrays, principals and hashes are in the tree as their bytes, and `Nat`, `UInt32` and `UInt64` in
+LEB128. For `none` and for an empty map there is nothing: clients cannot tell them from what was never there.
+For a type of your own you say what clients find:
+
+```lean
+structure Document where
+  type : String
+  contents : ByteArray
+  sha256 : Digest
+  deriving CandidType
+
+/-- The hash of the contents, so that a proof does not have to contain them. -/
+instance : ToHashTree Document := .fields fun d => [("type", .of d.type), ("sha256", .of d.sha256)]
+
+certified state documents : CertifiedMap String Document := {}
+
+@[update (guard := requireController)]
+def addDocument (name type : String) (contents : ByteArray) : Update Unit := do
+  documents.modify (·.insert name { type, contents, sha256 := .of contents })
+```
+
+- `.fields` has a label for each part. Here clients find the type at `['documents', name, 'type']`. That the
+  contents of the answer belong to the hash they have to check themselves.
+- `.via (·.sha256)` is one part only, or what a function gives. It adds no label: the hash would be at
+  `['documents', name]`.
+- `.candid` is the Candid message of the whole value, which `IDL.decode([Document], bytes)` reads.
+
+If you make a tree yourself, its labels have to be in ascending order, each only once, and no side of a `fork`
+may be `empty` or a `leaf`. Otherwise clients can take for absent what a node has only left out. `.fields` and
+`HashTree.ofList` see to that.
+
+```js
+import { PipeArrayBuffer, lebDecode } from '@icp-sdk/core/candid';
+
+/** The number in LEB128. */
+export const number = bytes => lebDecode(new PipeArrayBuffer(Uint8Array.from(bytes)));
+/** The label of a `UInt64`. */
+export const label64 = n => {
+  if (BigInt.asUintN(64, n) !== n) throw new RangeError('a `UInt64` is from 0 to 2^64 - 1');
+  const bytes = new Uint8Array(8);
+  new DataView(bytes.buffer).setBigUint64(0, n);
+  return bytes;
+};
+```
+
+A structure can have a map in it. With `instance : ToHashTree Ledger := .via (·.balances)` the balance of a
+user is `(ledger.view (·.balances)).at user`. So a variable can be certified whose type [has a proof in
+it](#proofs), and `import IC.CertifiedMap.Laws` has the theorems about maps for that. In a map of such ledgers
+`ledgers.at token` would show all balances of one. With `instance : CertifiedView.Entry Ledger (CertifiedView
+Ledger) := .view` it shows nothing yet, like a map in a map.
+
+The name of a variable is a part of what clients know. `certified "documents" state files : …` keeps the label
+of a variable that has a new name, and gives a variable the label that a standard asks for.
+
+### If you know Rust or Motoko
+
+| Rust | Motoko | here |
+| --- | --- | --- |
+| `RbTree` in a `thread_local!` | `CertTree.newStore`, `CertTree.Ops` | `certified state names : CertifiedMap … := {}` |
+| `insert`, `delete`, `modify` | `put`, `delete` | `names.modify (·.insert key value)`, `erase`, `alter` |
+| `certified_data_set(&tree.root_hash())` in `init`, in `post_upgrade` and after each change | `setCertifiedData` | happens by itself |
+| `witness(key)`, `nested_witness` | `reveal(path)` | `names.at key` |
+| `value_range` | | `names.range first last` |
+| `merge_hash_trees` | `reveals(paths)` | several of these in one `certified do` |
+| `data_certificate()`, and your own record | `getCertificate`, `encodeWitness`, and your own record | `certified`, or `certified?` for your own record |
+
+Here the path begins with the name of the variable. If clients look for a key at the root of the tree, as
+those of the official examples do, a canister can also do it as in Rust: with a `CertifiedMap` in an ordinary
+`state`, and `setCertifiedData (← names.get).rootHash` in a `@[canister_init, post_upgrade]` function that is
+called after each change too. A query gets its proof from `dataCertificate?` and `(names.witness key).toCbor`,
+and `HashTree.ofList` joins several trees. [CertifiedByHand.lean](../tests/canisters/CertifiedByHand.lean) is
+such a canister. It cannot have a `certified state` as well.
+
 ## Web pages
 
 A canister can answer browsers. An HTTP gateway turns a request to `https://<canister id>.icp.net` into a call
 of the query `http_request`, and if that asks for it, of the update `http_request_update`.
 [Guestbook.lean](../examples/Guestbook.lean) is a site with a form, in one file. Its pages come from updates,
 which all nodes of the subnet have agreed on. Queries are faster, but one node answers them, so gateways want
-a certificate with the answer (`setCertifiedData` and `dataCertificate?`). This library does not have the hash
-trees for that yet.
+a proof with the answer. It is made of the same parts as that of [other answers](#certified-answers), but has
+to be in a header and cover the whole answer. This library has nothing for that yet.
 
 ## A lot of data
 
@@ -536,9 +786,10 @@ What `state` holds is in the heap, which has 4 GiB (3 until the setting `wasm_me
 upgrade has to copy it. The old version writes each variable to stable memory as a Candid message, which it
 first makes in the heap, and the new one reads it. The heap has room for that with about 600 MiB in byte arrays,
 or with 13 million accounts in [Ledger.lean](../examples/Ledger.lean), and the 300 billion instructions of an
-upgrade are enough for tens of millions of entries of a map. A canister with more goes on, but can no longer be
-upgraded without losing its state. So what can grow without limit belongs into stable memory, which has 500 GiB
-and stays where it is. It is divided into regions, which are byte arrays that grow:
+upgrade are enough for tens of millions of entries of a map (of a `CertifiedMap` for five million, since all
+hashes are made again). A canister with more goes on, but can no longer be upgraded without losing its state.
+So what can grow without limit belongs into stable memory, which has 500 GiB and stays where it is. It is
+divided into regions, which are byte arrays that grow:
 
 ```lean
 def log : Region := region 0

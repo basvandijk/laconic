@@ -69,8 +69,8 @@ def add (time : Time) (timer : Timer) : BaseIO Unit :=
   queue.modify fun (q, number) => (q.merge (.node 1 { time, number, timer } .empty .empty), number + 1)
 
 /-- Asks the system to call when the next turn has come. -/
-def awaitTurn : BaseIO Unit := do
-  if let .node _ t .. := (← queue.get).1 then discard <| System.globalTimerSet (min t.time (2 ^ 64 - 1)).toUInt64
+def awaitTurn : Write Unit := do
+  if let .node _ t .. := (← queue.get).1 then discard <| setGlobalTimer (min t.time (2 ^ 64 - 1)).toUInt64
 
 end TimerQueue
 
@@ -115,9 +115,14 @@ canister to itself, for a method that it does not have, so there is nothing that
 
 private def methodName := "laconic timer"
 
+/-- Runs `x` in a message execution of its own. `false` if that is not possible now. -/
+private def runApart (x : BaseIO Unit) (onCleanup : BaseIO Unit := pure ()) : BaseIO Bool := do
+  if (← System.costCall methodName.utf8ByteSize.toUInt64 0) > (← System.canisterLiquidCycleBalance) then return false
+  System.callNew (← System.canisterSelf) methodName x x onCleanup
+  return (← System.callPerform) == 0
+
 /-- Begins the timer's turn. `false` if that is not possible now. -/
 private def begin (timer : Timer) : BaseIO Bool := do
-  if (← System.costCall methodName.utf8ByteSize.toUInt64 0) > (← System.canisterLiquidCycleBalance) then return false
   let over : BaseIO Unit := timer.busy.set false
   let forget : BaseIO Unit := if timer.interval?.isNone then timer.code.set none else pure ()
   let run : BaseIO Unit := do
@@ -125,10 +130,9 @@ private def begin (timer : Timer) : BaseIO Bool := do
     let some code ← timer.code.get | over
     forget
     AsyncM.runAlone (c := .task) (tryFinally code over)
-  System.callNew (← System.canisterSelf) methodName run run (onCleanup := do forget; over)
-  if (← System.callPerform) != 0 then return false
-  timer.busy.set true
-  return true
+  let called ← runApart run (onCleanup := do forget; over)
+  if called then timer.busy.set true
+  return called
 
 /-- Takes at most `n` of the turns that have come by `now`, the first ones first. The result is
 when to try again, if that is not at the time of the next turn. -/
@@ -153,7 +157,28 @@ def runDue : AtomicM .task Unit := do
   -- The system lets a canister have 500 calls to itself open. Leave some of them to others.
   match ← takeTurns (← time) 250 with
   | none => awaitTurn
-  | some t => discard <| System.globalTimerSet t.toUInt64
+  | some t => discard <| setGlobalTimer t.toUInt64
+
+open CertifiedData in
+/-- What `canister_global_timer` does in a canister that certifies something, where `own` is what it does otherwise. The system may
+have called only for what waited to be certified. If the canister's time has come as well, `own` runs apart: a trap in it would undo
+what has been certified. -/
+def runCertifying (own : AsyncM .task Unit) : AsyncM .task Unit := do
+  let waited ← settle
+  let due ← isDue
+  if due && !waited then return ← own
+  if due then discard <| runApart ownIfDue (onCleanup := do timer.set 0; discard arm)
+  -- Until `own` runs the canister's time is not over, and another message may still move it. So the timer stays on.
+  discard arm
+where
+  isDue : BaseIO Bool := do
+    let time ← timer.get
+    return time != 0 && time ≤ (← System.time)
+  ownIfDue : BaseIO Unit := do
+    if ← isDue then
+      timer.set 0
+      -- If the system's timer is off, `own` has run already.
+      if (← arm) != 0 then AsyncM.runAlone own
 
 end Timer
 

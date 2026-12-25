@@ -37,6 +37,8 @@ its Candid interface, `main.did`.
 - **Proofs go where the data is.** A structure can have a field that is a proof. It is checked when a message
   is read, and when an upgrade reads the state. [Ledger.lean](examples/Ledger.lean) is a token ledger whose
   balances provably add up to its supply.
+- **Queries can prove their answers.** `certified state` keeps a hash tree of a variable, and `certified`
+  answers with a proof that clients can check. No change stays uncertified because somebody forgot it.
 - **Nothing is left out.** All of the System API, the management canister with threshold signatures and HTTP
   requests, timers, stable memory, composite queries, best-effort calls.
 

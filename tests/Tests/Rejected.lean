@@ -154,11 +154,127 @@ state withoutValue : Nat
 #guard_msgs in
 former state old : Nat := 5
 
+/-! ## Certified data -/
+
+-- A proof is about certified variables only.
+/-- error: Type mismatch
+  counter.get
+has type
+  Read Nat
+but is expected to have type
+  Witnessed ?m.2 -/
+#guard_msgs in
+@[query] def unproved : Query (Certified Nat) := certified do return ← counter.get
+/-- error: Application type mismatch: The argument
+  fun x => counter.get
+has type
+  ?m.2 → Read Nat
+but is expected to have type
+  Witnessed Nat
+in the application
+  certified fun x => counter.get -/
+#guard_msgs in
+@[query] def unproved' : Query (Certified Nat) := certified fun _ => counter.get
+
+certified state total : Nat := 0
+/-- error: `@[update]`: only a query has a certificate, so an update cannot give a `Certified`. Make `Tests.Rejected.asUpdate` a `@[query]` -/
+#guard_msgs in
+@[update] def asUpdate : Update (Certified Nat) := certified total.reveal
+@[query] def proved : Query (Certified Nat) := certified total.reveal
+#guard_msgs in
+@[update] def whereToAsk : Update (MethodRef .query (Certified Nat)) := methodRef% proved
+
+structure Account where
+  balance : Nat
+  limit : Nat
+  deriving CandidType
+instance : ToHashTree Account := .via (·.balance)
+certified state account : Account := { balance := 0, limit := 0 }
+-- Clients do not find the limit.
+/-- error: could not synthesize default value for parameter '_same' using tactics
+---
+error: Tactic `rfl` failed: The left-hand side
+  toHashTree a✝.limit
+is not definitionally equal to the right-hand side
+  toHashTree a✝
+
+a✝ : Account
+⊢ toHashTree a✝.limit = toHashTree a✝ -/
+#guard_msgs in
+def limit : Witnessed Nat := (account.view (·.limit)).reveal
+
+/-- error: a former variable cannot be certified -/
+#guard_msgs in
+certified former state old : Nat
+
+/-- error: Clients have to know what stands for this variable in the hash tree, but `Std.TreeMap String Nat
+  compare` has no `ToHashTree` instance.
+
+For a map use `CertifiedMap`, whose keys are texts, byte arrays, principals, hashes, `UInt32`, `UInt64`, or have an instance of `ToLabel`. For other values `instance : ToHashTree T := .candid` certifies the Candid message, and with `.fields` each field gets a label. -/
+#guard_msgs in
+certified state balances : Std.TreeMap String Nat := {}
+
+structure Note where text : String deriving CandidType
+/-- error: failed to synthesize instance of type class
+  ToHashTree Note
+
+Hint: Type class instance resolution failures can be inspected with the `set_option trace.Meta.synthInstance true` command.
+
+For a map use `CertifiedMap`, whose keys are texts, byte arrays, principals, hashes, `UInt32`, `UInt64`, or have an instance of `ToLabel`. For other values `instance : ToHashTree T := .candid` certifies the Candid message, and with `.fields` each field gets a label. -/
+#guard_msgs in
+certified state notes : CertifiedMap String Note := {}
+/-- error: Unknown identifier `Notes` -/
+#guard_msgs in
+certified state notes : CertifiedMap String Notes := {}
+
+-- Whoever changes it certifies the same tree as the declaration.
+section
+local instance : ToHashTree Note := .candid
+certified state note : Note := { text := "" }
+end
+instance : ToHashTree Note := .via (·.text)
+/-- error: synthesized type class instance is not definitionally equal to expression inferred by typing rules, synthesized
+  instToHashTreeNote_1
+inferred
+  instToHashTreeNote -/
+#guard_msgs in
+def write (text : String) : Write Unit := note.set { text }
+
+structure Key where (a b : String)
+-- "ab" and "c" would have the label of "a" and "bc".
+/-- error: could not synthesize default value for parameter 'injective' using tactics
+---
+error: unsolved goals
+case mk.mk
+a✝¹ b✝¹ a✝ b✝ : String
+h : a✝¹ ++ b✝¹ = a✝ ++ b✝
+⊢ a✝¹ = a✝ ∧ b✝¹ = b✝ -/
+#guard_msgs in
+instance : ToLabel Key := .via fun k => k.a ++ k.b
+
 /-! ## Canisters -/
 
 @[query "twice"] def one : Query Nat := return 1
 @[update "twice"] def two : Update Nat := return 2
 /-- error: `Tests.Rejected.one` and `Tests.Rejected.two` are both exported as the method `twice`. `@[update "other"]` gives one another name -/
+#guard_msgs in
+export_canister
+
+certified state names : CertifiedMap Principal String := {}
+def wakeMe (time : UInt64) : Write Unit := discard <| System.globalTimerSet time
+/-- error: `Tests.Rejected.wakeMe` calls `System.globalTimerSet`. This canister certifies data, for which the library may need the system's timer as well, so call `setGlobalTimer` instead -/
+#guard_msgs in
+export_canister
+
+/-- Lean makes several definitions from this one. The error has the name that is here. -/
+def setter (n m : Nat) : Write Unit := if n < m then setter (n + 1) m else setCertifiedData .empty
+termination_by m - n
+/-- error: `Tests.Rejected.setter` sets the certified data, which belongs to the certified variables, such as `Tests.Rejected.total`: one would undo what the other does -/
+#guard_msgs in
+export_canister
+
+certified "Tests.Rejected.names" state others : Nat := 0
+/-- error: the certified variables `Tests.Rejected.names` and `Tests.Rejected.others` have the same label, "Tests.Rejected.names". `certified "other" state` gives one of them another -/
 #guard_msgs in
 export_canister
 

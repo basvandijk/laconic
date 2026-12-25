@@ -133,12 +133,58 @@ def callerInfo : Query (Principal × ByteArray) :=
 /-! ## Certified data
 
 The subnet signs 32 bytes for each canister, with which a query, whose answer comes from one
-node, can prove that it is right. -/
+node, can prove that it is right.
 
-/-- Sets the bytes that the subnet certifies, 32 at most: the root of a hash tree. -/
+In a `finally` that runs after a trap the system does not allow setting them. Then that waits for a moment: the system's timer
+is set to a time that has passed, so that the system calls as soon as it can. Meanwhile `timer` has the time that the canister wants. -/
+
+namespace CertifiedData
+
+/-- What waits until the system allows setting the certified data. -/
+initialize waiting : IO.Ref (Array (BaseIO Unit)) ← IO.mkRef #[]
+/-- The time that the canister has set the system's timer to, or 0. If that timer is off, the time is over. -/
+initialize timer : IO.Ref UInt64 ← IO.mkRef 0
+
+/-- Sets the system's timer. Gives the time that it was set to before. -/
+def arm : BaseIO UInt64 := do
+  let time ← timer.get
+  System.globalTimerSet (if (← waiting.get).isEmpty then time else 1)
+
+/-- Has the system call for what waits. -/
+def callSoon : BaseIO Unit := do if (← arm) == 0 then timer.set 0
+
+/-- Does what waits. Was there anything? -/
+def settle : BaseIO Bool := do
+  let changes ← waiting.swap #[]
+  for x in changes do x
+  return !changes.isEmpty
+
+/-- Does `x`, which sets the certified data, now or in a moment. -/
+def change (x : BaseIO Unit) : BaseIO Unit := do
+  if ← Task.isCleaningUp then
+    waiting.modify (·.push x)
+    callSoon
+  else
+    -- If something has waited the system still calls, and then its timer is set again.
+    discard settle
+    x
+
+/-- Nothing is certified any more. -/
+def clear : Write Unit := System.certifiedDataSet .empty
+
+end CertifiedData
+
+/-- Sets when the system calls the canister's `@[global_timer]`, in nanoseconds since 1970, or that it does not, with 0.
+Gives the time that it was set to before. -/
+def setGlobalTimer (time : UInt64) : Write UInt64 := do
+  let before ← CertifiedData.timer.swap time
+  return if (← CertifiedData.arm) == 0 then 0 else before
+
+/-- Sets the bytes that the subnet certifies, 32 at most: the root hash of a hash tree. In a `finally` that runs after a trap this
+happens a moment later, because the system does not allow it there. Until then the proofs of queries do not fit. -/
 def setCertifiedData (data : ByteArray) : Write Unit := do
   if data.size > 32 then fail "certified data has at most 32 bytes"
-  System.certifiedDataSet data
+  CertifiedData.change (System.certifiedDataSet data)
 
 /-- The subnet's certificate of the certified data, which only a query called by a user has. -/
 def dataCertificate? : Read (Option ByteArray) := do

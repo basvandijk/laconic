@@ -8,7 +8,7 @@ state rung : Nat := 0
 @[global_timer] def ring : Async Unit := rung.modify (· + 1)
 
 /-- Sets the timer, and gives the time that it was set to before. -/
-@[update] def wakeMe (time : UInt64) : Update UInt64 := System.globalTimerSet time
+@[update] def wakeMe (time : UInt64) : Update UInt64 := setGlobalTimer time
 
 @[query] def getRung : Query Nat := rung.get
 

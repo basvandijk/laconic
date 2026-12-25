@@ -222,6 +222,11 @@ structure Task where
 
 namespace Task
 
+private initialize cleansUp : IO.Ref Bool ← IO.mkRef false
+
+/-- Is this a message execution in which the system lets a task that has trapped clean up? It allows less there. -/
+def isCleaningUp : BaseIO Bool := cleansUp.get
+
 /-- `answered` if there is nobody who waits for an answer. -/
 def new (answered : Bool) : BaseIO Task :=
   return { finalizers := ← IO.mkRef [], cancelled := ← IO.mkRef false, answered := ← IO.mkRef answered }
@@ -236,7 +241,9 @@ message execution, and calls this so that the canister can give back what earlie
 def cancel (t : Task) : BaseIO Unit := do
   t.cancelled.set true
   let finalizers ← t.finalizers.swap []
+  cleansUp.set true
   finalizers.forM fun (_, finalizer) => drive finalizer
+  cleansUp.set false
 
 /-- Runs `x`, which handles a response. After a trap in another part of the task nothing goes on,
 but its caller has yet to be told. -/

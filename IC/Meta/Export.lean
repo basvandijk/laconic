@@ -177,6 +177,11 @@ private def registerMethod (attr : Name) (kind : MethodKind) (description : Stri
       let guard? ← stx[2].getOptional?.mapM fun option => realizeGlobalConstNoOverloadWithInfo option[3]
       MetaM.run' do
         check function attr.toString (methodContext kind) true none
+        -- It may give a reference to a query that gives one.
+        let certified? := (← getConstInfo function).type.getForallBody.findExt? fun e =>
+          if e.isConstOf ``Certified then .found else if e.isAppOf ``MethodRef then .done else .visit
+        if kind == .update && certified?.isSome then
+          throwError "`@[update]`: only a query has a certificate, so an update cannot give a `Certified`. Make `{function}` a `@[query]`"
         if let some g := guard? then
           try check g attr.toString (methodContext kind) false (some (mkConst ``Unit))
           catch e => throwErrorAt stx[2] "the guard `{g}` cannot be one: {e.toMessageData}"
@@ -223,7 +228,7 @@ initialize
       modifyEnv fun env => entries.addEntry env { function, what := .inr kind } }
   registerHook `heartbeat .heartbeat false ``Unit "runs about once a second"
   registerHook `on_low_wasm_memory .lowWasmMemory false ``Unit "runs when the canister's heap is almost full"
-  registerHook `global_timer .globalTimer false ``Unit "runs when the time that `System.globalTimerSet` set has come"
+  registerHook `global_timer .globalTimer false ``Unit "runs when the time that `setGlobalTimer` set has come"
   registerHook `inspect_message .inspect false ``Bool "decides whether to accept a user's update call"
 
 /-! ## References to methods -/
@@ -378,19 +383,47 @@ private def body (e : Entry) (context : Name) : CommandElabM Term := do
   | none => return run
   | some g => `(IC.Export.Result.run (c := $c) $(mkCIdent g) >>= fun _ => $run)
 
-/-- Does the canister set timers? It does if a definition in this file, or in a module that imports
-`IC.Timer`, refers to one of the functions for that. -/
-private def setsTimers (env : Environment) : Bool := Id.run do
-  let refers (info : ConstantInfo) : Bool := (info.value? (allowOpaque := true)).any fun value =>
-    (value.find? fun e => e.isConstOf ``setTimer || e.isConstOf ``setInterval).isSome
-  if env.constants.map₂.foldl (init := false) fun found _ info => found || refers info then return true
-  let mut importers := ({} : NameSet).insert `IC.Timer
+/-- A definition outside the library that refers to one of these functions of the library. -/
+private def userOf? (functions : List Name) (env : Environment) : Option Name := Id.run do
+  let refers (info : ConstantInfo) : Bool := !info.isTheorem && (info.value? (allowOpaque := true)).any fun value =>
+    (value.find? fun e => functions.any e.isConstOf).isSome
+  if let some name := env.constants.map₂.foldl (init := none) fun found name info => found <|> if refers info then some name else none then return some name
+  let mut importers := ({} : NameSet).insert `IC.System
   -- Modules come after those that they import.
   for name in env.header.moduleNames, data in env.header.moduleData do
     if data.imports.any (importers.contains ·.module) then
       importers := importers.insert name
-      if data.constants.any refers then return true
-  return false
+      unless (`IC).isPrefixOf name do if let some info := data.constants.find? refers then return some info.name
+  return none
+
+/-- The name of a definition as its author knows it. Lean makes others from one, such as `loop._unary` and `loop._unsafe_rec`. -/
+private def authorsName (env : Environment) : Name → Name
+  | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
+  | name => privateToUserName name.eraseMacroScopes
+
+/-- What sets the certified data of a canister. -/
+private inductive Certifier where
+  | nothing
+  /-- The canister itself, with `setCertifiedData`. -/
+  | code
+  /-- Its certified variables. The certified data belongs to them alone. -/
+  | variables
+  deriving BEq
+
+private def certifier (env : Environment) : CommandElabM Certifier := do
+  let variables := StateCommand.certifiedStates.getState env
+  let mut names : Std.HashMap String Name := {}
+  for (label, name) in variables do
+    if let some other := names[label]? then
+      throwError "the certified variables `{authorsName env other}` and `{authorsName env name}` have the same label, \"{label}\". `certified \"other\" state` gives one of them another"
+    names := names.insert label name
+  let code? := userOf? [``setCertifiedData, ``System.certifiedDataSet] env
+  if let (some (_, x), some name) := (variables[0]?, code?) then
+    throwError "`{authorsName env name}` sets the certified data, which belongs to the certified variables, such as `{authorsName env x}`: one would undo what the other does"
+  if variables.isEmpty && code?.isNone then return .nothing
+  if let some name := userOf? [``System.globalTimerSet] env then
+    throwError "`{authorsName env name}` calls `System.globalTimerSet`. This canister certifies data, for which the library may need the system's timer as well, so call `setGlobalTimer` instead"
+  return if code?.isSome then .code else .variables
 
 /-- Checks that who knows the interface in the file can call the canister. -/
 private def checkImplements (interface : Interface) (path : TSyntax `str) : CommandElabM Unit := do
@@ -425,6 +458,7 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
   if env.contains `main then
     throwError "`export_canister` defines `main`, which exists already. The entry points of a canister are its methods"
   let all := entries.getState env
+  let certifier ← certifier env
   checkEntries all
   let (methods, interface) ← interfaceOf all
   unless stx[1].isNone do for path in stx[1][1].getSepArgs do checkImplements interface ⟨path⟩
@@ -435,26 +469,31 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
     let header ← bytesLiteral (header m.results)
     define (`method ++ .mkSimple e.name) (methodSymbol m.kind e.name) (← `(IC.Export.method $header $(← body e (methodContext m.kind))))
   let hooks (kind : HookKind) := all.filter (·.isHook kind)
-  let sequence (kind : HookKind) (before after : Array Term) : CommandElabM Unit := do
+  let sequence (kind : HookKind) (before after : Array Term) (around : Term → CommandElabM Term := pure) : CommandElabM Unit := do
     let atomic (x : Term) : CommandElabM Term := `((IC.AsyncM.ofAtomic $x : IC.AsyncM $(mkCIdent kind.context) Unit))
     let steps := (← before.mapM atomic) ++ (← (hooks kind).mapM (body · kind.context)) ++ (← after.mapM atomic)
     if h : 0 < steps.size then
       let value ← steps.pop.foldrM (init := steps[steps.size - 1]) fun x rest => `($x >>= fun _ => $rest)
-      define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $value))
+      define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $(← around value)))
   let persistent := (StateCommand.persistentStates.getState env).map (mkCIdent · : Name → Term)
   let intervals ← all.filterMapM fun e => do
     let .inr (.every interval) := e.what | return none
     let code ← body e ``Context.task
     return some (← `(Functor.mapConst () (IC.setInterval $(quote interval) $code)))
-  sequence .init #[] intervals
+  let certify : Array Term ← if certifier == .variables then pure #[← `((CertifiedState.certify : Init Unit))] else pure #[]
+  -- What an earlier version has certified would stay, and one could go on to prove it.
+  let forget : Array Term ← if certifier == .nothing then pure #[← `((CertifiedData.clear : Init Unit))] else pure #[]
+  sequence .init certify intervals
   sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
-  sequence .postUpgrade #[← `(IC.SavedState.restore [$persistent,*])] intervals
+  sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) intervals
   sequence .heartbeat #[] #[]
   sequence .lowWasmMemory #[] #[]
-  let timers := !intervals.isEmpty || setsTimers env
+  let timers := !intervals.isEmpty || (userOf? [``setTimer, ``setInterval] env).isSome
   if timers then if let some e := (hooks .globalTimer)[0]? then
     throwError "`{shown e}` cannot be the canister's `@[global_timer]`, which `setTimer`, `setInterval` and `@[every]` need for themselves"
-  sequence .globalTimer (if timers then #[mkCIdent ``Timer.runDue] else #[]) #[]
+  let runDue := if timers then #[mkCIdent ``Timer.runDue] else #[]
+  if certifier == .nothing then sequence .globalTimer runDue #[]
+  else sequence .globalTimer (#[← `((pure () : Write Unit))] ++ runDue) #[] (around := (`(Timer.runCertifying $(·))))
   for e in hooks .inspect do
     define (.mkSimple HookKind.inspect.symbol) HookKind.inspect.symbol (← `(IC.Export.inspection $(← body e ``Context.inspect)))
   let did ← didText interface
