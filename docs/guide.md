@@ -557,6 +557,10 @@ There is a certificate only if a user calls the method as a query, for which `ic
 `--query`. In a composite query it is there until the first `await`. Without one `certified` fails, and
 `certified?` gives `none`.
 
+If a method fails or traps after an `await`, what its `finally` changes in a `certified state` is certified a
+moment later, because the system does not allow it at that point. Until then `certified` still proves the old
+value, while `names.get` already gives the new one.
+
 What is certified is public, even if a query gives callers only what is theirs: a proof that there is no value
 has the hashes of the values beside that place, and a number or a short text can be found from its hash by
 trying.
@@ -771,7 +775,8 @@ those of the official examples do, a canister can also do it as in Rust: with a 
 `state`, and `setCertifiedData (← names.get).rootHash` in a `@[canister_init, post_upgrade]` function that is
 called after each change too. A query gets its proof from `dataCertificate?` and `(names.witness key).toCbor`,
 and `HashTree.ofList` joins several trees. [CertifiedByHand.lean](../tests/canisters/CertifiedByHand.lean) is
-such a canister. It cannot have a `certified state` as well.
+such a canister. It cannot have a `certified state` as well. If its `finally` changes the map after a trap,
+the proofs do not fit until that is certified, a moment later.
 
 ## Web pages
 
