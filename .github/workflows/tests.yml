@@ -21,8 +21,9 @@ jobs:
       # A failure on one system does not stop the tests on the other.
       fail-fast: false
       matrix:
-        # The versions that Lasm is tested on. Also, Lean before 4.37 can fail to start processes on Ubuntu 26.04 (leanprover/lean4#17159).
-        system: [ubuntu-24.04, macos-15]
+        # Without macOS for now: all tests have passed on macos-15, but GitHub has too few Macs (actions/runner-images#15291).
+        # Ubuntu 24.04 is a version that Lasm is tested on. Also, Lean before 4.37 can fail to start processes on 26.04 (leanprover/lean4#17159).
+        system: [ubuntu-24.04]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 90
     steps:
