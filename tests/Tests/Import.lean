@@ -1,9 +1,9 @@
 /-
-Checks of `import_candid` and of `IC.Management`: what they declare for a `.did` file has the
-types that the file has according to the reference implementation.
+Checks of `import_candid`, of the code that `lake exe ic import` writes, and of `IC.Management`: what
+they declare for a `.did` file has the types that the file has according to the reference implementation.
 
-This has the commands. `Tests.Import.Management`, `Tests.Import.Examples` and `Tests.Import.Icrc3` use
-them, and the checks run when these are compiled.
+This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3` and
+`Tests.Import.Names` use them, and the checks run when these are compiled.
 -/
 import Lean
 import IC.Meta.Import
@@ -71,7 +71,8 @@ elab "compare_import " name:ident file:str omitted:(num)? : command => do
     unless same actual.closed (closed interface slot) do throwErrorAt file "{candid}: {type} is another type"
     compared := compared + 1
   let (found, without) ← compareMethods file interface fun method => do
-    let some (Expr.forallE _ _ type _) := ((← getEnv).find? (name ++ .mkSimple (IC.Import.functionName method))).map (·.type) | return none
+    let some (Expr.forallE _ self type _) := ((← getEnv).find? (name ++ .mkSimple (IC.Import.functionName method))).map (·.type) | return none
+    unless self.isConstOf name do throwErrorAt file "the function for {method} is one of{indentExpr self}\nand not of the canister"
     return some type
   let expected := (omitted.map (·.getNat)).getD 0
   unless missing + without == expected do
@@ -83,6 +84,29 @@ the end says how many there are that Lean cannot express. -/
 syntax "check_import " ident str (num)? : command
 macro_rules
   | `(check_import $name $file $[$omitted]?) => `(import_candid $name from $file:str
+      compare_import $name $file $[$omitted]?)
+
+/-- Elaborates the code that `lake exe ic import` writes for a file. -/
+elab "import_text " name:ident file:str : command => do
+  let (text, files) ← read file
+  let around := (← getCurrNamespace).components.map (·.toString (escape := false))
+  let output ← IO.ofExcept (IC.Import.generate name.getId.toString text files (around := around))
+  let input := Parser.mkInputContext s!"section\nopen IC\n{output.text}end\n" file.getString
+  let mut state : Parser.ModuleParserState := {}
+  repeat
+    let scope := (← get).scopes.head!
+    let (command, next, messages) := Parser.parseCommand input
+      { env := ← getEnv, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
+    if messages.hasErrors then throwErrorAt file "this is not Lean: {← messages.toList.mapM (·.toString)}"
+    if Parser.isTerminalCommand command then break
+    state := next
+    elabCommand command
+
+/-- `check_text Name "file.did"` checks the code that `lake exe ic import` writes, as `check_import` does it for
+`import_candid`. -/
+syntax "check_text " ident str (num)? : command
+macro_rules
+  | `(check_text $name $file $[$omitted]?) => `(import_text $name $file
       compare_import $name $file $[$omitted]?)
 
 /-- `check_functions Name "file.did" n` compares the functions in a namespace with the methods of the

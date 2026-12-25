@@ -274,7 +274,11 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
         decode := $t.decode))
     return
   -- Functions that call each other. The instances that their bodies need are those that they
-  -- are the parts of, so each body makes them again.
+  -- are the parts of, so each body makes them again. Lean takes `A.candidType` for the last of them
+  -- whose name ends like this, so if there are types `A` and `A.A`, the longer names come first.
+  let isEnd (a b : Target) := a.info.name != b.info.name && a.info.name.isSuffixOf b.info.name
+  let targets := if !targets.any (fun a => targets.any (isEnd a)) then targets else
+    (targets.toList.mergeSort fun a b => a.info.name.getNumParts ≥ b.info.name.getNumParts).toArray
   let part (t : Target) (name : String) : Ident := mkIdent (t.info.name ++ .mkSimple name)
   let root (t : Target) (name : String) : Ident := mkIdent (`_root_ ++ t.info.name ++ .mkSimple name)
   let within (body : Term) : CommandElabM Term := targets.foldrM (init := body) fun t body =>
@@ -292,7 +296,7 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
           decode := $(part t "candidDecode")))
   elabCommand (← `(set_option warn.classDefReducibility false in mutual $functions:command* end))
   for t in targets do
-    elabCommand (← `(instance $binders:bracketedBinder* : IC.CandidType $t.lean := $(part t "candidType") ()))
+    elabCommand (← `(instance $binders:bracketedBinder* : IC.CandidType $t.lean := $(root t "candidType") ()))
 
 initialize registerDerivingHandler ``IC.CandidType fun names => do
   mkInstances names

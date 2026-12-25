@@ -334,8 +334,8 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
-  repository and for the standard ICRC-3, `IC.Management` against the interface in the specification, and a proof
-  about tree maps that are read.
+  repository, for the standard ICRC-3 and for names that collide, the code that `lake exe ic import` writes,
+  `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
 - *`lake test`*: the codec against the specification, with random data. `lake exe tests <seed> <rounds>` takes
   other data, or more of it.
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what

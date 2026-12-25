@@ -1,6 +1,6 @@
 /-
-Code of all shapes that Lean must accept where asynchronous code is started, and which errors of calls
-are clean.
+Code of all shapes that Lean must accept where asynchronous code is started, which errors of calls are
+clean, and types whose names end alike.
 -/
 import IC
 open IC
@@ -52,3 +52,20 @@ def d (p : Principal) : CompositeQuery Nat := do
 #guard (CallError.notSent "").isClean && !(CallError.badReply "").isClean
 
 end Tests.Accepted
+
+/-! ## Names of types that are declared together -/
+
+-- What is derived for `Folder.Folder` has a name that `Folder.Folder.Folder` ends with too.
+namespace Folder
+mutual
+structure Folder where
+  name : String
+  folder : Option Folder.Folder
+  deriving CandidType
+structure Folder.Folder where
+  parent : Folder
+  since : Nat
+  deriving CandidType
+end
+#guard (decodeCandid Folder (encodeCandid (⟨"a", some ⟨⟨"b", none⟩, 7⟩⟩ : Folder))).toOption.any fun a => a.folder.any (·.since == 7)
+end Folder

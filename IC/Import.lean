@@ -22,7 +22,8 @@ and the name `Ledger` it is
 
 Fields, alternatives and methods keep their names, which are a part of the interface. The names of
 types are not, and become Lean's kind of names: `canister_settings` is `CanisterSettings`. A record
-or variant without a name is called after where it occurs.
+or variant without a name is called after where it occurs: `Transfer.Account` is what the field
+`account` of a `Transfer` has. If a field has that name itself, it is `Transfer.AccountValue`.
 
 Lean has recursive structures and inductive types, but no recursive abbreviations. So a type such as
 `type list = opt record { nat; list }` is written out where it is used within its own definition.
@@ -183,16 +184,19 @@ partial def Code.inServices : Code → List String
   | function parameters result => parameters.flatMap inServices ++ result.inServices
   | _ => []
 
-/-- Replaces declared types by what `f` has for them. -/
-partial def Code.replace (f : String → Option Code) : Code → Code
-  | declared name => match f name with
-    | some code => code.replace f
-    | none => declared name
-  | apply head arguments => apply head (arguments.map (·.replace f))
-  | tuple parts => tuple (parts.map (·.replace f))
-  | function parameters result => function (parameters.map (·.replace f)) (result.replace f)
-  | service methods => service (methods.map fun (name, kind, type) => (name, kind, type.replace f))
+/-- Puts what `f` makes of them in the place of declared types. -/
+partial def Code.map (f : String → Code) : Code → Code
+  | declared name => f name
+  | apply head arguments => apply head (arguments.map (·.map f))
+  | tuple parts => tuple (parts.map (·.map f))
+  | function parameters result => function (parameters.map (·.map f)) (result.map f)
+  | service methods => service (methods.map fun (name, kind, type) => (name, kind, type.map f))
   | code => code
+
+/-- Replaces declared types by what `f` has for them, and those in that too. -/
+partial def Code.replace (f : String → Option Code) (code : Code) : Code := code.map fun name => match f name with
+  | some code => code.replace f
+  | none => .declared name
 
 def Body.map (f : Code → Code) : Body → Body
   | .structure fields => .structure (fields.map fun (name, type) => (name, f type))
@@ -209,6 +213,12 @@ def Body.codes : Body → List Code
     | .values types => types
     | .fields fields => fields.map (·.2)
   | .abbreviation type => [type]
+
+/-- The labels that Lean makes functions or constructors of. -/
+def Body.members : Body → List String
+  | .structure fields => fields.map (·.1)
+  | .inductive alternatives => alternatives.map (·.1)
+  | .abbreviation _ => []
 
 def Declaration.references (d : Declaration) : List String := d.body.codes.flatMap (·.references)
 
@@ -264,11 +274,14 @@ structure Env where
 
 abbrev M := ReaderT Env (StateT State (Except String))
 
+/-- The first of `name`, `name2`, `name3` and so on that is free. -/
+def firstFree (name : String) (isFree : String → Bool) : String :=
+  ((name :: (List.range 1000).map fun i => s!"{name}{i + 2}").find? isFree).getD name
+
 /-- A name like `name` that nothing else has. -/
 def fresh [Monad m] [MonadStateOf State m] (name : String) : m String := do
   let taken := (← getThe State).taken
-  let candidates := name :: (List.range 1000).map fun i => s!"{name}{i + 2}"
-  let name := (candidates.find? (!taken.contains ·)).getD name
+  let name := firstFree name (!taken.contains ·)
   modifyThe State fun s => { s with taken := s.taken.insert name }
   return name
 
@@ -473,6 +486,31 @@ def arrange (declarations : Array Declaration) : List Group × List (String × S
       groups := groups ++ [types.map expanded] ++ order.map (·.filterMap (byName[·]?))
   return (groups, omitted)
 
+/-- Is this the name of `outer`, or of something inside it? -/
+def isWithin (outer name : String) : Bool := s!"{name}.".startsWith s!"{outer}."
+
+/-- New names for the types that would have the name of something else. The field `From` of a `Transfer` is `Transfer.From`
+to Lean, and so are alternatives of variants, so the type of the field becomes `Transfer.FromValue`. The names of the types
+inside that follow. With an `outer`, no type is called `{outer}.{x}` if one is called `x`. -/
+def newNames (types : List Declaration) (outer : Option String) : Std.HashMap String String := Id.run do
+  -- A type comes before those inside it, whose names are longer.
+  let types := (types.mergeSort (·.name.length ≤ ·.name.length)).toArray
+  let mut names := types.map (·.name)
+  let mut members : Std.HashSet String := {}
+  for (d, i) in types.zipIdx do
+    let mut name := names[i]!
+    let hides (name : String) := outer.any fun outer => names.any (name == s!"{outer}.{·}")
+    if members.contains name || hides name then
+      -- Nothing may be inside the new name yet.
+      let isFree (new : String) := !members.contains new && !hides new && !names.any fun other =>
+        isWithin new other || outer.any (isWithin s!"{·}.{new}" other)
+      let new := firstFree (if name.endsWith "Value" then name else s!"{name}Value") isFree
+      names := names.map fun other => if isWithin name other then new ++ (other.drop name.length).toString else other
+      name := new
+    -- A label with a dot is a single part of a name, so no type has it.
+    members := members.insertMany ((d.body.members.filter (!·.contains '.')).map (s!"{name}.{·}"))
+  return .ofList ((types.map (·.name)).zip names).toList
+
 /-- The names of the types that have a value, as Lean will find, and their places in an order in which each
 needs only the values of those before it. If the given order is like that, it stays. -/
 partial def inhabited (declarations : List Declaration) : Std.HashMap String Nat := go {} declarations
@@ -495,6 +533,74 @@ where
       | .fields fields => fields.all (code known ·.2)
     | .abbreviation type => code known type
 
+/-! ## What Lean finds out by itself -/
+
+/-- The parts of a full name. -/
+abbrev Path := List String
+
+/-- What Lean knows where it reads some code. -/
+structure Scope where
+  /-- The namespace that is open. For `structure Transfer.Account` Lean opens `Transfer`, and for types that are declared
+  together the namespace that they have in common. -/
+  inside : Path
+  /-- The types that are being declared. -/
+  own : List Path := []
+  /-- What was declared before. -/
+  declared : Std.HashSet Path
+  /-- Can this be a field, which those after it can refer to? -/
+  isVariable : String → Bool := fun _ => false
+
+namespace Scope
+
+/-- What Lean takes a name for, if that belongs to the interface. (`resolveLocalName` and `resolveGlobalName` are its rules.)
+First come the types that are being declared, the last one before the others: the name has to be the end of the full name,
+with at least what follows the open namespace. Then Lean looks in the open namespace, and in those around it. So inside
+`structure Transfer.Account` the name `Account` is not the type `Account`, but this structure. -/
+def find? (scope : Scope) (name : Path) : Option Path :=
+  if name.head?.all scope.isVariable then none else
+  (scope.own.reverse.find? fun type => name.isSuffixOf type && (type.drop scope.inside.length).isSuffixOf name).or <|
+    (List.range (scope.inside.length + 1)).reverse.findSome? fun n =>
+      let type := scope.inside.take n ++ name
+      if scope.declared.contains type then some type else none
+
+/-- Where these types are declared. -/
+def declaring (scope : Scope) (types : List Path) : Scope :=
+  let common (a b : Path) : Path := (a.zip b).takeWhile (fun (a, b) => a == b) |>.map (·.1)
+  { scope with own := types, inside := match types.map (·.dropLast) with
+    | [] => scope.inside
+    | inside :: rest => rest.foldl common inside }
+
+/-- After something was declared. -/
+def after (scope : Scope) (names : List Path) : Scope := { scope with declared := scope.declared.insertMany names }
+
+end Scope
+
+/-- Does this tell Lean that the types that are being declared, `isOwn`, are in `Type`? What is a part of another type is, and
+so is the result of a function. -/
+partial def Code.settlesUniverse (isOwn : Code → Bool) : Code → Bool
+  | .apply _ parts | .tuple parts => parts.any fun type => isOwn type || type.settlesUniverse isOwn
+  | .function parameters result => isOwn result || (result :: parameters).any (·.settlesUniverse isOwn)
+  | _ => false
+
+/-- Does Lean need to know it here, without being told? A parameter of a function could be in `Prop` as well. -/
+partial def Code.needsUniverse (isOwn : Code → Bool) : Code → Bool
+  | .apply _ parts | .tuple parts => parts.any (·.needsUniverse isOwn)
+  | .function parameters result => parameters.any isOwn || (result :: parameters).any (·.needsUniverse isOwn)
+  | _ => false
+
+/-- Do these types have to say that they are in `Type`? Lean tries to find it out while it reads them, and gives up at the end
+of the first field or constructor that needs to know it, if nothing up to there has told it. -/
+def leavesUniverseOpen (group : Group) : Bool :=
+  let isOwn : Code → Bool
+    | .declared name => group.any (·.name == name)
+    | _ => false
+  let items := group.flatMap fun d => match d.body with
+    | .inductive alternatives => alternatives.map fun alternative => (Body.inductive [alternative]).codes
+    | body => body.codes.map ([·])
+  match items.find? (·.any fun type => type.settlesUniverse isOwn || type.needsUniverse isOwn) with
+  | some item => !item.any (·.settlesUniverse isOwn)
+  | none => false
+
 /-! ## Printing -/
 
 /-- Text for a comment, which it cannot end. -/
@@ -513,6 +619,9 @@ structure Printer where
   /-- A type that has no value, or that refers to one. Lean cannot derive everything for it. -/
   isStrange : Declaration → Bool
   isOption : Code → Bool
+  /-- The namespace of the interface. -/
+  root : Path
+  scope : Scope
 
 /-- Names of Lean and of this library that the code uses, as they are in full. -/
 private def usedNames : List (String × String) :=
@@ -524,25 +633,38 @@ private def usedNames : List (String × String) :=
 namespace Printer
 variable (p : Printer)
 
-/-- A name of Lean or of this library. -/
-def builtin (name : String) : String := if p.shadowed name then (usedNames.lookup name).getD name else name
+/-- A name of Lean or of this library, or one in the namespace of that. -/
+def builtin (name : String) (rest : Path := []) : String :=
+  let isShadowed := p.shadowed name || (p.scope.find? (name :: rest)).isSome
+  ".".intercalate ((if isShadowed then (usedNames.lookup name).getD name else name) :: rest)
 
 def identifier (name : String) : String := Import.identifier name p.reserved
 
-/-- The name of a type, which can have several parts. -/
-def qualified (name : String) : String := ".".intercalate ((name.splitOn ".").map p.identifier)
+/-- A name with several parts. -/
+def qualified (name : Path) : String := ".".intercalate (name.map p.identifier)
+
+/-- The full name of a type of the interface. -/
+def path (name : String) : Path := p.root ++ name.splitOn "."
+
+/-- Something that belongs to the interface, with as many parts of its full name as Lean needs to find it: `Account`, or
+`Ledger.Account` where `Account` is something else. -/
+def reference (path : Path) : String :=
+  let names := (List.range (p.root.length + 1)).map fun n => path.drop (p.root.length - n)
+  match names.find? (p.scope.find? · == some path) with
+  | some name => p.qualified name
+  | none => p.qualified ("_root_" :: path)
 
 /-- `level` is what the context binds with: 0 not at all, 1 as `→`, 2 as `×`, and 3 as a
 function its argument. -/
 partial def code (level : Nat) : Code → String
   | .builtin name => p.builtin name
-  | .declared name => p.qualified name
+  | .declared name => p.reference (p.path name)
   | .apply function arguments =>
     parens (level ≥ 3) s!"{p.builtin function} {" ".intercalate (arguments.map (code 3))}"
   | .tuple parts => parens (level ≥ 2) (" × ".intercalate (parts.map (code 2)))
   | .function parameters result => parens (level ≥ 1) (" → ".intercalate (parameters.map (code 1) ++ [code 0 result]))
   | .service methods =>
-    let items := methods.map fun (name, kind, type) => s!"({repr name}, {p.builtin "Signature"}.type {kind} {code 3 type})"
+    let items := methods.map fun (name, kind, type) => s!"({repr name}, {p.builtin "Signature" ["type"]} {kind} {code 3 type})"
     parens (level ≥ 3) s!"{p.builtin "ServiceRef"} (.service [{", ".intercalate items}])"
 where
   parens (needed : Bool) (s : String) : String := if needed then s!"({s})" else s
@@ -552,17 +674,18 @@ private def doc (d : Declaration) (member : String) : Option String := do
 
 def deriving' (d : Declaration) : String :=
   let classes := if p.isStrange d then ["CandidType"] else ["CandidType", "Repr", "BEq", "Inhabited"]
-  s!"  deriving {", ".intercalate (classes.map p.builtin)}\n"
+  s!"  deriving {", ".intercalate (classes.map (p.builtin ·))}\n"
 
-def declaration (d : Declaration) : String :=
+/-- `universe'` is what follows the name of a structure or an inductive type. -/
+def declaration (universe' : String) (d : Declaration) : String :=
   let start := docComment "" (d.origin?.bind (p.source.docs[·]?))
-  let name := p.qualified d.name
+  let name := p.qualified (d.name.splitOn ".")
   match d.body with
   | .structure fields =>
     let lines := fields.map fun (label, type) =>
       let default := if p.isOption type then s!" := {p.builtin "none"}" else ""
       s!"{docComment "  " (p.doc d label)}  {p.identifier label} : {p.code 0 type}{default}\n"
-    s!"{start}structure {name} where\n{String.join lines}{p.deriving' d}"
+    s!"{start}structure {name}{universe'} where\n{String.join lines}{p.deriving' d}"
   | .inductive alternatives =>
     let lines := alternatives.map fun (label, payload) =>
       let arguments := match payload with
@@ -570,11 +693,13 @@ def declaration (d : Declaration) : String :=
         | .values types => String.join (types.map fun type => s!" (_ : {p.code 0 type})")
         | .fields fields => String.join (fields.map fun (label, type) => s!" ({p.identifier label} : {p.code 0 type})")
       s!"{docComment "  " (p.doc d label)}  | {p.identifier label}{arguments}\n"
-    s!"{start}inductive {name} where\n{String.join lines}{p.deriving' d}"
+    s!"{start}inductive {name}{universe'} where\n{String.join lines}{p.deriving' d}"
   | .abbreviation type => s!"{start}abbrev {name} := {p.code 0 type}\n"
 
 def group (g : Group) : String :=
-  if g.length > 1 then s!"mutual\n\n{"\n".intercalate (g.map p.declaration)}\nend\n" else String.join (g.map p.declaration)
+  let p := { p with scope := p.scope.declaring (g.map fun (d : Declaration) => p.path d.name) }
+  let declarations := g.map (p.declaration (if leavesUniverseOpen g then " : Type" else ""))
+  if g.length > 1 then s!"mutual\n\n{"\n".intercalate declarations}\nend\n" else String.join declarations
 
 end Printer
 
@@ -612,9 +737,9 @@ private def methodsOf (definitions : List (String × TypeExpression)) : Nat → 
 /-- The code for the description `text`. `files` has the descriptions that it imports, by the paths
 that it has for them. If the code is not for people to read, `inFull` makes it write all names of
 Lean and of this library in full, so that it does not matter what else has them. `reserved` are the
-words that cannot be names. -/
+words that cannot be names, and `around` is the namespace that the code will be in. -/
 def generate (name : String) (text : String) (files : Candid.Did.Files := []) (inFull : Bool := false)
-    (reserved : String → Bool := keywords.contains) : Except String Output := do
+    (reserved : String → Bool := keywords.contains) (around : Path := []) : Except String Output := do
   discard <| Candid.Did.checkDescriptionIn files text
   let description ← Candid.Did.expand ((Candid.Did.rootLocation, text) :: files)
   let source := (text :: files.map (·.2)).foldl Source.scan {}
@@ -665,6 +790,21 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     (((owner.map place).getD definitions.length, i), d)
   let declarations := (keyed.mergeSort fun a b => a.1.1 < b.1.1 || (a.1.1 == b.1.1 && a.1.2 ≤ b.1.2)).toArray.map (·.2)
   let (groups, omitted) := arrange declarations
+  let mut omitted := omitted.map fun (name, reason) => (s!"the type {name}", reason)
+  let mut callable := []
+  for (method, type?) in methods do
+    let some (_, type) := type? | continue
+    if let some missing := type.references.find? fun t => omitted.any (·.1 == s!"the type {t}") then
+      omitted := omitted ++ [(s!"the method {method}", s!"it refers to {missing}")]
+    else if !isNameable method then
+      omitted := omitted ++ [(s!"the method {repr method}", "Lean cannot have this name")]
+    else callable := callable ++ [(method, type)]
+  -- If the interface `Ledger` has a type `Ledger`, the types inside that cannot have the names of others: what Lean derives
+  -- for a type `Account` calls it `Ledger.Account`. Without functions Lean may accept such names, and they stay.
+  let all := groups.flatten
+  let newNames := newNames all (if callable.isEmpty || !all.any (·.name == name) then none else some name)
+  let renamed (type : Code) : Code := type.map fun name => .declared (newNames.getD name name)
+  let groups : List Group := groups.map (·.map fun d => { d with name := newNames.getD d.name d.name, body := d.body.map renamed })
   let all := groups.flatten
   let abbreviations := all.foldl (fun (m : Std.HashMap String Code) d => match d.abbreviation? with | some t => m.insert d.name t | none => m) {}
   let rec isOption (fuel : Nat) (t : Code) : Bool := match fuel, t with
@@ -679,31 +819,35 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
       let more := all.filter fun d => !names.contains d.name && d.references.any names.contains
       if more.isEmpty then names else strange n (names ++ more.map (·.name))
   let strange := strange all.length ((all.filter fun d => !inhabited.contains d.name).map (·.name))
+  let root := around ++ [name]
   let printer : Printer := {
     shadowed := fun x => inFull || names.contains x
-    reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100 }
+    reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100
+    root, scope := { inside := root, declared := {root} } }
   -- Lean derives `Inhabited` for the types of a group one after the other, so none can need the value of a
   -- later one. It is not derived for strange types, which stay as they are.
   let groups := groups.map fun g => if g.any printer.isStrange then g else
     g.mergeSort fun a b => inhabited.getD a.name 0 ≤ inhabited.getD b.name 0
-  let self := printer.identifier name
-  let mut omitted := omitted.map fun (name, reason) => (s!"the type {name}", reason)
+  let mut scope := printer.scope
+  let mut types := []
+  for g in groups do
+    types := types ++ [{ printer with scope := { scope with isVariable := labels.contains } }.group g]
+    scope := scope.after (g.flatMap fun d => printer.path d.name :: d.body.members.map fun label => printer.path d.name ++ [label])
   let mut functions := []
-  for (method, type?) in methods do
-    let some (_, type) := type? | continue
-    if let some missing := type.references.find? fun t => omitted.any (·.1 == s!"the type {t}") then
-      omitted := omitted ++ [(s!"the method {method}", s!"it refers to {missing}")]
-    else if !isNameable method then
-      omitted := omitted ++ [(s!"the method {repr method}", "Lean cannot have this name")]
-    else
-      let type := match type with
-        | .function parameters result => .function parameters (.apply "Call" [result])
-        | other => other
-      functions := functions ++ [s!"{docComment "" source.docs[s!".{method}"]?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
+  for (method, type) in callable do
+    let type := match renamed type with
+      | .function parameters result => .function parameters (.apply "Call" [result])
+      | other => other
+    let printer := { printer with scope }
+    -- A type or a method can have the name of the interface too. In full it does not matter what else has it.
+    let self := if inFull then printer.qualified ("_root_" :: root) else printer.reference root
+    functions := functions ++ [s!"{docComment "" source.docs[s!".{method}"]?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
+    scope := scope.after [root ++ [functionName method]]
+  let namespace' := printer.identifier name
   let structure' := if service?.isNone then "" else
-    s!"/-- A canister with this interface. -/\nstructure {self} where\n  canister : {printer.builtin "Principal"}\n  deriving {", ".intercalate (["Repr", "BEq", "Inhabited"].map printer.builtin)}\n\n"
+    s!"/-- A canister with this interface. -/\nstructure {namespace'} where\n  canister : {printer.builtin "Principal"}\n  deriving {", ".intercalate (["Repr", "BEq", "Inhabited"].map (printer.builtin ·))}\n\n"
   let notes := omitted.map fun (what, reason) => s!"-- Left out: {what}. {capitalized reason}.\n"
-  let text := s!"{structure'}namespace {self}\n\n{"\n".intercalate (groups.map printer.group ++ functions)}{if notes.isEmpty then "" else "\n"}{String.join notes}\nend {self}\n"
+  let text := s!"{structure'}namespace {namespace'}\n\n{"\n".intercalate (types ++ functions)}{if notes.isEmpty then "" else "\n"}{String.join notes}\nend {namespace'}\n"
   return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name) }
 
 /-- Reads a description, and those that it imports. -/

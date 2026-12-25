@@ -39,7 +39,8 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
   let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path
   let (text, files) ← try readFiles file catch e => throwErrorAt stx[4] e.toMessageData
   let tokens := Parser.getTokenTable (← getEnv)
-  let output ← match generate name.toString text files (inFull := true) (reserved := fun word => (tokens.find? word).isSome) with
+  let output ← match generate name.toString text files (inFull := true) (reserved := fun word => (tokens.find? word).isSome)
+      (around := (← getCurrNamespace).components.map (·.toString (escape := false))) with
     | .ok output => pure output
     | .error e => throwErrorAt stx[4] "{path}: {e}"
   let info := SourceInfo.fromRef stx[2] (canonical := true)

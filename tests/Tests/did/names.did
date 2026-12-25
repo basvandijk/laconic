@@ -1,0 +1,40 @@
+// Names that Lean could take for something else, or that two things would have. `Tests.Import.Names` imports this as
+// `Ledger`, `Folder`, `Account` and `Mint`, which are names in here too.
+
+// A canister is a structure `Ledger` with a field `canister` too.
+type ledger = record { canister : principal; name : text };
+
+type account = record { owner : principal; subaccount : opt blob };
+// The field `account` has the type `Transfer.Account`. Inside that, `Account` is not the type above, but the structure itself.
+type transfer = record { account : record { id : nat; holder : opt account }; amount : nat };
+// Inside `Approval.Spender` it is `Approval.Account`.
+type approval = record { account : record { id : nat }; spender : record { id : nat; account : account } };
+
+type item = record { id : nat };
+// `Blocks.Item` and `Blocks.Item.Last` are declared together. Inside both, `Item` is the first of them.
+type blocks = opt record { before : blocks; last : record { item : opt item; blocks : blocks } };
+
+// Inside `Prices.Nat`, `Prices.Principal` and `Prices.Repr` these names are not those of Lean, or of this library.
+type prices = record { nat : record { nat : nat }; "principal" : record { nat : nat; owner : principal }; repr : record { option : opt nat } };
+
+// Lean calls the fields `Swap.From`, `Swap.To` and `Swap.FromValue`, so their types need other names. The type of `Token` needs
+// one too, and that cannot be the `TokenValue` that `token_value` has.
+type swap = record { From : record { Token : record { id : nat }; token_value : record { id : text } }; To : vec record { id : nat }; FromValue : nat };
+// So do the types of alternatives. That of `All` cannot be `Choice.AllValue2`: it has a `Key` inside, and `all_value2` has one.
+type choice = variant { All : vec record { key : record { id : nat } }; AllValue; all_value2 : record { key : record { id : text }; last : bool }; None };
+
+// Lean cannot find out by itself that the types of the parameters are in `Type`.
+type visitor = func (variant { again : visitor; stop }, nat) -> ();
+type walker = func (record { next : walker }) -> (nat) query;
+
+// If the import is called `Folder`, what Lean derives for this type has the name `Folder.Folder`.
+type folder = record { name : text; folder : opt record { parent : folder; since : nat } };
+// If it is called `Ledger`, this is `Ledger.Entry`, and declared together with `Ledger.Entry.Ledger.Entry`.
+type entry = record { id : nat; ledger : opt record { entry : record { before : entry } } };
+
+service : {
+  Mint : (account, nat) -> (record { Block : record { id : nat } });
+  name : () -> (text) query;
+  transfer : (transfer, record { approval : approval }) -> (variant { Ok : blocks; Err : swap });
+  several : (ledger, prices, choice, folder, entry) -> (visitor, walker);
+}
