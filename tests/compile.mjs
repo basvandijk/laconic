@@ -23,6 +23,6 @@ export async function compile(name, directory = 'tests/canisters', options = { w
 
 /** Runs tasks at the same time, as many as the processors and the memory allow: a build takes up to 2 GB. */
 export async function together(tasks) {
-  const queue = [...tasks], lanes = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 2), Math.floor(freemem() / 2 ** 31)));
+  const queue = [...tasks], lanes = Math.max(1, Math.min(6, availableParallelism(), Math.floor(freemem() / 2 ** 31)));
   await Promise.all(Array.from({ length: lanes }, async () => { while (queue.length) await queue.shift()(); }));
 }

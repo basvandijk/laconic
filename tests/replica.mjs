@@ -83,7 +83,7 @@ class Installed {
 /** A local Internet Computer for one test file, which ends with it. */
 export async function replica(options) {
   const server = await startServer(), pic = await PocketIc.create(server, options);
-  after(async () => { await pic.close(); server.close(); });
+  after(() => server.close());
   return Object.assign(pic, {
     /** Makes a canister. `subnet` is the number of an application subnet. */
     async deploy(program, { args = [], subnet = 0, ...options } = {}) {
