@@ -47,7 +47,8 @@ private def requireCandidType (type : TSyntax `term) (instead : String) : Comman
   let value? : Option (Bool × Term) := if stx[5].isNone then none else
     some (stx[5][0].getAtomVal.trimAscii.toString == ":=", ⟨stx[5][1]⟩)
   -- The name under which it is saved is the full name of the declaration.
-  let name := (← getCurrNamespace) ++ x.getId
+  let space ← getCurrNamespace
+  let name := if (`_root_).isPrefixOf x.getId then x.getId.replacePrefix `_root_ .anonymous else space ++ x.getId
   let saved := Syntax.mkStrLit (toString name)
   let persistent := mkIdentFrom x (x.getId ++ `persistent)
   let register (value : Term) : CommandElabM Unit := do

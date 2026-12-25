@@ -10,9 +10,10 @@ structure Entry where
 
 namespace Ledger
 state entries : Array Entry := #[]
+-- These are not in the namespace.
+state _root_.count : Nat := 0
+state _root_.name : String ← pure "first"
 end Ledger
-state count : Nat := 0
-state name : String := "first"
 state removed : Nat := 5
 state dropped : Array Nat := #[1, 2, 3]
 state index : Std.TreeMap String Nat := {}
