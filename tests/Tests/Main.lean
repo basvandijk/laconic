@@ -1,4 +1,5 @@
 import Tests.Basics
+import Tests.Certified
 
 /-- `lake test`, or `lake exe tests <seed> <rounds>` for other or more random data. -/
 def main (args : List String) : IO UInt32 := do
@@ -15,7 +16,8 @@ def main (args : List String) : IO UInt32 := do
     ("subtypes", do Tests.Basics.repeatedly "subtypes" seed (10 * rounds) Tests.Basics.subtypes; return ""),
     ("order", do Tests.Basics.repeatedly "order" seed rounds Tests.Basics.order; return ""),
     ("descriptions", do Tests.Basics.descriptions; return ""),
-    ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return "")]
+    ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return ""),
+    ("certified maps", do Tests.Basics.repeatedly "certified maps" seed (rounds / 4) Tests.Certified.maps; return "")]
   let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
   let mut failures := 0
   for (name, task) in running do

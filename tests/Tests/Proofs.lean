@@ -1,12 +1,59 @@
 /-
-What can be proved about hash trees, as somebody would use it who has a canister.
+What can be proved about certified maps and their witnesses, as somebody would use it who has a canister.
 -/
 import IC
-import IC.HashTree.Sound
+import IC.CertifiedMap.Sound
+import IC.CertifiedMap.Range
 
 namespace Tests.Proofs
 
 open IC
+
+abbrev Names := CertifiedMap String String
+
+/-! ## Maps -/
+
+example : ((∅ : Names).insert "a" "1" |>.insert "b" "2" |>.erase "a")["a"]? = none := by simp [CertifiedMap.getElem?_erase]
+example : ((∅ : Names).insert "a" "1" |>.insert "b" "2")["a"]? = some "1" := by simp [CertifiedMap.getElem?_insert]
+
+/-- An upgrade saves the entries, and makes the same map of them. So its root hash is the same too. -/
+example (m : Names) : CertifiedMap.ofList m.toList = m := m.ofList_toList
+
+/-! ## Witnesses -/
+
+/-- The witness for a key belongs to the certified data. -/
+example (m : Names) (k : String) : (m.witness k).rootHash = m.rootHash := congrArg Digest.bytes (m.digest_witness k fun _ => rfl)
+
+/-- It shows what the map has there. -/
+example (m : Names) (k : String) : (m.witness k).lookup [toLabel k] = match m[k]? with
+    | some v => .found v.toUTF8
+    | none => .absent := by
+  rw [m.lookup_witness]
+  cases m[k]? <;> rfl
+
+/-- The same for maps in maps. -/
+example (m : CertifiedMap Principal (CertifiedMap String Nat)) (p : Principal) (s : String) :
+    (m.witness p (·.witness s)).lookup [toLabel p, toLabel s] = match m[p]?.bind (·[s]?) with
+      | some n => .found (Codec.pushNat n .empty)
+      | none => .absent := by
+  rw [m.lookup_witness]
+  cases m[p]? with
+  | none => rfl
+  | some inner => simp only [Option.bind_some, inner.lookup_witness]; cases inner[s]? <;> rfl
+
+/-- Two witnesses in one belong to the certified data as well, and say of both keys what the map has there. This is how `certified`
+proves an answer about several keys. -/
+example (m : Names) (j k : String) :
+    let both := (m.witness j).merge (m.witness k)
+    both.rootHash = m.rootHash ∧ ∀ key ∈ [j, k], both.lookup [toLabel key] = match m[key]? with | some x => .found x.toUTF8 | none => .absent := by
+  have pruned (k : String) := m.prunes_witnessRange k k fun a => .refl (toHashTree a)
+  have ordered : m.toHashTree.Ordered := CertifiedMap.ordered_toHashTree fun _ _ => trivial
+  have one (k : String) : (m.witness k).lookup [toLabel k] = match m[k]? with | some x => .found x.toUTF8 | none => .absent := by
+    rw [m.lookup_witness]; cases m[k]? <;> rfl
+  have known (k : String) : (m.witness k).lookup [toLabel k] ≠ .unknown := by rw [one]; cases m[k]? <;> simp
+  refine ⟨congrArg Digest.bytes (((pruned j).merge (pruned k)).digest_eq.trans m.digest_toHashTree), ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+  exact ⟨((pruned j).lookup_merge (pruned k) ordered (known j)).trans (one j), ((pruned j).lookup_merge' (pruned k) ordered (known k)).trans (one k)⟩
 
 /-- Whoever gets a tree from anybody, and has its root hash from the subnet, can trust what it shows: or two different strings are known
 that have the same SHA-256 hash. -/
@@ -15,6 +62,37 @@ example (t w : HashTree) (complete : t.Complete) (ordered : t.Ordered) (h : w.di
   rcases HashTree.lookup_sound complete ordered h path with h | h | h
   · simp [found] at h
   · exact .inl (h ▸ found)
+  · exact .inr h
+
+/-- The same for the tree of a map. -/
+example (m : Names) (w : HashTree) (h : w.rootHash = m.rootHash) (k : String) (v : ByteArray) (found : w.lookup [toLabel k] = .found v) :
+    m[k]?.map (·.toUTF8) = some v ∨ ∃ x ∈ w.inputs, ∃ y ∈ m.toHashTree.inputs, x ≠ y ∧ sha256 x = sha256 y := by
+  rcases m.lookup_sound (fun _ _ => ⟨trivial, trivial⟩) h k [] with h | h | h
+  · simp [found] at h
+  · rw [found] at h
+    cases hk : m[k]? with
+    | none => simp [hk] at h
+    | some x => rw [hk] at h; cases h; exact .inl rfl
+  · exact .inr h
+
+structure Profile where
+  name : String
+  age : Nat
+instance : ToHashTree Profile := .fields fun p => [("name", .of p.name), ("age", .of p.age)]
+
+/-- And for a field of a structure in a map. -/
+example (m : CertifiedMap Principal Profile) (w : HashTree) (h : w.rootHash = m.rootHash) (k : Principal) (v : ByteArray)
+    (found : w.lookup [toLabel k, "age".toUTF8] = .found v) :
+    (∃ p, m[k]? = some p ∧ (toHashTree p).lookup ["age".toUTF8] = .found v) ∨
+    ∃ x ∈ w.inputs, ∃ y ∈ m.toHashTree.inputs, x ≠ y ∧ sha256 x = sha256 y := by
+  have values (e : Principal × Profile) (_ : e ∈ m.toList) : (toHashTree e.2).Complete ∧ (toHashTree e.2).Ordered :=
+    CertifiedMap.complete_ordered_ofList (by simp; exact ⟨⟨trivial, trivial⟩, trivial, trivial⟩)
+  rcases m.lookup_sound values h k ["age".toUTF8] with h | h | h
+  · rw [found] at h; cases h
+  · rw [found] at h
+    cases hk : m[k]? with
+    | none => simp [hk] at h
+    | some p => rw [hk] at h; exact .inl ⟨p, rfl, h.symm⟩
   · exact .inr h
 
 /-! ## What the theorems rest on -/

@@ -1,8 +1,9 @@
 /-
-SHA-256 and hash trees: known answers.
+SHA-256, hash trees and certified maps: known answers, and random maps against `Std.TreeMap`, the tree that the bits of
+the labels give, and the specification's `lookup_path`.
 -/
 import IC
-import Tests.Same
+import Tests.Basics
 
 namespace Tests.Certified
 
@@ -61,10 +62,112 @@ private def at_ (t : HashTree) (path : List String) : Lookup := t.lookup (path.m
 
 /-! ## Labels and values -/
 
+-- What ICRC-3 wants: the index as in LEB128, and labels in the order of their bytes.
+#guard (HashTree.ofList [("last_block_index", toHashTree 300), ("last_block_hash", toHashTree (sha256 .empty))]).digest ==
+  (HashTree.fork (label "last_block_hash" (.leaf (sha256 .empty))) (label "last_block_index" (.leaf (hex! "ac02")))).digest
 #guard toLabel (0x0102030405060708 : UInt64) == hex! "0102030405060708"
 #guard toLabel (0x01020304 : UInt32) == hex! "01020304"
 #guard toHashTree () == .leaf .empty
 #guard toHashTree (some 1) == .leaf (hex! "01")
 #guard toHashTree (none : Option Nat) == .empty
+-- Maps in maps are trees in trees.
+#guard (toHashTree (CertifiedMap.ofList [("a", CertifiedMap.ofList [("b", "c")])])) == label "a" (label "b" (text "c"))
+-- A structure has a label for each field.
+private structure Place where
+  (x : Nat) (name : String)
+private instance : ToHashTree Place := .fields fun p => [("x", .of p.x), ("name", .of p.name)]
+#guard toHashTree (Place.mk 1 "here") == .fork (label "name" (text "here")) (label "x" (.leaf (hex! "01")))
+#guard ToHashTree.digest (Place.mk 1 "here") == (toHashTree (Place.mk 1 "here")).digest
+
+/-! ## Maps -/
+
+/-- The specification's `find_label`, word for word: `none` is Unknown, and `some none` Absent. -/
+private def findLabel (l : ByteArray) (ts : List HashTree) : Option (Option HashTree) := Id.run do
+  for t in ts do if let .labeled l' t := t then if l' == l then return some (some t)
+  let before (t : HashTree) := match t with | .labeled l' _ => compare l' l == .lt | _ => false
+  let after (t : HashTree) := match t with | .labeled l' _ => compare l l' == .lt | _ => false
+  if (ts.zip (ts.drop 1)).any fun (a, b) => before a && after b then return some none
+  if ts.head?.any after || ts.getLast?.any before then return some none
+  if ts matches [.leaf _] || ts.isEmpty then return some none
+  return none
+private def lookupPath : List ByteArray → HashTree → Lookup
+  | [], .empty => .absent
+  | [], .leaf v => .found v
+  | [], .pruned _ => .unknown
+  | [], _ => .error
+  | l :: ls, t => match findLabel l t.parts with
+    | none => .unknown
+    | some none => .absent
+    | some (some t) => lookupPath ls t
+
+/-- The tree of ascending entries, by its definition: it forks where their labels have different bits. -/
+private partial def canonical (es : List (ByteArray × ByteArray)) (bit : Nat := 0) : HashTree := match es with
+  | [] => .empty
+  | [(l, v)] => .labeled l (.leaf v)
+  | es =>
+    let (l, r) := es.partition fun e => !CertifiedMap.Trie.bitAt e.1 bit
+    if l.isEmpty || r.isEmpty then canonical es (bit + 1) else .fork (canonical l (bit + 1)) (canonical r (bit + 1))
+
+/-- Few different bytes, so that labels often begin alike or are the same. -/
+private def anyLabel (size : Nat) : Gen ByteArray := return ⟨(← times (← below (size + 1)) (pick #[0, 1, 97, 127, 128, 255])).toArray⟩
+
+/-- What a witness says must be true of the entries, and for these labels it must say it. -/
+private def wrongWitness (w : HashTree) (root : Digest) (entries : Std.TreeMap ByteArray ByteArray) (shown : ByteArray → Bool) (labels : List ByteArray) : Option String := Id.run do
+  if w.digest != root then return "the witness has another hash"
+  for l in labels ++ entries.keys do
+    let result := lookupPath [l] w
+    if w.lookup [l] != result then return s!"`lookup` differs from the specification for {l}"
+    let truth := match entries[l]? with | some v => .found v | none => .absent
+    if result != truth && result != .unknown then return s!"the witness lies about {l}"
+    if shown l != (result != .unknown) && (shown l || entries.contains l) then return s!"the witness shows {if shown l then "nothing" else "too much"} about {l}"
+  return none
+
+private def entriesOf (m : CertifiedMap ByteArray ByteArray) : List (ByteArray × ByteArray) := Id.run do
+  let mut entries := []
+  for e in m do entries := e :: entries
+  return entries.reverse
+
+/-- Changes a map as a `Std.TreeMap`, and says what is wrong with it or its witnesses. -/
+def maps : Gen (Option String) := do
+  let mut map : CertifiedMap ByteArray ByteArray := ∅
+  let mut entries : Std.TreeMap ByteArray ByteArray := ∅
+  let size := 1 + (← below 5)
+  for _ in [0:← below 60] do
+    let (a, b, n) := (← anyLabel size, ← anyLabel size, ← below 1000)
+    let value := (toString n).toUTF8
+    let change (x : Option ByteArray) := x.map (·.push 1)
+    (map, entries) := match ← below 8 with
+      | 0 | 1 => (map.erase a, entries.erase a)
+      | 2 => (map.alter a change, entries.alter a change)
+      | 3 => (map.modify a (·.push 2), entries.modify a (·.push 2))
+      | 4 => (map.alter a fun _ => none, entries.erase a)
+      | _ => (map.insert a value, entries.insert a value)
+    if map.toList != entries.toList || entriesOf map != entries.toList then return s!"the entries are {map.toList} and not {entries.toList}"
+    if map.size != entries.size || map.isEmpty != entries.isEmpty then return s!"the size is {map.size} and not {entries.size}"
+    if map[a]? != entries[a]? || map.contains a != entries.contains a then return s!"another value at {a}"
+    if map.digest != (canonical entries.toList).digest || map.digest != map.toHashTree.digest then return "another root hash"
+    let between (l : ByteArray) := compare a l != .gt && compare l b != .gt
+    if map.range a b != entries.toList.filter (between ·.1) then return s!"other entries from {a} to {b}"
+    let (one, other) := (map.witness a, map.witness b)
+    let wrong? := wrongWitness one map.digest entries (· == a) [a, b]
+      <|> wrongWitness (one.merge other) map.digest entries (fun l => l == a || l == b) [a, b]
+      <|> wrongWitness (map.witnessRange a b) map.digest entries between (if compare a b != .gt then [a, b] else [])
+    if let some wrong := wrong? then return s!"{wrong}, for {a} and {b} in {map.toList}"
+    -- Besides the entries themselves it shows the labels next to them, and only those that it needs.
+    if compare a b != .gt then
+      let before := if entries.contains a then [] else (entries.keys.filter (compare · a == .lt)).getLast?.toList
+      let after := if entries.contains b then [] else (entries.keys.filter (compare · b == .gt)).head?.toList
+      let labels := (map.witnessRange a b).parts.filterMap fun | .labeled l _ => some l | _ => none
+      if labels != before ++ entries.keys.filter between ++ after then return s!"from {a} to {b} the witness shows {labels} of {entries.keys}"
+  let list := entries.toList
+  let others := list.drop 3 ++ list.take 5
+  if (CertifiedMap.ofList list).digest != map.digest || (CertifiedMap.ofList others).digest != map.digest then return "the order of insertions matters"
+  -- A sender can write the entries in any order.
+  for sent in [list.toArray, others.toArray] do
+    match decodeCandid (CertifiedMap ByteArray ByteArray) (encodeCandid sent) with
+    | .ok read => if read.digest != map.digest || read.toList != list || read.size != map.size then return "another map after a message"
+    | .error _ => return "the map cannot be read"
+  if encodeCandid map != encodeCandid entries then return "another message than that of a tree map"
+  return none
 
 end Tests.Certified

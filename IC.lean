@@ -5,6 +5,7 @@ import IC.Call
 import IC.State
 import IC.Sha256
 import IC.HashTree
+import IC.CertifiedMap
 import IC.Timer
 import IC.Stable
 import IC.Codec.Class

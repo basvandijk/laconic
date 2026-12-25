@@ -14,23 +14,23 @@ instance : LawfulBEq ByteArray where
   rfl {a} := show (a.data == a.data) = true from BEq.rfl
   eq_of_beq h := ByteArray.ext (eq_of_beq (α := Array UInt8) h)
 
-private def compareBytes (a b : ByteArray) (i : Nat) : Ordering :=
+protected def compareBytes (a b : ByteArray) (i : Nat) : Ordering :=
   if h : i < a.size then
-    if h' : i < b.size then (compare a[i] b[i]).then (compareBytes a b (i + 1)) else .gt
+    if h' : i < b.size then (compare a[i] b[i]).then (IC.compareBytes a b (i + 1)) else .gt
   else if i < b.size then .lt else .eq
 termination_by a.size - i
 
 /-- Bytes are ordered as in a dictionary. -/
-instance : Ord ByteArray := ⟨fun a b => compareBytes a b 0⟩
+instance : Ord ByteArray := ⟨fun a b => IC.compareBytes a b 0⟩
 
 private theorem compareBytes_eq (a b : ByteArray) (i : Nat) :
-    compareBytes a b i = List.compareLex compare (a.data.toList.drop i) (b.data.toList.drop i) := by
+    IC.compareBytes a b i = List.compareLex compare (a.data.toList.drop i) (b.data.toList.drop i) := by
   have size (x : ByteArray) : x.data.toList.length = x.size := Array.length_toList
   have next (x : ByteArray) (h : i < x.size) : x.data.toList.drop i = x[i] :: x.data.toList.drop (i + 1) := by
     rw [List.drop_eq_getElem_cons (by rw [size]; exact h)]; rfl
   have done (x : ByteArray) (h : ¬ i < x.size) : x.data.toList.drop i = [] :=
     List.drop_eq_nil_of_le (by rw [size]; omega)
-  unfold compareBytes
+  unfold IC.compareBytes
   split
   · next h =>
     rw [next a h]
@@ -45,7 +45,7 @@ private theorem compareBytes_eq (a b : ByteArray) (i : Nat) :
 termination_by a.size - i
 
 private theorem compare_bytes (a b : ByteArray) : compare a b = compare a.data.toList b.data.toList := by
-  show compareBytes a b 0 = _
+  show IC.compareBytes a b 0 = _
   rw [compareBytes_eq]; rfl
 
 instance : Std.TransOrd ByteArray where
