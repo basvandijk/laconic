@@ -125,6 +125,25 @@ def round (n i : Nat) : Async Nat := if i = n then wait n else return i % 2
     sum.modify (· + r)
   sum.get
 
+/-! ## Those who wait for the same future -/
+
+def waiters [Calls c] (n : Nat) : AsyncM c Nat := do
+  let sum ← IO.mkRef 0
+  let future ← start (do await (call (← canisterSelf) "same" (1 : Nat)) : AsyncM c Nat)
+  for i in [0:n] do
+    discard <| start (do let one ← await future; sum.modify (· + one * (i % 2)) : AsyncM c Unit)
+  discard <| await future
+  sum.get
+
+@[update] def waiting (n : Nat) : Update Nat := waiters n
+
+/-- The function in an instance is not made for `Update`: it is the code for all contexts, and gets this one as an argument. -/
+class Waiting (c : Context) where
+  sum : Nat → AsyncM c Nat
+instance [Calls c] : Waiting c := ⟨waiters⟩
+@[noinline, nospecialize] def waitingAnywhere {c : Context} [Waiting c] (n : Nat) : AsyncM c Nat := Waiting.sum n
+@[update] def waitingInInstance (n : Nat) : Update Nat := waitingAnywhere n
+
 /-! ## Monad transformers -/
 
 @[update] def exceptT (n : Nat) : Update Nat := do

@@ -41,12 +41,21 @@ another order of the keys, or a set where there was an array. -/
     | some why => .mismatch why next fuel
   | r => r
 
+/-- Appends each entry of a map, in the order of `Std.HashMap.fold`. That is not used for the same reason as in `pushEach`, so
+this goes over the buckets by itself, which are internals of Lean's standard library. -/
+@[specialize] def pushEntries [BEq κ] [Hashable κ] (entry : κ → α → ByteArray → ByteArray) (m : Std.HashMap κ α) (bs : ByteArray) : ByteArray :=
+  pushEach bucket m.inner.inner.buckets bs
+where
+  @[specialize] bucket : Std.DHashMap.Internal.AssocList κ (fun _ => α) → ByteArray → ByteArray
+    | .nil, bs => bs
+    | .cons k a rest, bs => bucket rest (entry k a bs)
+
 /-- The table grows with the entries, though the sender says how many there are. If it had room for all of them from the
 start, they would come in another order than in earlier versions of this library, also where `encodeCandid` writes them
 again. And it would stay too large if many of them had the same key. -/
 instance [BEq κ] [Hashable κ] : CandidType (Std.HashMap κ α) where
   type := .vec (entryType κ α)
-  encode m bs := m.fold (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
+  encode m bs := pushEntries (fun k a bs => encode a (encode k bs)) m (pushNat m.size bs)
   decode := distinct (·.size) (vector entry (fun m (k, a) => m.insert k a) ∅)
 
 instance {cmp : κ → κ → Ordering} : CandidType (Std.TreeMap κ α cmp) where
@@ -56,7 +65,7 @@ instance {cmp : κ → κ → Ordering} : CandidType (Std.TreeMap κ α cmp) whe
 
 instance [BEq α] [Hashable α] : CandidType (Std.HashSet α) where
   type := .vec (type α)
-  encode s bs := s.fold (fun bs a => encode a bs) (pushNat s.size bs)
+  encode s bs := pushEntries (fun a _ bs => encode a bs) s.inner (pushNat s.size bs)
   decode := distinct (·.size) (vector decode (fun s a => s.insert a) ∅)
 
 instance {cmp : α → α → Ordering} : CandidType (Std.TreeSet α cmp) where

@@ -64,9 +64,23 @@ def pushText (text : String) (bs : ByteArray) : ByteArray := pushBlob text.toUTF
 
 def pushPrincipal (p : Principal) (bs : ByteArray) : ByteArray := pushBlob p.bytes (bs.push 1)
 
+/-- Appends each element. `Array.foldl` would be a loop in the copies that the compiler makes of this function for each `element`
+that it knows. But it does not see into every instance, such as one of `CandidType.via`. Then this function itself runs, and in
+it `foldl` would call itself once for each element, through the closures of a monad. -/
+@[specialize] def pushEach (element : α → ByteArray → ByteArray) (xs : Array α) (bs : ByteArray) : ByteArray := go 0 bs
+where
+  @[specialize] go (i : USize) (bs : ByteArray) : ByteArray :=
+    if h : i < xs.usize then
+      go (i + 1) (element (xs.uget i (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.1 h) (by simp [Array.usize, Nat.mod_le]))) bs)
+    else bs
+  termination_by xs.usize.toNat - i.toNat
+  decreasing_by
+    have h := USize.lt_iff_toNat_lt.1 h
+    rw [USize.toNat_add, USize.toNat_one, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h xs.usize.toNat_lt_size)]; omega
+
 /-- A size, then the elements. -/
 @[specialize] def pushArray (element : α → ByteArray → ByteArray) (xs : Array α) (bs : ByteArray) : ByteArray :=
-  xs.foldl (fun bs x => element x bs) (pushNat xs.size bs)
+  pushEach element xs (pushNat xs.size bs)
 
 @[specialize] def pushList (element : α → ByteArray → ByteArray) (xs : List α) (bs : ByteArray) : ByteArray :=
   xs.foldl (fun bs x => element x bs) (pushNat xs.length bs)

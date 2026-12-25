@@ -200,6 +200,11 @@ structure Future (α : Type) where
   what follows a response as a part of the call that asked for it. -/
   private task : Task
 
+/-- Gives the result to all who wait for it, of whom the last one comes first in the list. This is not a part of `start`, since
+`forM` is not always a loop in a function that has instances as arguments (see `Codec.pushEach`). -/
+private def wake (waiters : List (Except Error α → BaseIO Unit)) (result : Except Error α) : BaseIO Unit :=
+  waiters.reverse.forM fun k => drive (k result)
+
 /-- Runs `x` until it waits for something, and then goes on with the code after `start`:
 
     let price ← start (await (priceOf token))
@@ -211,7 +216,7 @@ def start [MonadAsync m c] (x : AsyncM c α) : m (Future α) := liftAsync fun ta
   let state ← IO.mkRef (.error [])
   x.run task fun result => do
     match ← state.swap (.ok result) with
-    | .error waiters => waiters.reverse.forM fun k => drive (k result)
+    | .error waiters => wake waiters result
     | .ok _ => pure ()
   return .done { state, task }
 

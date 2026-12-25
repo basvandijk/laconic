@@ -190,8 +190,18 @@ stack. There are two remedies:
   that they get gives back the stack once in 250 times: it leaves the rest in a variable, and returns to where
   this part of the method was started. There the rest goes on, in the same message execution.
 
-[loops.test.mjs](../tests/loops.test.mjs) runs a million rounds of 22 kinds of loops. What remains is the
-recursion that a program contains itself (see [What is missing](#what-is-missing)).
+[loops.test.mjs](../tests/loops.test.mjs) runs a million rounds of 24 kinds of loops.
+
+Code that never waits can have the same problem. If a function has instances as arguments, as those have that
+write and read a `CandidType`, Lean makes a copy of it for each type with which it sees it used, and in these
+copies `Array.foldl` is a loop. The function itself runs where an instance is only known at run time, as
+inside of one that `CandidType.via` makes. There everything that the standard library has made for any monad
+calls itself through closures, and `Array.foldl` belongs to that: 10,000 elements need more than the whole
+stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Codec/Encode.lean),
+or the loop is in a function without such arguments. [via.test.mjs](../tests/via.test.mjs) has 100,000 elements
+in each container.
+
+What remains is the recursion that a program contains itself (see [What is missing](#what-is-missing)).
 
 ## Candid
 
@@ -487,6 +497,10 @@ And some limits that are known:
 - Recursion takes stack, and a canister that uses up its 5 MiB traps. They are enough for about 100,000 levels
   of a simple function, and for 20,000 to 40,000 of one that may wait. (WebAssembly's tail calls would help in
   some cases, but not where Lean has to release an argument after the call.)
+- A canister traps when it reads a `HashMap` or `HashSet` inside of a type of `CandidType.via` if more than
+  12,288 of its keys fall into the same bucket: when the table grows, Lean's `insert` takes stack for each of
+  them. That does not happen by chance, but callers could choose such keys. For keys that callers choose, a
+  `TreeMap` is better in any case.
 - A canister whose stable memory has other contents than regions cannot be upgraded to one with `state`.
 - Constants that take long to compute are computed when they are first needed. If that is in a query, the
   result is lost with the query's other changes, and the next one computes it again.

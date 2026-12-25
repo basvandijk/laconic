@@ -156,8 +156,11 @@ elab "principal! " text:str : term => do
 
 /-- Bytes are shown in hexadecimal. This is what `deriving Repr` needs for a type with a `ByteArray` in it. -/
 scoped instance : Repr ByteArray where
-  reprPrec bs _ := s!"hex! \"{bs.foldl (fun s b => (s.push (digit (b >>> 4))).push (digit (b &&& 15))) ""}\""
-where digit (d : UInt8) : Char := Nat.digitChar d.toNat
+  reprPrec bs _ := s!"hex! \"{digits bs}\""
+where
+  /-- This is a function of its own, since `foldl` is not always a loop in an instance (see `Codec.pushEach`). -/
+  digits (bs : ByteArray) : String := bs.foldl (fun s b => (s.push (digit (b >>> 4))).push (digit (b &&& 15))) ""
+  digit (d : UInt8) : Char := Nat.digitChar d.toNat
 
 open Lean Elab Term in
 /-- Bytes from their hexadecimal digits, checked when the program is compiled: `hex! "00ff"`.
