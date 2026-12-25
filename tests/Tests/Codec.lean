@@ -117,6 +117,16 @@ inductive Long where
   | plain (_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ : Option Bool)
   deriving CandidType
 
+/-- More alternatives than are compared one after the other (`Derive.search`), with and without values. -/
+inductive Alternatives where
+  | one | two | three | four | five | six
+  | seven (n : Nat)
+  | eight (_ : String)
+  | nine (a : Option Nat) (b : Array Alternatives)
+  | ten (_ : Unit)
+  | _11_ (_ : Reserved)
+  deriving CandidType
+
 /-! ## The two decoders -/
 
 /-- What a decoder says of a message. -/
@@ -215,6 +225,7 @@ def subjects : Array Subject := maps ++ sets ++ #[
   subject "Many" (Many Nat String),
   subject "Many in Many" (Option (Many Bool (Many Int Unit))),
   subject "Long" Long,
+  subject "Alternatives" (Array Alternatives),
   subject "References" References,
   subject "Option References" (Option References),
   subject "Args" (Args (Account × Option Nat × Principal × Option Bool)),

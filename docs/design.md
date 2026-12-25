@@ -88,7 +88,10 @@ no other caller. So the network refused a structure with 16 fields of different 
 fields, if each was a structure with three fields, and so on for four levels. Now a function stays one if it has
 more than 3,000 of `wasm-opt`'s expressions, and nothing is put into one that has grown to 100 kB. In tests this
 costs at most 0.2% more instructions, and the module of `Ledger.lean` has 390 bytes more. With large types the
-link takes seconds where it took minutes.
+link takes seconds where it took minutes. But `wasm-opt` may still put any number of small functions into the
+same one before it looks at its size again. With a variant of 128 alternatives, each with two fields, that came
+to a complexity of 2.3 million. So what reads the value of an alternative is called by its address, and such a
+function stays where it is.
 
 **Arrays that take their own size.** The heap of a canister is limited and never shrinks. In Lasm's build the
 memory manager, mimalloc, rounds a block of more than 8 KiB to WebAssembly's pages of 64 KiB, and leaves gaps
@@ -273,11 +276,18 @@ of its own. A group gets the function that makes the value of its fields and all
 own. What it passes on is one object, however many fields there were before. This costs 3 to 8% more instructions,
 which is why smaller structures have no groups.
 
-A type of `CandidType.via` takes as many instructions as the one that represents it. Lean makes the functions
-that write and read it once. They do not become parts of the code for each type around it, where they would
-multiply: if each type had three values of the one before in it, there would be three times as much code at
-every level. But they have to be called. To read a large array of such types takes up to half as many
-instructions more if each is as small as a number.
+Lean's compiler sees into an instance. So what writes and reads a type would become a part of the code for each
+type around it, and there it would multiply: if each type had three values of the one before in it, there would
+be three times as much code at every level, and after eight levels Lean gave up. Therefore these functions are
+made once for each type, by `deriving` as well as by `CandidType.via`, and are called. What reads a field gets
+all that belongs to the record as arguments, and not in one object, which would have to be made for each record.
+In nearly all types that saves more than the calls cost. Only a value of `CandidType.via` takes a call more
+than the one that represents it, when it is read. That is about 250 instructions, or 40% if it is as small as
+a number.
+
+The alternative of a variant is found by a binary search for its id. When the ids were compared one after the
+other, each comparison was a part of the one before it, and the C compiler took four minutes for an enumeration
+with 300 cases. All alternatives without a value share one function.
 
 A field that is a proof has no counterpart in Candid. The decoder decides the proposition, for which it needs
 a `Decidable` instance, and refuses the message if it is false. So a value of such a type comes only from code
@@ -451,10 +461,10 @@ before it begins, and 2,000 for each byte of the message. With all of this:
 | `add` in [Counter.lean](../examples/Counter.lean) | 7.3 | 8.1 |
 | `icrc1_transfer` in [Ledger.lean](../examples/Ledger.lean), with 1,000 accounts | 8.1 | 9.4 |
 | … with 100,000 accounts | 10.2 | 13.6 |
-| an upgrade of this ledger with 100,000 accounts to a new version | 6,140 | 5,890 |
+| an upgrade of this ledger with 100,000 accounts to a new version | 5,370 | 5,160 |
 
-Of the upgrade, about 4,580 are for compiling the new module, 500 for sending it, and 1,060 for the state. The
-64-bit module is smaller, which saves 250.
+Of the upgrade, about 3,920 are for compiling the new module, 450 for sending it, and 990 for the state. The
+64-bit module is smaller, which saves 210.
 
 With 64-bit addresses an instruction costs two cycles, except in installations and upgrades. The same work
 takes as many instructions, within 2%. An access to memory counts as two of them in a 64-bit module and as one in
@@ -467,7 +477,7 @@ And reading a message, and adding up what is in it:
 | a `blob` of 1 MB | 5 |
 | a `vec nat64` with 100,000 elements | 66 |
 | a `vec nat` with 100,000 elements | 58 |
-| 10,000 records of a text, a number and an `opt` | 61 |
+| 10,000 records of a text, a number and an `opt` | 59 |
 
 A certified map costs more than a `Std.TreeMap`, above all in an upgrade, which has to make all hashes again.
 Whole messages, with texts of 20 bytes in a map of 10,000:
@@ -485,7 +495,7 @@ that a message execution touches in the heap, and in an update another 80,000 fo
 query that does nothing touches six: there are Lean's constants and variables, the stack, and what the memory
 manager knows of the heap.
 
-The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 1.05
+The module of a small canister has 0.66 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 0.93
 MiB. Compressed it is a quarter of that.
 
 ## What is missing

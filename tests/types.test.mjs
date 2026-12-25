@@ -61,7 +61,7 @@ for (const name of Object.keys(types).filter(name => !name.startsWith('costOf') 
 }
 
 for (const program of large) {
-  test(`structures with many fields or levels, in a canister with ${program.addressBits}-bit addresses`, async () => {
+  test(`types with many fields, levels or alternatives, in a canister with ${program.addressBits}-bit addresses`, async () => {
     // The network refuses a module with a function that is too complex, so that this can be installed says the most.
     const c = await ic.deploy(program), { options, mixed } = Object.fromEntries(program.service._fields);
     for (let i = 0; i < 5; i++) {
@@ -79,6 +79,16 @@ for (const program of large) {
     assert.deepEqual(Object.entries(read).filter(([, value]) => value.length), [['f7', [7n]], ['f198', [198n]]]);
     const level = i => i ? { first: level(i - 1), second: level(i - 1), third: i < 3 ? [level(i - 1)] : [] } : 7n;
     assert.deepEqual(await c.levels(level(12)), level(12));
+    assert.deepEqual(await c.nested(level(12)), level(12));
+    const events = Array.from({ length: 64 }, (_, i) => ({ [`event${i}`]: { number: BigInt(i), text: `${i}`, other: i % 2 ? [BigInt(i)] : [] } }));
+    assert.deepEqual(await c.events(events), events);
+    // All cases, and for each the numbers next to its own, which the type does not have unless they are those of other cases.
+    const hash = name => [...name].reduce((h, c) => (h * 223 + c.charCodeAt(0)) % 2 ** 32, 0);
+    const colors = Array.from({ length: 300 }, (_, i) => [hash(`color${i}`), `color${i}`]), names = new Map(colors);
+    const ids = [...new Set(colors.flatMap(([id]) => [id - 1, id, id + 1]))];
+    const Sent = IDL.Variant(Object.fromEntries(ids.map(id => [`_${id}_`, IDL.Null])));
+    const colored = await c.pic.query(c.id, 'colors', new Uint8Array(IDL.encode([IDL.Vec(IDL.Opt(Sent))], [ids.map(id => [{ [`_${id}_`]: null }])])));
+    assert.deepEqual(IDL.decode(Object.fromEntries(program.service._fields).colors.retTypes, colored)[0], ids.map(id => names.has(id) ? [{ [names.get(id)]: null }] : []));
   });
 }
 

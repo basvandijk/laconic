@@ -237,6 +237,19 @@ private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : 
 #guard refused Interval (1, 2) != "accepted"
 #guard refused (Option Interval) (some ({ first := 1, last := 2, ordered := by decide } : Interval)) == "accepted"
 
+/-- Alternatives with nothing but a proof. -/
+private inductive Possible where
+  | yes (proof : 1 < 2)
+  | no (proof : 2 < 1)
+  deriving CandidType
+
+private inductive Said where
+  | yes | no
+  deriving CandidType
+
+#guard isRead Possible Said.yes
+#guard refused Possible Said.no == "0.no: 2 < 1 does not hold"
+
 /-- More fields than one function reads, and proofs, of which the last needs the one before it. -/
 private structure Checked where
   (a b c d e f g h i j k l m n o p q : Nat)

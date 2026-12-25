@@ -58,8 +58,9 @@ where
   /-- This and the functions to write and to read are made once for each such type. If they were inlined, they would become parts
   of the code for each type that has this one inside, and that code could double with each level of types. -/
   @[reducible, noinline] typeOfRepr : Ty := type α
-  @[noinline, specialize] write (b : β) (bs : ByteArray) : ByteArray := encode (repr b) bs
-  @[noinline, specialize] read : Decoder β := fun input wire stall pos fuel => (decode (α := α)).filterMap ofRepr input wire stall pos fuel
+  @[noinline, specialize] write (b : @& β) (bs : ByteArray) : ByteArray := encode (repr b) bs
+  @[noinline, specialize] read (input : @& Input) (wire : @& Candid.Slot) (stall pos fuel : Nat) : Result β :=
+    (decode (α := α)).filterMap ofRepr input wire stall pos fuel
   /-- The compiler does not see into an instance that has a case distinction in it. So if this were inlined, it would make no code
   for the type, and the code for all types takes up to four times as many instructions. -/
   @[noinline] missing : Option β := (default? (α := α)).bind fun a => (ofRepr a).toOption
@@ -114,10 +115,10 @@ instance [CandidType α] [CandidType ε] : CandidType (Except ε α) where
   encode
     | .ok a, bs => encode a (bs.push 0)
     | .error e, bs => encode e (bs.push 1)
-  decode := variant fun
-    | 17724 => some ((decode.map Except.ok).within (.name "Ok"))
-    | 3456837 => some ((decode.map Except.error).within (.name "Err"))
-    | _ => none
+  decode := variant fun id input wire stall pos fuel =>
+    if id == 17724 then (decode.map Except.ok).within (.name "Ok") input wire stall pos fuel
+    else if id == 3456837 then (decode.map Except.error).within (.name "Err") input wire stall pos fuel
+    else noAlternative id input wire stall pos fuel
 
 /-- Lean has none, and `deriving BEq` for a type with a result in it needs one. -/
 instance [BEq ε] [BEq α] : BEq (Except ε α) where

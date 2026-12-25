@@ -216,32 +216,33 @@ def blob : Decoder ByteArray := fun input wire stall pos fuel =>
     if isNat8 && n ≤ fuel && pos + n ≤ input.bytes.size then .ok (input.bytes.extract pos (pos + n)) (pos + n) (fuel - n)
     else elements (scalar .nat8 "nat8" readUInt8) ByteArray.push input wire n .empty pos fuel
 
-/-- A variant. `alternative` has the decoder of each alternative's value. -/
-@[inline] def variant (alternative : FieldId → Option (Decoder α)) : Decoder α := fun input wire stall pos fuel =>
+/-- A variant. `alternative` reads the value of the alternative with an id. -/
+@[inline] def variant (alternative : FieldId → Decoder α) : Decoder α := fun input wire stall pos fuel =>
   let other (_ : Unit) := refuse (.expected "variant" wire) input wire stall pos fuel
   match wire with
   | .ref i => match input.table[i]! with
     | .variant alternatives =>
       if fuel = 0 then .error (tooManyValues pos) else match readNat input.bytes pos with
         | .ok index next => match alternatives[index]? with
-          | some (id, wire) => match alternative id with
-            | some decoder => decoder input wire 0 next (fuel - 1)
-            | none => refuse (.alternative id) input wire 0 next (fuel - 1)
+          | some (id, wire) => alternative id input wire 0 next (fuel - 1)
           | none => .error (variantIndexOutOfRange pos index alternatives.size)
         | .error e => .error e
     | _ => other ()
   | _ => other ()
 
-/-! ## Records -/
+/-- An alternative that the receiver's type does not have. -/
+@[noinline] def noAlternative (id : FieldId) : Decoder α := refuse (.alternative id)
 
-/-- A record that is being read: the sender's fields, where the record starts, and how many
-records are open there with it. The arguments of a message are read the same way, as
-fields that are numbered from 0. -/
-structure Fields where
-  input : Input
-  fields : Array (FieldId × Slot)
-  start : Nat
-  stall : Nat
+/-- An alternative with a value, which `d` reads. It is called by its address, since `wasm-opt` puts a function that has
+only one caller into that one, and what reads all alternatives of a large variant would be too complex for the replica. -/
+@[noinline] def alternativeWith (d : Decoder α) : Decoder α := fun input wire stall pos fuel => d input wire stall pos fuel
+
+/-- An alternative without a value, which is `a`. This is one function for all of them, since an enumeration can have
+hundreds. -/
+@[noinline] def alternative (label : Label) (a : α) : Decoder α :=
+  ((scalar .null "null" fun _ pos => .ok () pos).map fun _ => a).within label
+
+/-! ## Records -/
 
 /-- What reading some of a record's fields comes to. `next` is the first of the sender's
 fields that has not been read. After a mismatch, all have. -/
@@ -251,18 +252,21 @@ inductive FieldResult (α : Type) where
   | error (e : DecodeError)
   deriving Inhabited
 
-/-- Reads some of a record's fields, in ascending order of their ids. -/
-def FieldDecoder (α : Type) := (r : Fields) → (next pos fuel : Nat) → FieldResult α
+/-- Reads some of a record's fields, in ascending order of their ids. `sent` are the sender's fields, `start` is where the
+record starts, and `stall` how many records are open there with it. The arguments of a message are read the same way, as
+fields that are numbered from 0. -/
+def FieldDecoder (α : Type) :=
+  (input : Input) → (sent : Array (FieldId × Slot)) → (start stall : Nat) → (next pos fuel : Nat) → FieldResult α
 
-instance : Inhabited (FieldDecoder α) := ⟨fun _ _ _ _ => default⟩
+instance : Inhabited (FieldDecoder α) := ⟨fun _ _ _ _ _ _ _ => default⟩
 
 namespace FieldDecoder
 
-@[inline] protected def pure (a : α) : FieldDecoder α := fun _ next pos fuel => .ok a next pos fuel
+@[inline] protected def pure (a : α) : FieldDecoder α := fun _ _ _ _ next pos fuel => .ok a next pos fuel
 
-@[inline] protected def bind (d : FieldDecoder α) (f : α → FieldDecoder β) : FieldDecoder β := fun r next pos fuel =>
-  match d r next pos fuel with
-  | .ok a next pos fuel => f a r next pos fuel
+@[inline] protected def bind (d : FieldDecoder α) (f : α → FieldDecoder β) : FieldDecoder β := fun input sent start stall next pos fuel =>
+  match d input sent start stall next pos fuel with
+  | .ok a next pos fuel => f a input sent start stall next pos fuel
   | .mismatch why pos fuel => .mismatch why pos fuel
   | .error e => .error e
 
@@ -273,40 +277,42 @@ namespace FieldDecoder
 end FieldDecoder
 
 /-- Passes over the rest of a record that does not fit. -/
-def refuseFields (why : Mismatch) (r : Fields) (next pos fuel : Nat) : FieldResult α :=
-  match skipFields r.input r.fields next r.start r.stall pos fuel with
+def refuseFields (why : Mismatch) (input : @& Input) (sent : @& Array (FieldId × Slot)) (start stall : @& Nat) (next pos fuel : Nat) :
+    FieldResult α :=
+  match skipFields input sent next start stall pos fuel with
   | .ok pos fuel => .mismatch why pos fuel
   | .error e => .error e
 
 /-- A field that the record lacks. -/
-@[inline] def missingField (label : Label) (default? : Option α) (r : Fields) (next pos fuel : Nat) : FieldResult α :=
+@[inline] def missingField (label : Label) (default? : Option α) : FieldDecoder α := fun input sent start stall next pos fuel =>
   match default? with
   | some a => .ok a next pos fuel
-  | none => refuseFields (.missing label) r next pos fuel
+  | none => refuseFields (.missing label) input sent start stall next pos fuel
 
 /-- Reads the field `id`, after passing over the sender's fields before it. `default?` is its
-value if there is none, which only a type that accepts `null` has. -/
-@[specialize] partial def field (label : Label) (id : FieldId) (default? : Option α) (decoder : Decoder α) : FieldDecoder α :=
-  fun r next pos fuel =>
-    if h : next < r.fields.size then
-      let (sent, wire) := r.fields[next]
-      let stall := if pos = r.start then r.stall else 0
-      if sent < id then match skip r.input wire stall pos fuel with
-        | .ok pos fuel => field label id default? decoder r (next + 1) pos fuel
-        | .error e => .error e
-      else if sent == id then match decoder r.input wire stall pos fuel with
-        | .ok a pos fuel => .ok a (next + 1) pos fuel
-        | .mismatch why pos fuel => refuseFields (.at label why) r (next + 1) pos fuel
-        | .error e => .error e
-      else missingField label default? r next pos fuel
-    else missingField label default? r next pos fuel
+value if there is none, which only a type that accepts `null` has. (What belongs to the record is borrowed, and is not one
+object, since that would have to be made for each record.) -/
+@[specialize] partial def field (label : Label) (id : FieldId) (default? : Option α) (decoder : Decoder α)
+    (input : @& Input) (sent : @& Array (FieldId × Slot)) (start stall : @& Nat) (next pos fuel : Nat) : FieldResult α :=
+  if h : next < sent.size then
+    let (sentId, wire) := sent[next]
+    let stalled := if pos = start then stall else 0
+    if sentId < id then match skip input wire stalled pos fuel with
+      | .ok pos fuel => field label id default? decoder input sent start stall (next + 1) pos fuel
+      | .error e => .error e
+    else if sentId == id then match decoder input wire stalled pos fuel with
+      | .ok a pos fuel => .ok a (next + 1) pos fuel
+      | .mismatch why pos fuel => refuseFields (.at label why) input sent start stall (next + 1) pos fuel
+      | .error e => .error e
+    else missingField label default? input sent start stall next pos fuel
+  else missingField label default? input sent start stall next pos fuel
 
 /-- Passes over the fields that the sender has beside those that have been read. -/
-@[inline] def FieldResult.complete (r : Fields) : FieldResult α → Result α
+@[inline] def FieldResult.complete (input : Input) (sent : Array (FieldId × Slot)) (start stall : Nat) : FieldResult α → Result α
   | .ok a next pos fuel =>
     -- `skipFields` also charges for a record that took no bytes.
-    if next = r.fields.size && pos != r.start then .ok a pos fuel
-    else match skipFields r.input r.fields next r.start r.stall pos fuel with
+    if next = sent.size && pos != start then .ok a pos fuel
+    else match skipFields input sent next start stall pos fuel with
       | .ok pos fuel => .ok a pos fuel
       | .error e => .error e
   | .mismatch why pos fuel => .mismatch why pos fuel
@@ -321,8 +327,8 @@ without its proofs, or two for each pair of a tuple. -/
     | .record sent =>
       if fuel = 0 then .error (tooManyValues pos)
       else if stall < input.table.size then
-        let r : Fields := { input, fields := sent, start := pos, stall := stall + 1 }
-        (fields r 0 pos (input.chargeObject (3 * size - 1) (fuel - 1))).complete r
+        let stall := stall + 1
+        (fields input sent pos stall 0 pos (input.chargeObject (3 * size - 1) (fuel - 1))).complete input sent pos stall
       else .error (recordWithoutValue pos)
     | _ => other ()
   | _ => other ()
@@ -346,19 +352,24 @@ fields of its structure, which take room even if the sender leaves them out (`In
 def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
 
 /-- The arguments of a message, which are read as the fields 0, 1, … of a record. -/
-@[noinline] def arguments (bytes : ByteArray) (fuel : Nat) (strict := false) : Except Unreadable Fields :=
+structure Arguments where
+  input : Input
+  sent : Array (FieldId × Slot)
+  start : Nat
+
+/-- Reads what a message has before its values. -/
+@[noinline] def arguments (bytes : ByteArray) (fuel : Nat) (strict := false) : Except Unreadable Arguments :=
   match readHeader bytes with
   | .error e => .error (.malformed e)
   | .ok { table, types, start } =>
     -- An array of values without bytes can have more elements than this. It doubles its room until they fit, which is
     -- four times at most, since a message has no more values than `fuel`.
     let input : Input := { bytes, table, common := { memory := .new [], dear := fuel - 10000, strict }, room := fuel / 16 }
-    -- An argument is not in a record, so it starts with none open.
-    .ok { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
+    .ok { input, sent := types.mapIdx fun i t => (i.toUInt32, t), start }
 
 /-- What a message comes to whose arguments have been read. -/
-@[noinline] def outcome (r : Fields) (values : FieldResult α) : Except Unreadable α :=
-  match values.complete r with
+@[noinline] def outcome (r : Arguments) (values : FieldResult α) : Except Unreadable α :=
+  match values.complete r.input r.sent r.start 0 with
   | .ok a pos _ => finish pos (.ok a)
   | .mismatch why pos _ => finish pos (.error (.mismatch why r.input.table))
   | .error e => .error (.malformed e)
@@ -373,7 +384,8 @@ where
     Except Unreadable α :=
   match arguments bytes fuel strict with
   | .error e => .error e
-  | .ok r => outcome r (values r 0 r.start fuel)
+  -- An argument is not in a record, so it starts with none open.
+  | .ok r => outcome r (values r.input r.sent r.start 0 0 r.start fuel)
 
 /-! ## Explanations -/
 
