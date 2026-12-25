@@ -18,8 +18,10 @@ is a type error. Between two `await`s nobody else changes it.
 in stable memory, each as a Candid message, and the new version reads them. So the type
 of a variable may change as a Candid type may: a record may get a new `Option` field, or a
 number may become an `Int`. A variable that the old version did not have gets its initial
-value. If the new version cannot read a variable, or does not have it, the upgrade
-fails, and the old version stays. There are two more kinds of variables for this.
+value. If the new version cannot read a variable, the upgrade fails, and the old version stays.
+That includes a value that does not fit in an `Option`, which would be `none` in a message. The
+upgrade also fails if the old version has a variable that the new one does not have. There are
+two more kinds of variables for this.
 
 * `transient state x : T := …` is not saved. It gets its initial value at every upgrade.
 * `former state x : T` was a variable of an earlier version. The new version can read it with
@@ -109,14 +111,14 @@ structure Persistent where
 def State.persistent [CandidType α] (x : State α) (name : String) : Persistent where
   name
   save := some do return encodeCandid (← x.ref.get)
-  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) with
+  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
     | .ok a => .ok (x.ref.set a)
     | .error e => .error (toString e)
 
 def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) : Persistent where
   name
   save := none
-  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) with
+  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
     | .ok a => .ok (x.ref.set (some a))
     | .error e => .error (toString e)
 

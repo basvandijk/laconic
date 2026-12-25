@@ -16,7 +16,9 @@ the rest of the value that has it, at the sender's type. Nothing is read twice.
 
 There is one kind of mismatch that Candid does not know: a value that has the Candid type, but
 that the Lean type refuses (`CandidType.via`), such as a subaccount that is too short. An `opt`
-must not become `none` for it, since the sender did send a value that the interface allows.
+must not become `none` for it, since the sender did send a value that the interface allows. In the
+state that an upgrade reads (`Common.strict`) this holds for every mismatch, since the value would
+get lost.
 -/
 import IC.Codec.Wire
 
@@ -138,11 +140,11 @@ def principal : Decoder Principal := fun input wire stall pos fuel =>
 
 /-! ## Options, vectors and variants -/
 
-/-- An option accepts every value: one that does not fit is `none`. -/
+/-- An option accepts every value: one that does not fit is `none`, unless the input is `strict`. -/
 @[specialize] def option (inner : Decoder α) : Decoder (Option α) := fun input wire stall pos fuel =>
   let present (stall pos fuel : Nat) (wire : Slot) := match inner input wire stall pos fuel with
     | .ok a pos fuel => .ok (some a) pos fuel
-    | .mismatch why pos fuel => if why.isInvalid then .mismatch why pos fuel else .ok none pos fuel
+    | .mismatch why pos fuel => if why.isInvalid || input.common.strict then .mismatch why pos fuel else .ok none pos fuel
     | .error e => .error e
   match wire with
   | .primitive .null | .primitive .reserved =>
@@ -344,13 +346,13 @@ fields of its structure, which take room even if the sender leaves them out (`In
 def defaultFuel (size : Nat) : Nat := 10000 + 16 * size
 
 /-- The arguments of a message, which are read as the fields 0, 1, … of a record. -/
-@[noinline] def arguments (bytes : ByteArray) (fuel : Nat) : Except Unreadable Fields :=
+@[noinline] def arguments (bytes : ByteArray) (fuel : Nat) (strict := false) : Except Unreadable Fields :=
   match readHeader bytes with
   | .error e => .error (.malformed e)
   | .ok { table, types, start } =>
     -- An array of values without bytes can have more elements than this. It doubles its room until they fit, which is
     -- four times at most, since a message has no more values than `fuel`.
-    let input : Input := { bytes, table, common := { memory := .new [], dear := fuel - 10000 }, room := fuel / 16 }
+    let input : Input := { bytes, table, common := { memory := .new [], dear := fuel - 10000, strict }, room := fuel / 16 }
     -- An argument is not in a record, so it starts with none open.
     .ok { input, fields := types.mapIdx fun i t => (i.toUInt32, t), start, stall := 0 }
 
@@ -367,9 +369,9 @@ where
     else .error (.malformed { position := pos, rejection := .bytesAfterValues, message := s!"{size - pos} bytes after the last value" })
 
 /-- Reads a message whose values `values` reads, as the fields 0, 1, … -/
-@[inline] def readMessage (values : FieldDecoder α) (bytes : ByteArray) (fuel : Nat := defaultFuel bytes.size) :
+@[inline] def readMessage (values : FieldDecoder α) (bytes : ByteArray) (fuel : Nat := defaultFuel bytes.size) (strict := false) :
     Except Unreadable α :=
-  match arguments bytes fuel with
+  match arguments bytes fuel strict with
   | .error e => .error e
   | .ok r => outcome r (values r 0 r.start fuel)
 

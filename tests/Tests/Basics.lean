@@ -3,6 +3,7 @@ The parts of the codec one by one, against dfinity's reference implementation: l
 of principals, subtyping, the text of `.did` files, and maps and sets.
 -/
 import Candid.Did.Check
+import IC.Certified
 import IC.Codec.Containers
 import IC.Codec.Did
 import Tests.Codec
@@ -224,6 +225,12 @@ private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : 
 
 #guard (decodeCandid (Option Even) (encodeCandid (some 4))).toOption == some (some ⟨2⟩)
 #guard (decodeCandid (Option Even) (encodeCandid (some "4"))).toOption == some none
+-- In the state of a canister that value would get lost. So there it is an error, for each kind of variable.
+#eval show IO Unit from do
+  let variables := [(← State.new (none : Option Nat)).persistent "state", (← FormerState.new (α := Option Nat)).persistent "former state",
+    (← CertifiedState.new "x" (none : Option Nat)).persistent "certified state"]
+  for x in variables do
+    if (x.load (encodeCandid (some "4"))) matches .ok _ then throw (IO.userError s!"an upgrade would lose the value of a {x.name}")
 #guard refused (Option Even) (some 5) == "0: 5 is odd"
 #guard refused (Option Even) 5 == "0: 5 is odd"
 #guard refused (Option (Array Even × Nat)) (some (#[4, 5], 1)) == "0.0.[]: 5 is odd"

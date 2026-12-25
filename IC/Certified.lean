@@ -206,7 +206,7 @@ def run [ToHashTree σ] (x : CertifiedState σ) (transition : StateT σ (Except 
 def persistent [CandidType α] (x : CertifiedState α) (name : String) : Persistent where
   name
   save := some do return encodeCandid (← x.ref.get)
-  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) with
+  load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
     | .ok a => .ok do x.ref.set a; x.enter
     | .error e => .error (toString e)
 

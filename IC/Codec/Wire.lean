@@ -362,6 +362,9 @@ structure Common where
   that is an element of a vector, and a record without bytes, for 14 more (`charge`); a record for 3 for each field of
   its structure, and the `some` around a value that was sent without an option for 3 (`chargeObject`). -/
   dear : Nat
+  /-- Is a value that does not fit in an `opt` an error, and not `none`? It is so for the state of a canister, of which nothing may
+  get lost unseen. -/
+  strict : Bool
 
 /-- What the values of a message are read from. -/
 structure Input where

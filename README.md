@@ -32,7 +32,7 @@ its Candid interface, `main.did`.
   compile.
 - **Calls are functions.** `import_candid Token from "icrc1.did"` turns the interface of another canister into
   Lean types and functions, and `await` waits for their results.
-- **State outlasts upgrades** without code for it, and an upgrade that would lose some of it fails and changes
+- **State outlasts upgrades** without code for it, and an upgrade that would lose a variable fails and changes
   nothing.
 - **Proofs go where the data is.** A structure can have a field that is a proof. It is checked when a message
   is read, and when an upgrade reads the state. [Ledger.lean](examples/Ledger.lean) is a token ledger whose
