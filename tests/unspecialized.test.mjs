@@ -1,9 +1,9 @@
-// Large values where the compiler has not made code for their types.
+// Large values where the compiler makes no code for their types.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canister, replica } from './replica.mjs';
 
-const program = await canister('Via');
+const program = await canister('Unspecialized');
 const ic = await replica();
 
 const n = 100_000, texts = Array.from({ length: n }, (_, i) => `${i}`), entries = texts.map((text, i) => [text, BigInt(i)]);
@@ -16,7 +16,7 @@ const same = (name, a, b) => {
 };
 
 for (const [name, value] of Object.entries(kinds)) {
-  describe(`${name}, in a type that \`CandidType.via\` represents`, () => {
+  describe(`${name}, with an instance into which the compiler does not see`, () => {
     test('in messages', async () => {
       const c = await ic.deploy(program);
       await c[`set${name}`](value);

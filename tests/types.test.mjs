@@ -61,7 +61,7 @@ for (const name of Object.keys(types).filter(name => !name.startsWith('costOf') 
 }
 
 for (const program of large) {
-  test(`structures with many fields, in a canister with ${program.addressBits}-bit addresses`, async () => {
+  test(`structures with many fields or levels, in a canister with ${program.addressBits}-bit addresses`, async () => {
     // The network refuses a module with a function that is too complex, so that this can be installed says the most.
     const c = await ic.deploy(program), { options, mixed } = Object.fromEntries(program.service._fields);
     for (let i = 0; i < 5; i++) {
@@ -77,6 +77,8 @@ for (const program of large) {
     const reply = await c.pic.query(c.id, 'options', new Uint8Array(IDL.encode([IDL.Record(fields)], [{ f7: 7n, f198: 198n, f200: 'more' }])));
     const [read] = IDL.decode(options.retTypes, reply);
     assert.deepEqual(Object.entries(read).filter(([, value]) => value.length), [['f7', [7n]], ['f198', [198n]]]);
+    const level = i => i ? { first: level(i - 1), second: level(i - 1), third: i < 3 ? [level(i - 1)] : [] } : 7n;
+    assert.deepEqual(await c.levels(level(12)), level(12));
   });
 }
 
@@ -118,6 +120,16 @@ test('the types of references are compared once', async () => {
     cost('costOfPages', Vec(Page), many(5000, { items: [], next: [method] })),
     cost('costOfMethods', Methods, methods[0])]);
   assert.ok(costs.every(cost => cost < 4000), `${costs.map(Math.round)} instructions for each byte`);
+});
+
+test('a type that another one represents costs as much as that', async () => {
+  const message = new Uint8Array(IDL.encode([IDL.Vec(IDL.Nat)], [Array.from({ length: 10_000 }, (_, i) => BigInt(i))]));
+  const [numbers, users, ids] = await Promise.all(['costOfNumbers', 'costOfUsers', 'costOfUserIds'].map(async name => (await c[name](message)).map(Number)));
+  /** How many times as much it takes, to read or to write. */
+  const times = costs => Math.max(...costs.map((cost, i) => cost / numbers[i]));
+  assert.ok(times(users) < 1.05, `${users} instructions instead of ${numbers}`);
+  // Here the function that reads one of them is called for each.
+  assert.ok(times(ids) < 2, `${ids} instructions instead of ${numbers}`);
 });
 
 test('parameters without a name, or with that of another one', async () => {

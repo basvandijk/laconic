@@ -194,12 +194,14 @@ stack. There are two remedies:
 
 Code that never waits can have the same problem. If a function has instances as arguments, as those have that
 write and read a `CandidType`, Lean makes a copy of it for each type with which it sees it used, and in these
-copies `Array.foldl` is a loop. The function itself runs where an instance is only known at run time, as
-inside of one that `CandidType.via` makes. There everything that the standard library has made for any monad
+copies `Array.foldl` is a loop. The function itself runs where an instance is only known at run time. That is
+rare: it happens in functions with `@[nospecialize]`, and if the compiler does not see into an instance, for
+which one case distinction in it is enough. There everything that the standard library has made for any monad
 calls itself through closures, and `Array.foldl` belongs to that: 10,000 elements need more than the whole
 stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Codec/Encode.lean),
-or the loop is in a function without such arguments. [via.test.mjs](../tests/via.test.mjs) has 100,000 elements
-in each container.
+or the loop is in a function without such arguments. [unspecialized.test.mjs](../tests/unspecialized.test.mjs)
+has 100,000 elements in each container. One limit is left: if a `HashMap` or `HashSet` is read there, no more
+than 12,288 of its keys can be in the same bucket, since Lean's `insert` takes stack for each of them.
 
 What remains is the recursion that a program contains itself (see [What is missing](#what-is-missing)).
 
@@ -270,6 +272,12 @@ too complex for the replica. So a structure with more than 16 fields is read in 
 of its own. A group gets the function that makes the value of its fields and all after them, and applies it to its
 own. What it passes on is one object, however many fields there were before. This costs 3 to 8% more instructions,
 which is why smaller structures have no groups.
+
+A type of `CandidType.via` takes as many instructions as the one that represents it. Lean makes the functions
+that write and read it once. They do not become parts of the code for each type around it, where they would
+multiply: if each type had three values of the one before in it, there would be three times as much code at
+every level. But they have to be called. To read a large array of such types takes up to half as many
+instructions more if each is as small as a number.
 
 A field that is a proof has no counterpart in Candid. The decoder decides the proposition, for which it needs
 a `Decidable` instance, and refuses the message if it is false. So a value of such a type comes only from code
@@ -497,10 +505,6 @@ And some limits that are known:
 - Recursion takes stack, and a canister that uses up its 5 MiB traps. They are enough for about 100,000 levels
   of a simple function, and for 20,000 to 40,000 of one that may wait. (WebAssembly's tail calls would help in
   some cases, but not where Lean has to release an argument after the call.)
-- A canister traps when it reads a `HashMap` or `HashSet` inside of a type of `CandidType.via` if more than
-  12,288 of its keys fall into the same bucket: when the table grows, Lean's `insert` takes stack for each of
-  them. That does not happen by chance, but callers could choose such keys. For keys that callers choose, a
-  `TreeMap` is better in any case.
 - A canister whose stable memory has other contents than regions cannot be upgraded to one with `state`.
 - Constants that take long to compute are computed when they are first needed. If that is in a query, the
   result is lost with the query's other changes, and the next one computes it again.

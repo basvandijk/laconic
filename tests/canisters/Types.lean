@@ -125,6 +125,28 @@ structure Methods where
 @[query] def costOfMethods (message : ByteArray) : Query Nat := costOf Methods message
 @[query] def costOfPages (message : ByteArray) : Query Nat := costOf (Array Page) message
 
+/-- The instructions that it takes to read a message, and to write the same one. -/
+@[inline] def costsOf (α : Type) [CandidType α] (message : ByteArray) : Query (Nat × Nat) := do
+  let start ← instructionCounter
+  match decodeCandid α message with
+  | .error e => fail (toString e)
+  | .ok a =>
+    let middle ← instructionCounter
+    if encodeCandid a != message then fail "it is another message"
+    return (middle - start, (← instructionCounter) - middle)
+
+/-- Types that others represent. -/
+structure UserId where
+  number : Nat
+instance : CandidType UserId := .via (·.number) (.ok ⟨·⟩)
+structure Users where
+  ids : Array Nat
+instance : CandidType Users := .via (·.ids) (.ok ⟨·⟩)
+
+@[query] def costOfNumbers (message : ByteArray) : Query (Nat × Nat) := costsOf (Array Nat) message
+@[query] def costOfUsers (message : ByteArray) : Query (Nat × Nat) := costsOf Users message
+@[query] def costOfUserIds (message : ByteArray) : Query (Nat × Nat) := costsOf (Array UserId) message
+
 /-- As the values look in Lean, which shows that they are not just the same bytes. -/
 @[query] def shown (a : Numbers) (b : TransferError) (c : Account) : String := s!"{repr a} {repr b} {repr c}"
 

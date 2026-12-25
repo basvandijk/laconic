@@ -50,10 +50,19 @@ instance : Inhabited (CandidType α) := ⟨⟨default, fun _ bs => bs, default, 
 /-- Represents `β` by the type `α`. `ofRepr` may refuse a value of `α` that stands for none
 of `β`, with the reason. A message with such a value cannot be read, also if it is in an `opt`. -/
 @[reducible] def via [CandidType α] (repr : β → α) (ofRepr : α → Except String β) : CandidType β where
-  type := type α
-  encode b := encode (repr b)
-  decode := (decode (α := α)).filterMap ofRepr
-  default? := (default? (α := α)).bind fun a => (ofRepr a).toOption
+  type := typeOfRepr
+  encode := write
+  decode := read
+  default? := missing
+where
+  /-- This and the functions to write and to read are made once for each such type. If they were inlined, they would become parts
+  of the code for each type that has this one inside, and that code could double with each level of types. -/
+  @[reducible, noinline] typeOfRepr : Ty := type α
+  @[noinline, specialize] write (b : β) (bs : ByteArray) : ByteArray := encode (repr b) bs
+  @[noinline, specialize] read : Decoder β := fun input wire stall pos fuel => (decode (α := α)).filterMap ofRepr input wire stall pos fuel
+  /-- The compiler does not see into an instance that has a case distinction in it. So if this were inlined, it would make no code
+  for the type, and the code for all types takes up to four times as many instructions. -/
+  @[noinline] missing : Option β := (default? (α := α)).bind fun a => (ofRepr a).toOption
 
 instance : CandidType Nat := ⟨.prim .nat, pushNat, scalar .nat "nat" readNat, none⟩
 instance : CandidType Int := ⟨.prim .int, pushInt, Codec.int, none⟩

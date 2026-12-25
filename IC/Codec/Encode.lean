@@ -65,8 +65,8 @@ def pushText (text : String) (bs : ByteArray) : ByteArray := pushBlob text.toUTF
 def pushPrincipal (p : Principal) (bs : ByteArray) : ByteArray := pushBlob p.bytes (bs.push 1)
 
 /-- Appends each element. `Array.foldl` would be a loop in the copies that the compiler makes of this function for each `element`
-that it knows. But it does not see into every instance, such as one of `CandidType.via`. Then this function itself runs, and in
-it `foldl` would call itself once for each element, through the closures of a monad. -/
+that it knows. But it does not see into every instance (see `CandidType.via.missing`). Then this function itself runs, and in it
+`foldl` would call itself once for each element, through the closures of a monad. -/
 @[specialize] def pushEach (element : α → ByteArray → ByteArray) (xs : Array α) (bs : ByteArray) : ByteArray := go 0 bs
 where
   @[specialize] go (i : USize) (bs : ByteArray) : ByteArray :=
