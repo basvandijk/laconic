@@ -787,9 +787,9 @@ upgrade has to copy it. The old version writes each variable to stable memory as
 first makes in the heap, and the new one reads it. The heap has room for that with about 600 MiB in byte arrays,
 or with 13 million accounts in [Ledger.lean](../examples/Ledger.lean), and the 300 billion instructions of an
 upgrade are enough for tens of millions of entries of a map (of a `CertifiedMap` for five million, since all
-hashes are made again). A canister with more goes on, but can no longer be upgraded without losing its state.
-So what can grow without limit belongs into stable memory, which has 500 GiB and stays where it is. It is
-divided into regions, which are byte arrays that grow:
+hashes are made again). A canister with more goes on, but can no longer be upgraded. So what can grow without
+limit belongs into stable memory, which has 500 GiB and stays where it is. It is divided into regions, which
+are byte arrays that grow:
 
 ```lean
 def log : Region := region 0

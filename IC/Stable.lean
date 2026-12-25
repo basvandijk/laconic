@@ -11,7 +11,8 @@ keep the data in them. (The library's collections in the regions have layouts of
 
     page 0     "MGR", version 1, the number of allocated buckets (2 bytes), the pages of a
                bucket (2 bytes), 32 reserved bytes, the pages of each of 255 regions
-               (8 bytes each), and which region has which of 32768 buckets (1 byte each)
+               (8 bytes each), and which region has which of 32768 buckets (1 byte each).
+               The first reserved byte is 1 if the canister has a `state`
     page 1 …   the buckets
 -/
 import IC.Execution
@@ -70,6 +71,11 @@ private def Layout.read? : BaseIO (Option Layout) := do
 private def write (offset : Nat) (data : ByteArray) : BaseIO Unit :=
   System.stableWrite offset.toUInt64 data 0 data.size.toUInt64
 
+/-- Writes page 0 when there are no regions yet. -/
+private def begin (l : Layout) : BaseIO Unit := do
+  write 0 ("MGR\x01".toUTF8 ++ numberBytes 0 2 ++ numberBytes l.bucketPages 2)
+  write bucketsAt ⟨.replicate maxBuckets 255⟩
+
 /-- What is known of page 0, which only this module writes. -/
 private initialize known : IO.Ref (Option Layout) ← IO.mkRef none
 
@@ -82,12 +88,14 @@ private def layout? : Read (Option Layout) := do
   known.set l?
   return l?
 
+private def otherContents : String := "stable memory has contents that are not divided into regions, so regions cannot be used"
+
 private def layout : Read Layout := do
-  let some l ← layout? | fail "stable memory has contents that are not divided into regions, so regions cannot be used"
+  let some l ← layout? | fail otherContents
   return l
 
-/-- Can there be regions? Not if stable memory has other contents: those of an earlier version of the
-canister, or what the canister has written with the functions of `IC.System`. -/
+/-- Can there be regions? Not if page 0 of stable memory has other contents: those of an earlier version of
+the canister, or what the canister has written with the functions of `IC.System`. -/
 def canHaveRegions : Read Bool := return (← layout?).isSome
 
 end Stable
@@ -109,12 +117,13 @@ def grow (r : Region) (pages : Nat) : Write Bool := do
   let allocated := old.allocated + needed
   if allocated > maxBuckets then return false
   let real ← System.stableSize
+  -- If there is a `state`, page 0 is there from the installation on. As long as no region has a bucket, the pages behind it
+  -- are the canister's own, and a bucket would overwrite them.
+  if old.allocated == 0 && real > 1 then fail otherContents
   let realNeeded := 1 + allocated * old.bucketPages
   if real.toNat < realNeeded then
     if (← System.stableGrow (realNeeded.toUInt64 - real)) == 0xFFFFFFFFFFFFFFFF then return false
-  if real == 0 then
-    write 0 ("MGR\x01".toUTF8 ++ numberBytes 0 2 ++ numberBytes old.bucketPages 2)
-    write bucketsAt ⟨.replicate maxBuckets 255⟩
+  if real == 0 then begin old
   if needed > 0 then
     write (bucketsAt + old.allocated) ⟨.replicate needed r.id⟩
     write 4 (numberBytes allocated 2)
@@ -160,7 +169,24 @@ def write (r : Region) (offset : Nat) (data : ByteArray) : Write Unit := do
 
 end Region
 
+namespace Stable
+
 /-- The region in which the canister's state is during an upgrade. -/
-def Stable.stateRegion : Region := ⟨254⟩
+def stateRegion : Region := ⟨254⟩
+
+/-- Has the version of the canister that runs, or the one before, a state? Page 0 says so, in the first of its reserved
+bytes, which the `MemoryManager` does not use. -/
+def hasState : Read Bool := do
+  if (← System.stableSize) == 0 || !(← canHaveRegions) then return false
+  return (← System.stableRead 8 1)[0]! == 1
+
+def setHasState (yes : Bool) : Write Unit := do
+  let l ← layout
+  if (← System.stableSize) == 0 then
+    if (← System.stableGrow 1) == 0xFFFFFFFFFFFFFFFF then fail "there is no stable memory for the state"
+    begin l
+  write 8 ⟨#[if yes then 1 else 0]⟩
+
+end Stable
 
 end IC

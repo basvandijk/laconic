@@ -151,17 +151,19 @@ def save (variables : List Persistent) : PreUpgrade Unit := do
     region.write (offset + start.size) value
     offset := offset + start.size + value.size
 
+private def notSaved : Init Unit :=
+  fail "the old version did not save its state, so its pre_upgrade hook must have been skipped"
+
 /-- Reads the variables, at the start of the new version. -/
-def restore (variables : List Persistent) : Init Unit := do
+private def read (variables : List Persistent) : Init Unit := do
   let region := Stable.stateRegion
   -- Where there can be no regions, variables could not be saved in the next upgrade. So this one fails
   -- already, but a canister without variables does not need any.
   if variables.all (·.save.isNone) then unless ← Stable.canHaveRegions do return
-  if (← region.size) == 0 then return
+  if (← region.size) == 0 then return ← if ← Stable.hasState then notSaved
   let start ← region.read 0 16
   if start.extract 0 7 != magic then fail "the region of the saved state has other contents"
-  if start[7]! != 1 then
-    fail "the old version did not save its state, so its pre_upgrade hook must have been skipped"
+  if start[7]! != 1 then notSaved
   let mut offset := 16
   for _ in [0:number start 8] do
     let sizes ← region.read offset 16
@@ -175,6 +177,17 @@ def restore (variables : List Persistent) : Init Unit := do
     | .error e => fail s!"the saved value of the variable `{name}` cannot be read: {e}"
     offset := offset + size
   region.write 7 ⟨#[0]⟩
+
+/-- Notes whether there is a state, in an installation or an upgrade, before the canister's own hooks run. Without this the
+next version could not know that something is missing if nothing has ever been saved. -/
+def note (variables : List Persistent) : Init Unit := do
+  let any := variables.any (·.save.isSome)
+  if any || (← Stable.hasState) then Stable.setHasState any
+
+/-- What an upgrade does at the start of the new version. -/
+def restore (variables : List Persistent) : Init Unit := do
+  read variables
+  note variables
 
 end SavedState
 

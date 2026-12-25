@@ -274,17 +274,20 @@ Candid, which were made for programs of different versions.
 
 What the new version cannot read, or does not know, makes it trap, and the system then keeps the old version
 with all its data. The alternative for a variable that is missing would be to go on without it, and then a
-mistyped name would erase it.
+mistyped name would erase it. The new version also traps if the old one has not saved its state, since an
+upgrade can skip the `pre_upgrade` hook. A byte in page 0 of stable memory says that there is a state, so a
+canister with a `state` has this page from its installation on.
 
 There is one trap to know of. Saving itself can fail, if there is too much state for the 300 billion
-instructions of an upgrade, or for the heap. Then the canister cannot be upgraded without losing its state. In
-[Ledger.lean](../examples/Ledger.lean) an account takes about 11,000 of them, most for reading its key and its
-balance. So the heap is full first: in a test 13 million accounts survived an upgrade, and 14 million needed more
-than the 3 GiB that the setting `wasm_memory_limit` allows at first. Large byte arrays take few instructions, but
-much of the heap: the message with a variable is made there, in an array that is copied into one of twice the size
-when it is full. In tests, upgrades with an array of files failed from 640 MiB on if the files had been put
-together from pieces, which leaves them room for twice their size, and from 680 on if not. With 64-bit addresses
-they failed from 1,000 on. What can grow without limit belongs into a `Region`.
+instructions of an upgrade, or for the heap. Then the canister cannot be upgraded until it has less. Skipping
+the hook does not help, and reinstalling the canister erases its regions as well. In
+[Ledger.lean](../examples/Ledger.lean) an account takes about 11,000 instructions, most for reading its key and
+its balance. So the heap is full first: in a test 13 million accounts survived an upgrade, and 14 million needed
+more than the 3 GiB that the setting `wasm_memory_limit` allows at first. Large byte arrays take few
+instructions, but much of the heap: the message with a variable is made there, in an array that is copied into
+one of twice the size when it is full. In tests, upgrades with an array of files failed from 640 MiB on if the
+files had been put together from pieces, which leaves them room for twice their size, and from 680 on if not.
+With 64-bit addresses they failed from 1,000 on. What can grow without limit belongs into a `Region`.
 
 Stable memory is divided into regions as by the `MemoryManager` of
 [ic-stable-structures](https://github.com/dfinity/stable-structures), and the saved state is in region 254. If

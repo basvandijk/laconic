@@ -32,6 +32,8 @@ transient state mustTrap : Bool := false
 @[update] def addUnits (n : Nat) : Update Unit := units.set (Array.replicate n ())
 @[query] def countUnits : Query Nat := return (← units.get).size
 @[query] def get : Query (Nat × String × Nat × Nat) := return (← count.get, ← name.get, ← volatile.get, (← index.get).size)
+/-- Takes a page of stable memory for itself, which a canister with a `state` must not do. -/
+@[update] def takePage : Update Unit := discard <| System.stableGrow 1
 @[update] def trapNextTime (b : Bool) : Update Unit := mustTrap.set b
 @[pre_upgrade] def before : PreUpgrade Unit := do if ← mustTrap.get then fail "not now"
 

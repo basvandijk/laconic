@@ -117,8 +117,8 @@ inductive WasmMemoryPersistence where
   deriving CandidType, Repr, BEq, Inhabited
 
 structure UpgradeOptions where
-  /-- Do not run the old code before the upgrade. A canister made with this library then keeps what
-  is in stable memory, and not the variables of its state. -/
+  /-- Do not run the old code before the upgrade. If a canister made with this library has a `state`, or
+  had one once, the upgrade then fails, since the variables have not been saved. -/
   skip_pre_upgrade : Option Bool := none
   /-- Whether the new code gets the heap of the old one. Lean code cannot make sense of that. -/
   wasm_memory_persistence : Option WasmMemoryPersistence := none

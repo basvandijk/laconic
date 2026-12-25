@@ -43,11 +43,18 @@ test('an error in pre_upgrade stops the upgrade', async () => {
   await c.trapNextTime(true);
   await assert.rejects(c.upgrade(second), failure(/not now/));
   assert.deepEqual(await c.get(), [2n, 'first', 2n, 2n]);
-  // Without the hook the state is not saved. The new version notices, rather than begin with old values.
+  // Without the hook the state is not saved. The new version notices, rather than begin with old values, or with the
+  // initial ones if no version has saved anything yet.
+  const skipping = { options: { skip_pre_upgrade: [true], wasm_memory_persistence: [] } };
+  await assert.rejects(c.upgrade(second, skipping), failure(/did not save its state/));
   await c.trapNextTime(false);
   await c.upgrade();
-  await assert.rejects(c.upgrade(second, { options: { skip_pre_upgrade: [true], wasm_memory_persistence: [] } }), failure(/did not save its state/));
+  await assert.rejects(c.upgrade(second, skipping), failure(/did not save its state/));
   assert.deepEqual(await c.get(), [2n, 'first', 0n, 2n]);
+  // The same goes for a state that came with an upgrade.
+  const other = await ic.deploy(ownMemory);
+  await other.upgrade(missing);
+  await assert.rejects(other.upgrade(missing, skipping), failure(/did not save its state/));
 });
 
 test('stable memory that the canister uses in its own way', async () => {
@@ -59,6 +66,11 @@ test('stable memory that the canister uses in its own way', async () => {
   // A version with variables could not save them in the next upgrade, so this one fails already.
   await assert.rejects(c.upgrade(missing), failure(/stable memory has contents that are not divided into regions/));
   assert.deepEqual(await c.look(14n), data);
+  // A canister with variables has page 0 from its installation on. Saving them must not overwrite a page behind it that
+  // the canister has taken for itself.
+  const other = await make();
+  await other.takePage();
+  await assert.rejects(other.upgrade(), failure(/stable memory has contents that are not divided into regions/));
 });
 
 test('a state with more values without bytes than a message may have', async () => {

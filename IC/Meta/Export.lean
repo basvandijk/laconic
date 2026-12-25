@@ -483,7 +483,8 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
   let certify : Array Term ← if certifier == .variables then pure #[← `((CertifiedState.certify : Init Unit))] else pure #[]
   -- What an earlier version has certified would stay, and one could go on to prove it.
   let forget : Array Term ← if certifier == .nothing then pure #[← `((CertifiedData.clear : Init Unit))] else pure #[]
-  sequence .init certify intervals
+  let note ← if persistent.isEmpty then pure #[] else pure #[← `(IC.SavedState.note [$persistent,*])]
+  sequence .init (note ++ certify) intervals
   sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
   sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) intervals
   sequence .heartbeat #[] #[]
