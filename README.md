@@ -69,7 +69,8 @@ not need Nix. [The guide](docs/guide.md) begins with an empty directory. The [ex
 ## Status
 
 It works, and it is new: nobody has used it for anything real. It is tested in PocketIC, on Linux with an
-x86-64 processor and on macOS with Apple's, and has not been on the real network yet. There has been no audit.
+x86-64 processor. All tests have also passed on macOS with Apple's, but they do not run there for every
+change. It has not been on the real network yet, and there has been no audit.
 
 ## Development
 
@@ -91,7 +92,7 @@ node tests/run.mjs
 
 runs all tests in about three minutes. `node tests/run.mjs calls` runs those in `tests/calls.test.mjs`, and
 `lake test` those that need no canister. GitHub [runs all tests](.github/workflows/tests.yml) for every pull
-request, on Linux and macOS, without Nix.
+request, on Linux, without Nix.
 
 ## License
 
