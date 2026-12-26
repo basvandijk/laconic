@@ -220,7 +220,16 @@ def Body.members : Body → List String
   | .inductive alternatives => alternatives.map (·.1)
   | .abbreviation _ => []
 
+def Body.constructors : Body → List String
+  | .structure _ => ["mk"]
+  | .inductive alternatives => alternatives.map (·.1)
+  | .abbreviation _ => []
+
 def Declaration.references (d : Declaration) : List String := d.body.codes.flatMap (·.references)
+
+/-- With the new names of the types. -/
+def Declaration.renamed (names : Std.HashMap String String) (d : Declaration) : Declaration :=
+  { d with name := names.getD d.name d.name, body := d.body.map (·.map fun name => .declared (names.getD name name)) }
 
 def Declaration.abbreviation? (d : Declaration) : Option Code := match d.body with
   | .abbreviation type => some type
@@ -491,8 +500,8 @@ def isWithin (outer name : String) : Bool := s!"{name}.".startsWith s!"{outer}."
 
 /-- New names for the types that would have the name of something else. The field `From` of a `Transfer` is `Transfer.From`
 to Lean, and so are alternatives of variants, so the type of the field becomes `Transfer.FromValue`. The names of the types
-inside that follow. With an `outer`, no type is called `{outer}.{x}` if one is called `x`. -/
-def newNames (types : List Declaration) (outer : Option String) : Std.HashMap String String := Id.run do
+inside that follow. With an `outer`, no type is called `{outer}.{x}` if one is called `x`. None has a name in `avoid` either. -/
+def newNames (types : List Declaration) (outer : Option String) (avoid : List String := []) : Std.HashMap String String := Id.run do
   -- A type comes before those inside it, whose names are longer.
   let types := (types.mergeSort (·.name.length ≤ ·.name.length)).toArray
   let mut names := types.map (·.name)
@@ -500,9 +509,9 @@ def newNames (types : List Declaration) (outer : Option String) : Std.HashMap St
   for (d, i) in types.zipIdx do
     let mut name := names[i]!
     let hides (name : String) := outer.any fun outer => names.any (name == s!"{outer}.{·}")
-    if members.contains name || hides name then
+    if members.contains name || hides name || avoid.contains name then
       -- Nothing may be inside the new name yet.
-      let isFree (new : String) := !members.contains new && !hides new && !names.any fun other =>
+      let isFree (new : String) := !members.contains new && !hides new && !avoid.contains new && !names.any fun other =>
         isWithin new other || outer.any (isWithin s!"{·}.{new}" other)
       let new := firstFree (if name.endsWith "Value" then name else s!"{name}Value") isFree
       names := names.map fun other => if isWithin name other then new ++ (other.drop name.length).toString else other
@@ -532,6 +541,16 @@ where
       | .values types => types.all (code known)
       | .fields fields => fields.all (code known ·.2)
     | .abbreviation type => code known type
+
+/-- The names of the types that have no value, and of those that refer to them. Lean cannot derive everything for these. -/
+def strange (declarations : List Declaration) : List String :=
+  let inhabited := inhabited declarations
+  let rec go (fuel : Nat) (names : List String) : List String := match fuel with
+    | 0 => names
+    | n + 1 =>
+      let more := declarations.filter fun d => !names.contains d.name && d.references.any names.contains
+      if more.isEmpty then names else go n (names ++ more.map (·.name))
+  go declarations.length ((declarations.filter fun d => !inhabited.contains d.name).map (·.name))
 
 /-! ## What Lean finds out by itself -/
 
@@ -574,6 +593,33 @@ def declaring (scope : Scope) (types : List Path) : Scope :=
 def after (scope : Scope) (names : List Path) : Scope := { scope with declared := scope.declared.insertMany names }
 
 end Scope
+
+/-- The types that hide a constructor of another one. What Lean derives for a type has the full names of its constructors, but Lean
+looks for those in the open namespace first. So in the interface `Ledger` it takes `Ledger.Account.mk`, the constructor of `Account`,
+for that of a type `Ledger.Account`, if there is one by then. (<https://github.com/leanprover/lean4/issues/17519>) -/
+def hidingTypes (root : Path) (groups : List Group) : List String := Id.run do
+  let all := groups.flatten
+  let strange := strange all
+  let path (d : Declaration) : Path := root ++ d.name.splitOn "."
+  let mut found := []
+  let mut scope : Scope := { inside := root, declared := {} }
+  for group in groups do
+    scope := scope.after (group.flatMap fun d => path d :: (d.body.members ++ d.body.constructors).map (path d ++ [·]))
+    let after := { scope.declaring (group.map path) with own := [] }
+    -- `CandidType`, which is all that is derived for a strange type, does not have this mistake, and an empty structure needs no constructor.
+    for d in group.filter fun d => !strange.contains d.name && !d.body matches .structure [] do
+      for constructor in d.body.constructors do
+        let some other := after.find? (path d ++ [constructor]) | continue
+        if other != path d ++ [constructor] then
+          found := found ++ (all.filter fun d => path d == other || path d == other.dropLast).map (·.name)
+  return found
+
+/-- `newNames`, but so that no type hides a constructor of another one. -/
+partial def visibleNames (root : Path) (groups : List Group) (outer : Option String) (avoid : List String := []) : Std.HashMap String String :=
+  let names := newNames groups.flatten outer avoid
+  match hidingTypes root (groups.map (·.map (·.renamed names))) with
+  | [] => names
+  | more => visibleNames root groups outer (avoid ++ more)
 
 /-- Does this tell Lean that the types that are being declared, `isOwn`, are in `Type`? What is a part of another type is, and
 so is the result of a function. -/
@@ -800,11 +846,11 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
       omitted := omitted ++ [(s!"the method {repr method}", "Lean cannot have this name")]
     else callable := callable ++ [(method, type)]
   -- If the interface `Ledger` has a type `Ledger`, the types inside that cannot have the names of others: what Lean derives
-  -- for a type `Account` calls it `Ledger.Account`. Without functions Lean may accept such names, and they stay.
-  let all := groups.flatten
-  let newNames := newNames all (if callable.isEmpty || !all.any (·.name == name) then none else some name)
+  -- for a type `Account` calls it `Ledger.Account`. Without functions Lean may accept such names, and then they stay.
+  let root := around ++ [name]
+  let newNames := visibleNames root groups (if callable.isEmpty || !groups.flatten.any (·.name == name) then none else some name)
   let renamed (type : Code) : Code := type.map fun name => .declared (newNames.getD name name)
-  let groups : List Group := groups.map (·.map fun d => { d with name := newNames.getD d.name d.name, body := d.body.map renamed })
+  let groups : List Group := groups.map (·.map (·.renamed newNames))
   let all := groups.flatten
   let abbreviations := all.foldl (fun (m : Std.HashMap String Code) d => match d.abbreviation? with | some t => m.insert d.name t | none => m) {}
   let rec isOption (fuel : Nat) (t : Code) : Bool := match fuel, t with
@@ -813,13 +859,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     | _, _ => false
   let names := (name :: all.map (·.name) ++ labels ++ methods.map (·.1)).foldl (·.insert ·) ({} : Std.HashSet String)
   let inhabited := inhabited all
-  let rec strange (fuel : Nat) (names : List String) : List String := match fuel with
-    | 0 => names
-    | n + 1 =>
-      let more := all.filter fun d => !names.contains d.name && d.references.any names.contains
-      if more.isEmpty then names else strange n (names ++ more.map (·.name))
-  let strange := strange all.length ((all.filter fun d => !inhabited.contains d.name).map (·.name))
-  let root := around ++ [name]
+  let strange := strange all
   let printer : Printer := {
     shadowed := fun x => inFull || names.contains x
     reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100
