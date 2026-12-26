@@ -324,7 +324,7 @@ private def didText (interface : Interface) : CommandElabM String := do
         let members := if isStructure env type then (getStructureFields env type).toList.map (type ++ ·) else info.ctors
         for member in members do
           let doc ← find member
-          let label := match Derive.labelOf (Derive.lastPart member) with
+          let label := match Label.ofName (Derive.lastPart member) with
             | .name text => text
             | .id n => toString n
           docs.modify (·.insert s!"{name}.{label}" doc)

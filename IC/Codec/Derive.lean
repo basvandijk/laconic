@@ -66,15 +66,6 @@ structure Constructor where
   /-- The arguments that are proofs, with what they prove. -/
   proofs : Array (Ident × String)
 
-/-- `_7_` is the number 7. -/
-def labelOf (name : String) : Label :=
-  let digits := ((name.drop 1).dropEnd 1).toString
-  if name.length > 2 && name.startsWith "_" && name.endsWith "_" && digits.all Char.isDigit then
-    match digits.toNat? with
-    | some n => if n < UInt32.size then .id n.toUInt32 else .name name
-    | none => .name name
-  else .name name
-
 def lastPart (n : Name) : String := match n with
   | .str _ s => s
   | n => n.toString
@@ -119,7 +110,7 @@ def constructor (siblings : List Name) (parameters : Array Name) (isStructure : 
         let pending := decl.type.hasFVar || decl.type.getUsedConstants.any siblings.contains
         if !pending && (← synthInstance? (← mkAppM ``IC.CandidType #[decl.type])).isNone then
               throwError "`{name}`: `{shown}` has the type{indentExpr decl.type}\nwhich has no Candid type. `deriving CandidType` or `CandidType.via` gives it one"
-        fields := fields.push { index := i, label := labelOf (lastPart shown), var }
+        fields := fields.push { index := i, label := .ofName (lastPart shown), var }
         anonymous := anonymous.push (decl.userName.hasMacroScopes || decl.userName.isAnonymous)
     let payload ← if isStructure then pure (.record fields)
       else if fields.isEmpty then pure .null
@@ -129,7 +120,7 @@ def constructor (siblings : List Name) (parameters : Array Name) (isStructure : 
       else match fields with
         | #[f] => pure (.value f)
         | fs => pure (.record (fs.mapIdx fun i f => { f with label := .id i.toUInt32 }))
-    return { name, function := ← `((@$(mkCIdent name) $(parameters.map (mkIdent · : Name → Term))*)), label := labelOf (lastPart name), vars, payload, proofs }
+    return { name, function := ← `((@$(mkCIdent name) $(parameters.map (mkIdent · : Name → Term))*)), label := .ofName (lastPart name), vars, payload, proofs }
 
 /-- How many fields of a record one function reads or writes. Where a field cannot be read, those before it have to be
 released, so the code of a function grows with the square of the number of its fields. The replica refuses a module
