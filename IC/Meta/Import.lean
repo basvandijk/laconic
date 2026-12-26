@@ -22,8 +22,9 @@ open Lean Elab Command
 
 /-- `import_candid Name from "file.did"` declares the types of the interface in the file, in the
 namespace `Name`, and a structure `Name` for a canister with the interface, with functions that call
-its methods. The file is found relative to this one. Lean does not notice when it changes: in a
-`lean_lib` of a `lakefile.toml`, `needs` can name it as an `input_file`. -/
+its methods. As for other declarations, the name can have several parts. The file is found relative to
+this one. Lean does not notice when it changes: in a `lean_lib` of a `lakefile.toml`, `needs` can name
+it as an `input_file`. -/
 syntax (name := importCandid) (docComment)? "import_candid " ident &" from " str : command
 
 /-- The same syntax with another place. -/
@@ -34,34 +35,38 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
   | .missing => .missing
 
 @[command_elab importCandid] def elabImportCandid : CommandElab := fun stx => do
-  let name := stx[2].getId
+  let .str outer name := stx[2].getId | throwErrorAt stx[2] "`{stx[2].getId}` is not a name for a type"
   let some path := stx[4].isStrLit? | throwUnsupportedSyntax
   let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path
   let (text, files) ← try readFiles file catch e => throwErrorAt stx[4] e.toMessageData
   let tokens := Parser.getTokenTable (← getEnv)
-  let output ← match generate name.toString text files (inFull := true) (reserved := fun word => (tokens.find? word).isSome)
-      (around := (← getCurrNamespace).components.map (·.toString (escape := false))) with
+  -- `import_candid A.B` is like `import_candid B` in `namespace A`.
+  let current ← getCurrNamespace
+  let around := if outer.getRoot == rootNamespace then outer.replacePrefix rootNamespace .anonymous else current ++ outer
+  let output ← match generate name text files (inFull := true) (reserved := fun word => (tokens.find? word).isSome)
+      (around := around.components.map (·.toString (escape := false))) with
     | .ok output => pure output
     | .error e => throwErrorAt stx[4] "{path}: {e}"
   let info := SourceInfo.fromRef stx[2] (canonical := true)
   -- `open` is for the instance `Repr ByteArray`.
   let input := Parser.mkInputContext s!"section\nopen _root_.IC\n{output.text}end\n" path
-  let mut state : Parser.ModuleParserState := {}
-  let mut first := true
-  repeat
-    let scope := (← get).scopes.head!
-    let (command, state', messages) := Parser.parseCommand input
-      { env := ← getEnv, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
-    if messages.hasErrors then
-      throwErrorAt stx[4] "{path}: unreachable: the generated code is not Lean: {← messages.toList.mapM (·.toString)}"
-    if Parser.isTerminalCommand command then break
-    state := state'
-    let command := relocate info command
-    -- The comment before the command is that of the structure.
-    let command := if first && command.isOfKind ``Parser.Command.declaration && stx[0].getNumArgs > 0
-      then command.modifyArg 0 (·.setArg 0 stx[0]) else command
-    if command.isOfKind ``Parser.Command.declaration then first := false
-    elabCommand command
+  withScope ({ · with currNamespace := around }) do
+    let mut state : Parser.ModuleParserState := {}
+    let mut first := true
+    repeat
+      let scope := (← get).scopes.head!
+      let (command, state', messages) := Parser.parseCommand input
+        { env := ← getEnv, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
+      if messages.hasErrors then
+        throwErrorAt stx[4] "{path}: unreachable: the generated code is not Lean: {← messages.toList.mapM (·.toString)}"
+      if Parser.isTerminalCommand command then break
+      state := state'
+      let command := relocate info command
+      -- The comment before the command is that of the structure.
+      let command := if first && command.isOfKind ``Parser.Command.declaration && stx[0].getNumArgs > 0
+        then command.modifyArg 0 (·.setArg 0 stx[0]) else command
+      if command.isOfKind ``Parser.Command.declaration then first := false
+      elabCommand command
   for (what, reason) in output.omitted do logWarningAt stx[4] m!"{what} is left out: {reason}"
 
 end IC.Import

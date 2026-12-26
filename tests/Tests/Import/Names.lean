@@ -20,6 +20,12 @@ check_import Ledger "../did/names.did"
 check_import Folder "../did/names.did"
 check_import Account "../did/names.did"
 
+-- The name can have several parts, and `«»`.
+check_import Outer.Inner.Ledger "../did/other.did"
+check_import Outer.«my ledger» "../did/other.did"
+import_candid _root_.Outer.Ledger from "../did/other.did"
+example : _root_.Outer.Ledger → Nat → IC.Call Unit := _root_.Outer.Ledger.burn
+
 end Tests.Import
 
 -- In these imports a type would hide the constructor of another one from Lean, so it has another name.
