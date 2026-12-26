@@ -16,3 +16,15 @@ check_import Folder "../did/names.did"
 check_import Account "../did/names.did"
 
 end Tests.Import
+
+-- In these imports a type would hide the constructor of another one from Lean, so it has another name.
+check_text Shop "../did/hidden.did"
+check_import Door "../did/hidden-service.did"
+namespace Tree
+check_import Tree "../did/hidden.did"
+end Tree
+example : Type × Type × Type := (Shop.Shop.ItemValue, Door.Door.State.OpenValue, Tree.Tree.Tree.NodeValue)
+
+-- In this one it does not, so nothing has.
+check_import Log "../did/hidden.did"
+example : Type × Type × Type × Type := (Log.Log.Entry, Log.Shop.Item, Log.Door.State.Open, Log.Tree.Node)

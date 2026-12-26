@@ -60,7 +60,8 @@ private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interfa
 elab "compare_import " name:ident file:str omitted:(num)? : command => do
   let interface ← interfaceOf file
   let (text, files) ← read file
-  let names := (← IO.ofExcept (IC.Import.generate name.getId.toString text files)).types
+  let around := (← getCurrNamespace).components.map (·.toString (escape := false))
+  let names := (← IO.ofExcept (IC.Import.generate name.getId.toString text files (around := around))).types
   let name := (← getCurrNamespace) ++ name.getId
   let mut compared := 0
   let mut missing := 0
