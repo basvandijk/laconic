@@ -1,5 +1,5 @@
 {
-  description = "Laconic: an Internet Computer canister development kit for Lean 4";
+  description = "Laconic: an Internet Computer Canister Development Kit for Lean 4";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

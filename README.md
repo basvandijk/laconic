@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-A canister development kit for the [Internet Computer](https://internetcomputer.org) in [Lean
+A Canister Development Kit for the [Internet Computer](https://internetcomputer.org) in [Lean
 4](https://lean-lang.org): write smart contracts in a functional language, and prove what they have to do.
 
 ```lean
