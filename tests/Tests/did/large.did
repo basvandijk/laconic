@@ -1,0 +1,32 @@
+// Types that are so large that Lean does not find their instances with its default options.
+
+type callback = func (
+  nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat,
+  nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat,
+  nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat,
+  nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat, nat
+) -> ();
+
+// Tuples of 5, 21 and 64 numbers in all. If one were the last part of another one, or of a result, it would be a structure.
+type five = record { nat; nat; nat; nat; nat };
+type many = record { five; five; five; five; nat };
+type most = record { many; many; many; nat };
+// These two are declared together.
+type row = record { columns : most; next : opt more };
+type more = record { row : row; left : nat };
+
+type listener = record {
+  callback : callback;
+  // This function has no name.
+  failed : func (many, many, many) -> (many) query;
+};
+// These are not large, but the types of the methods in them are.
+type target = record { canister : service { changed : (most) -> (many, many, many, nat) }; since : nat };
+type targets = vec service { add : (nat) -> (service { remove : (most) -> () }) };
+
+service : {
+  // The first of many.
+  subscribe : (callback, listener) -> (callback, target, targets);
+  sum : (many, many, many) -> (many, many, many, nat) query;
+  rows : (nat) -> (variant { Ok : vec row; Err : most }) query;
+};
