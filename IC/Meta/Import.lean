@@ -47,10 +47,13 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
       (around := around.components.map (·.toString (escape := false))) with
     | .ok output => pure output
     | .error e => throwErrorAt stx[4] "{path}: {e}"
+  if output.hasStructure && (← getEnv).contains (around.str name) then
+    throwErrorAt stx[2] "`{around.str name}` has already been declared. Choose another name for the import, or one in a namespace, such as `{Name.str `Canisters name}`"
   let info := SourceInfo.fromRef stx[2] (canonical := true)
-  -- `open` is for the instance `Repr ByteArray`.
-  let input := Parser.mkInputContext s!"section\nopen _root_.IC\n{output.text}end\n" path
-  withScope ({ · with currNamespace := around }) do
+  -- All names in the code are in full, and no namespace is open. Otherwise Lean could find two instances `instBEqError`: the one that
+  -- it derives, and that of `IC`. `open scoped` is for the instance `Repr ByteArray`.
+  let input := Parser.mkInputContext s!"section\nopen scoped _root_.IC\n{output.text}end\n" path
+  withScope ({ · with currNamespace := around, openDecls := [] }) do
     let mut state : Parser.ModuleParserState := {}
     let mut first := true
     repeat

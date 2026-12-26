@@ -5,6 +5,7 @@
 since Lasm runs on Node.js. `import` is `IC.Import`.
 -/
 import IC.Import
+import IC.Import.Taken
 
 namespace IC.Tool
 
@@ -66,6 +67,8 @@ def importDescription (args : List String) : IO UInt32 := do
   let output ← match Import.generate name text files with
     | .ok output => pure output
     | .error e => fail s!"{file}: {e}"
+  if output.hasStructure && (Import.takenByLean ++ Import.takenByLibrary).contains name then
+    fail s!"Lean or this library has something else called `{name}`. Choose another name with --name"
   let code := s!"/-\nThe interface of a canister. `lake exe ic import` made this from `{file.fileName.getD ""}`.\n-/\nimport IC\n\nopen IC\n\n{output.text}"
   match output? with
   | some path => IO.FS.writeFile path code
