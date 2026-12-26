@@ -1,0 +1,3 @@
+// The types of hidden.did, for a canister with a method.
+import "hidden.did";
+service : { state : (door) -> (state) query };

@@ -1,0 +1,19 @@
+// Types that can hide the constructors of others from Lean. That depends on the name of the import, so `Tests.Import.Names`
+// imports this as `Shop`, `Door`, `Tree` and `Log`. There are no methods here. hidden-service.did has one.
+
+// In an import `Shop`, `Shop.Item.mk` is the constructor of `item`. Inside `namespace Shop` Lean takes that for
+// `Shop.Shop.Item.mk`, which belongs to the type of the field.
+type shop = record { item : record { id : nat; name : text } };
+type item = record { price : nat };
+
+// These are declared together.
+type tree = record { node : record { id : nat; next : opt node } };
+type node = record { tree : opt tree };
+
+// In an import `Door`, the type of the field `open` is `Door.Door.State.Open`, and `Door.State.Open` a constructor of `state`.
+type door = variant { state : record { open : record { since : nat } }; missing };
+type state = variant { Open; Closed : nat };
+
+// In an import `Log` nothing is hidden, because `entry` comes first.
+type entry = record { text : text };
+type log = record { entry : record { id : nat; text : text } };
