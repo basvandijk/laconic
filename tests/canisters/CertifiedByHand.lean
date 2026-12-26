@@ -31,47 +31,21 @@ def tree (ofNames : CertifiedMap Principal String → HashTree := (·.hidden))
   let witness := (← tree (ofNames := (·.witness user))).merge (← tree (ofScores := (·.witness game (·.witness player))))
   return { value := (), certificate, witness := witness.toCbor }
 
-/-- What the canister's own timer was set to last, and before that. -/
-transient state wanted : UInt64 := 0
-transient state timerBefore : UInt64 := 0
-def wake (time : UInt64) : Write Unit := do
-  wanted.set time
-  timerBefore.set (← setGlobalTimer time)
-
 /-- Traps after an `await`. Then the system runs the last part, but does not allow it to certify. -/
-@[update] def trapsLater (name : String) (changes : Nat) (wakeMeAt : Option UInt64) : Update Unit := do
+@[update] def trapsLater (name : String) (changes : Nat) : Update Unit := do
   let user ← caller
   try
     discard <| await Management.rawRand
     trap "later"
   finally
-    for _ in [0:changes] do
-      names.modify (·.insert user name)
+    for n in [0:changes] do
+      names.modify (·.insert user (if n + 1 < changes then "not yet" else name))
       certify
-    if let some time := wakeMeAt then wake time
-@[query] def getTimerBefore : Query UInt64 := timerBefore.get
 
-/-! The canister's own timer. The library borrows the system's timer for a moment, which this one must not notice. -/
-
-transient state rung : Nat := 0
-transient state rungEarly : Nat := 0
-transient state broken : Bool := false
-@[global_timer] def ring : Async Unit := do
-  if ← broken.get then trap "the bell is broken"
-  if (← time) < (← wanted.get).toNat then rungEarly.modify (· + 1)
-  rung.modify (· + 1)
-@[update] def setBroken (is : Bool) : Update Unit := broken.set is
-@[update] def wakeMe (time : UInt64) : Update UInt64 := do
-  wake time
-  timerBefore.get
-@[query] def getRung : Query Nat := rung.get
-@[query] def getRungEarly : Query Nat := rungEarly.get
 /-- Certifies in each round, so what waits for the timer may be done before the system calls for it. -/
 transient state beating : Bool := false
 @[heartbeat] def beat : Async Unit := do if ← beating.get then certify
 @[update] def setBeating (on : Bool) : Update Unit := beating.set on
-/-- Takes half of a round. -/
-@[update] def burn : Update Unit := do while (← instructionCounter) < 1_900_000_000 do discard <| time
 /-- Waits for some rounds, `n` calls deep. The system lets a canister have 500 calls to itself open. -/
 @[update] def deep (n : Nat) : Update Unit := do
   if n > 0 then await (call (← canisterSelf) "deep" (n - 1) : Call Unit)

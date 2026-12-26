@@ -262,7 +262,12 @@ export_canister
 
 certified state names : CertifiedMap Principal String := {}
 def wakeMe (time : UInt64) : Write Unit := discard <| System.globalTimerSet time
-/-- error: `Tests.Rejected.wakeMe` calls `System.globalTimerSet`. This canister certifies data, for which the library may need the system's timer as well, so call `setGlobalTimer` instead -/
+/-- error: `Tests.Rejected.wakeMe` cannot call `System.globalTimerSet`: the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]` or certified data needs it (see `Tests.Rejected.total`). Use `setTimer` instead, which takes a delay, not a time -/
+#guard_msgs in
+export_canister
+
+@[global_timer] def ring : Async Unit := return ()
+/-- error: `Tests.Rejected.ring` cannot be the canister's `@[global_timer]`: the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]` or certified data needs it (see `Tests.Rejected.total`). Use `setTimer` instead, which takes a delay, not a time -/
 #guard_msgs in
 export_canister
 

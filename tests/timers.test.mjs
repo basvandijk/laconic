@@ -82,6 +82,13 @@ test('a trap after an await runs the finalizer, and the interval goes on', async
   assert.deepEqual((await c.getEvents()).slice(1), ['cleaned up', 'cleaned up', 'cleaned up']);
 });
 
+test('an interval goes on after a trap before the first await', async () => {
+  const c = await ic.deploy(program);
+  await c.startTrapping();
+  await pass(3);
+  assert.equal((await c.logs()).filter(line => line.includes('every second')).length, 3);
+});
+
 test('more timers at a time than the system lets a canister call itself', async () => {
   const c = await ic.deploy(program);
   await c.many(1200n);

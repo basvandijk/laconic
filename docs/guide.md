@@ -303,9 +303,10 @@ value.
 
 Three pieces of advice:
 
-- *Stop a canister before you upgrade it*, or before you load a snapshot (`icp canister stop`). It then
-  finishes the calls that are open. Otherwise their responses come to a version that does not know them: they
-  are ignored, and the code after the `await` never runs.
+- *Stop a canister before you upgrade it*, and before you take or load a snapshot (`icp canister stop`). It
+  then finishes the calls that are open. Otherwise the code after the `await` never runs: the responses come
+  to a version that does not know them, or came before the snapshot was loaded. And an `@[every]` whose turn
+  was not over when the snapshot was taken does not run again until an upgrade, even if it has no `await`.
 - For a map whose keys come from callers, use `Std.TreeMap`. Callers can choose keys that make a `Std.HashMap`
   slow.
 - State that is too large to save in one go belongs into [stable memory](#a-lot-of-data).

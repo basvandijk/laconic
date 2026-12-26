@@ -13,7 +13,7 @@ well, and so do installations and upgrades.
 -/
 import IC.State
 import IC.CertifiedMap
-import IC.Api
+import IC.Timer
 import IC.Codec.Derive
 
 namespace IC
@@ -135,6 +135,43 @@ def certified (x : Witnessed α) : Query (Certified α) := do
 
 -- Else a function that reads something else would pass as code for `certified`.
 attribute [irreducible] Witnessed
+
+/-! ## Setting the certified data
+
+In a `finally` that runs after a trap the system does not allow that. Then a timer does it a moment later. -/
+
+namespace CertifiedData
+
+/-- What waits until the system allows setting the certified data. -/
+private initialize waiting : IO.Ref (Array (BaseIO Unit)) ← IO.mkRef #[]
+/-- The timer for that. -/
+private initialize timer : IO.Ref (Option Timer) ← IO.mkRef none
+
+/-- Does what waits. -/
+private def settle : BaseIO Unit := do for x in ← waiting.swap #[] do x
+
+/-- Has a timer do what waits. If there is one in the queue already, the system may have forgotten it: a snapshot that is loaded has the
+queue, but the system's timer stays as it was. -/
+private def callSoon : Write Unit := do
+  if let some set ← timer.get then if ← TimerQueue.contains set then return ← TimerQueue.awaitTurn
+  timer.set (some (← setTimer 0 settle))
+
+/-- Does `x`, which sets the certified data, now or in a moment. -/
+private def change (x : BaseIO Unit) : Write Unit := do
+  if ← Task.isCleaningUp then
+    waiting.modify (·.push x)
+    callSoon
+  else
+    settle
+    x
+
+end CertifiedData
+
+/-- Sets the bytes that the subnet certifies, 32 at most: the root hash of a hash tree. In a `finally` that runs after a trap this
+happens a moment later, because the system does not allow it there. Until then the proofs of queries do not fit. -/
+def setCertifiedData (data : ByteArray) : Write Unit := do
+  if data.size > 32 then fail "certified data has at most 32 bytes"
+  CertifiedData.change (System.certifiedDataSet data)
 
 /-! ## Variables -/
 

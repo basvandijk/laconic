@@ -53,6 +53,9 @@ partial def countDown (n : Nat) : Async Unit := do
   let timer ← setInterval (seconds 1) (turns.modify (· + 1))
   intervals.modify (·.push timer)
 
+/-- An interval whose code traps before it waits for anything. -/
+@[update] def startTrapping : Update Unit := do discard <| setInterval (seconds 1) (trap "every second")
+
 @[update] def stopInterval : Update Bool := do
   for timer in ← intervals.get do timer.cancel
   (← intervals.get).anyM (·.isSet)

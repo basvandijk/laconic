@@ -228,7 +228,7 @@ initialize
       modifyEnv fun env => entries.addEntry env { function, what := .inr kind } }
   registerHook `heartbeat .heartbeat false ``Unit "runs about once a second"
   registerHook `on_low_wasm_memory .lowWasmMemory false ``Unit "runs when the canister's heap is almost full"
-  registerHook `global_timer .globalTimer false ``Unit "runs when the time that `setGlobalTimer` set has come"
+  registerHook `global_timer .globalTimer false ``Unit "runs when the time that `System.globalTimerSet` set has come"
   registerHook `inspect_message .inspect false ``Bool "decides whether to accept a user's update call"
 
 /-! ## References to methods -/
@@ -420,10 +420,9 @@ private def certifier (env : Environment) : CommandElabM Certifier := do
   let code? := userOf? [``setCertifiedData, ``System.certifiedDataSet] env
   if let (some (_, x), some name) := (variables[0]?, code?) then
     throwError "`{authorsName env name}` sets the certified data, which belongs to the certified variables, such as `{authorsName env x}`: one would undo what the other does"
-  if variables.isEmpty && code?.isNone then return .nothing
-  if let some name := userOf? [``System.globalTimerSet] env then
-    throwError "`{authorsName env name}` calls `System.globalTimerSet`. This canister certifies data, for which the library may need the system's timer as well, so call `setGlobalTimer` instead"
-  return if code?.isSome then .code else .variables
+  if let (some name, some other) := (userOf? [``System.certifiedDataSet] env, userOf? [``setCertifiedData] env) then
+    throwError "`{authorsName env name}` calls `System.certifiedDataSet`, and `{authorsName env other}` calls `setCertifiedData`. In a `finally` after a trap, `setCertifiedData` takes effect a moment later, and would then undo what `System.certifiedDataSet` has set since. Use `setCertifiedData` for both"
+  return if !variables.isEmpty then .variables else if code?.isSome then .code else .nothing
 
 /-- Checks that who knows the interface in the file can call the canister. -/
 private def checkImplements (interface : Interface) (path : TSyntax `str) : CommandElabM Unit := do
@@ -459,6 +458,13 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
     throwError "`export_canister` defines `main`, which exists already. The entry points of a canister are its methods"
   let all := entries.getState env
   let certifier ← certifier env
+  -- What needs the library's timers, if anything does. What is certified in a `finally` after a trap needs one too.
+  let user? := (StateCommand.certifiedStates.getState env)[0]?.map (·.2) <|> (all.find? (·.what matches .inr (.every _))).map (·.function) <|>
+    userOf? [``setTimer, ``setInterval, ``setCertifiedData] env
+  if let some user := user? then
+    let needed := s!"the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]` or certified data needs it (see `{authorsName env user}`). Use `setTimer` instead, which takes a delay, not a time"
+    if let some e := all.find? (·.isHook .globalTimer) then throwError "`{shown e}` cannot be the canister's `@[global_timer]`: {needed}"
+    if let some name := userOf? [``System.globalTimerSet] env then throwError "`{authorsName env name}` cannot call `System.globalTimerSet`: {needed}"
   checkEntries all
   let (methods, interface) ← interfaceOf all
   unless stx[1].isNone do for path in stx[1][1].getSepArgs do checkImplements interface ⟨path⟩
@@ -469,12 +475,12 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
     let header ← bytesLiteral (header m.results)
     define (`method ++ .mkSimple e.name) (methodSymbol m.kind e.name) (← `(IC.Export.method $header $(← body e (methodContext m.kind))))
   let hooks (kind : HookKind) := all.filter (·.isHook kind)
-  let sequence (kind : HookKind) (before after : Array Term) (around : Term → CommandElabM Term := pure) : CommandElabM Unit := do
+  let sequence (kind : HookKind) (before after : Array Term) : CommandElabM Unit := do
     let atomic (x : Term) : CommandElabM Term := `((IC.AsyncM.ofAtomic $x : IC.AsyncM $(mkCIdent kind.context) Unit))
     let steps := (← before.mapM atomic) ++ (← (hooks kind).mapM (body · kind.context)) ++ (← after.mapM atomic)
     if h : 0 < steps.size then
       let value ← steps.pop.foldrM (init := steps[steps.size - 1]) fun x rest => `($x >>= fun _ => $rest)
-      define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $(← around value)))
+      define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $value))
   let persistent := (StateCommand.persistentStates.getState env).map (mkCIdent · : Name → Term)
   let intervals ← all.filterMapM fun e => do
     let .inr (.every interval) := e.what | return none
@@ -482,19 +488,14 @@ syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : com
     return some (← `(Functor.mapConst () (IC.setInterval $(quote interval) $code)))
   let certify : Array Term ← if certifier == .variables then pure #[← `((CertifiedState.certify : Init Unit))] else pure #[]
   -- What an earlier version has certified would stay, and one could go on to prove it.
-  let forget : Array Term ← if certifier == .nothing then pure #[← `((CertifiedData.clear : Init Unit))] else pure #[]
+  let forget : Array Term ← if certifier == .nothing then pure #[← `((System.certifiedDataSet .empty : Init Unit))] else pure #[]
   let note ← if persistent.isEmpty then pure #[] else pure #[← `(IC.SavedState.note [$persistent,*])]
   sequence .init (note ++ certify) intervals
   sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
   sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) intervals
   sequence .heartbeat #[] #[]
   sequence .lowWasmMemory #[] #[]
-  let timers := !intervals.isEmpty || (userOf? [``setTimer, ``setInterval] env).isSome
-  if timers then if let some e := (hooks .globalTimer)[0]? then
-    throwError "`{shown e}` cannot be the canister's `@[global_timer]`, which `setTimer`, `setInterval` and `@[every]` need for themselves"
-  let runDue := if timers then #[mkCIdent ``Timer.runDue] else #[]
-  if certifier == .nothing then sequence .globalTimer runDue #[]
-  else sequence .globalTimer (#[← `((pure () : Write Unit))] ++ runDue) #[] (around := (`(Timer.runCertifying $(·))))
+  sequence .globalTimer (if user?.isSome then #[mkCIdent ``Timer.runDue] else #[]) #[]
   for e in hooks .inspect do
     define (.mkSimple HookKind.inspect.symbol) HookKind.inspect.symbol (← `(IC.Export.inspection $(← body e ``Context.inspect)))
   let did ← didText interface

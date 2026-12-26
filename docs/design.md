@@ -389,14 +389,22 @@ works there with such a map.)
 
 **After a trap** the system runs the last part of `try … finally` in a context in which it does not allow
 `certified_data_set`, and a trap there would undo that part. So a change of a certified variable waits there:
-queries go on to prove the old value, and the system's timer is set to a time that has passed, so that the
-system calls as soon as it can. Then the new value is certified, and the timer goes back to the time that the
-canister has set. If that has come too, what the canister does then gets a message execution of its own,
-because a trap in it would undo what was certified. Until that runs, the canister can still set another time.
-`setTimer` and `setGlobalTimer` know of all this. `System.globalTimerSet` does not, so `export_canister`
-refuses it in a canister that certifies something. (While a canister is stopped its timer does not run, and
-loading a snapshot does not bring back the timer that there was. If one is taken in that moment, and loaded
-later, what waits is certified with the next change, or when the canister sets a timer.)
+queries go on to prove the old value, and a moment later a timer, set like any other with `setTimer 0`,
+certifies the new one. It takes the value that the variable has then, and an ordinary change that comes first
+certifies what waits as well, so nothing older can replace something newer.
+
+As a timer it runs in a call of the canister to itself. If the hash cannot be made, because it would take too
+long, say, only that call traps, and the canister's other timers go on. (Until that value has been replaced,
+changes of certified variables trap, and so does an upgrade.) The price is that it comes after the canister's
+timers that are due and its calls to itself that have not begun, and waits for as long as the canister cannot
+call itself. And the system has one timer for a canister, which the library needs here. So a canister with a
+`certified state` or `setCertifiedData` can have no `@[global_timer]` of its own and cannot call
+`System.globalTimerSet`, just like one that sets timers. Nor can it call `System.certifiedDataSet`, which does
+not know what waits. `export_canister` refuses all three.
+
+While a canister is stopped its timers do not run, and loading a snapshot does not set the system's timer
+again. If a snapshot is taken while something waits, and loaded later, that is certified with the next change
+at the latest.
 
 ## What has to be trusted
 

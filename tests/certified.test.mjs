@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { output, project } from './compile.mjs';
-import { IDL, canister, failure, replica, user } from './replica.mjs';
+import { CallError, IDL, canister, failure, replica, user } from './replica.mjs';
 
 const guide = readFileSync(join(project, 'docs/guide.md'), 'utf8').split(/^## /m).find(chapter => chapter.startsWith('Certified answers'));
 const code = [...guide.matchAll(/^```js\n([^]*?)^```$/gm)].map(match => match[1]).filter(code => code.includes('export'));
@@ -260,19 +260,28 @@ test('after a trap `finally` certifies a moment later, and no timer is lost', as
   assert.equal(await nameOf(c, ada), 'Ada');
 });
 
-test('a snapshot that was taken while something waited', async () => {
-  await setTime();
-  const c = await make(), options = { effective: { CanisterId: Buffer.from(c.id.toUint8Array()).toString('base64') } };
+/** What controllers can do with a canister. */
+const management = c => {
+  const options = { effective: { CanisterId: Buffer.from(c.id.toUint8Array()).toString('base64') } };
   const manage = (method, fields = {}, values = {}, result) =>
     ic.manage(method, IDL.Record({ canister_id: IDL.Principal, ...fields }), { canister_id: c.id, ...values }, result, options);
+  return {
+    stop: () => manage('stop_canister'),
+    start: () => manage('start_canister'),
+    take: async () => (await manage('take_canister_snapshot', { replace_snapshot: IDL.Opt(IDL.Vec(IDL.Nat8)) }, { replace_snapshot: [] }, IDL.Record({ id: IDL.Vec(IDL.Nat8) }))).id,
+    load: id => manage('load_canister_snapshot', { snapshot_id: IDL.Vec(IDL.Nat8) }, { snapshot_id: id }),
+  };
+};
+
+test('a snapshot that was taken while something waited', async () => {
+  await setTime();
+  const c = await make(), manage = management(c);
   await assert.rejects(c.as(ada).trapsLater('Ada', 1n, []), failure(/later/));
-  await manage('stop_canister');
-  const { id } = await manage('take_canister_snapshot', { replace_snapshot: IDL.Opt(IDL.Vec(IDL.Nat8)) }, { replace_snapshot: [] }, IDL.Record({ id: IDL.Vec(IDL.Nat8) }));
-  await manage('start_canister'); await ic.ticks(2);
+  await manage.stop();
+  const id = await manage.take();
+  await manage.start(); await ic.ticks(2);
   assert.equal(await nameOf(c, ada), 'Ada');
-  await manage('stop_canister');
-  await manage('load_canister_snapshot', { snapshot_id: IDL.Vec(IDL.Nat8) }, { snapshot_id: id });
-  await manage('start_canister'); await ic.ticks(2);
+  await manage.stop(); await manage.load(id); await manage.start(); await ic.ticks(2);
   // The system has not called again. The next change makes it do that, in `finally` as well.
   assert.equal(await nameOf(c, ada), undefined);
   await assert.rejects(c.as(alan).trapsLater('Alan', 1n, []), failure(/later/));
@@ -290,107 +299,83 @@ test('calls that trap in every round do not keep timers from running', async () 
   assert.deepEqual(await c.getRings(), [10n * second, 20n * second]);
 });
 
-test('the same by hand, in a canister with a timer of its own', async () => {
+test('after a trap `finally` certifies a moment later, by hand as well', async () => {
   await setTime();
-  const c = await make({ program: 'CertifiedByHand' }), never = 0n;
-  const inSeconds = async n => await ic.time() + n * second;
-  const first = await inSeconds(20n), earlier = await inSeconds(10n);
-  assert.equal(await c.wakeMe(first), never);
-  await assert.rejects(c.as(ada).trapsLater('Ada', 50_000n, []), failure(/later/));
+  const c = await make({ program: 'CertifiedByHand' });
+  await assert.rejects(c.as(ada).trapsLater('Ada', 50_000n), failure(/later/));
   await assert.rejects(nameOf(c, ada), /does not belong/);
   await ic.ticks(2);
   assert.equal(await nameOf(c, ada), 'Ada');
-  assert.equal(await c.getRung(), 0n);
-  // The canister sees its own times only.
-  assert.equal(await c.wakeMe(first), first);
-  await assert.rejects(c.as(alan).trapsLater('Alan', 1n, [earlier]), failure(/later/));
-  assert.equal(await c.getTimerBefore(), first);
-  assert.equal(await c.wakeMe(earlier), earlier);
-  await ic.ticks(2);
-  assert.equal(await nameOf(c, alan), 'Alan');
-  assert.equal(await c.getRung(), 0n);
-  await ic.advance(10n * second); await ic.ticks(3);
-  assert.equal(await c.getRung(), 1n);
-  assert.equal(await c.wakeMe(never), never);
-  // A heartbeat comes first and certifies, in the round in which the system calls for that as well.
+  // A heartbeat certifies, in the round in which the timer does that as well.
   await c.setBeating(true);
-  const later = await inSeconds(10n);
-  await c.wakeMe(later);
-  for (let i = 0; i < 5; i++) { await c.submit.trapsLater('Ada', 1n, []); await ic.tick(); }
+  for (let i = 0; i < 5; i++) { await c.as(ada).submit.trapsLater(`Ada ${i}`, 1n); await ic.tick(); }
   await ic.ticks(3);
-  assert.equal(await c.getRung(), 1n);
-  assert.equal(await c.wakeMe(later), later);
-  await ic.advance(10n * second); await ic.ticks(3);
-  assert.equal(await c.getRung(), 2n);
+  assert.equal(await nameOf(c, ada), 'Ada 4');
   await c.setBeating(false);
   // An ordinary change comes before or after the trap, or in the same round. What waits must not undo it.
   for (const rounds of [1, 2, 3]) {
     const name = `after ${rounds} rounds`;
-    await c.as(ada).submit.trapsLater(name, 1n, []); await ic.ticks(rounds);
+    await c.as(ada).submit.trapsLater(name, 1n); await ic.ticks(rounds);
     await c.as(alan).submit.setName(name); await ic.ticks(4);
     assert.deepEqual([await nameOf(c, ada), await nameOf(c, alan)], [name, name]);
   }
-  // Its time comes while something waits, and it cannot call itself, because as many calls are open as the system allows.
-  await c.wakeMe(await inSeconds(10n));
+  // As many calls are open as the system allows, so the timer has to wait for them, and then for its next turn.
   await c.submit.deep(500n); await ic.ticks(10);
-  await assert.rejects(c.as(ada).trapsLater('Ada Lovelace', 1n, []), failure(/later/));
+  await assert.rejects(c.as(ada).trapsLater('Ada Lovelace', 1n), failure(/later/));
+  await ic.ticks(3);
   await assert.rejects(nameOf(c, ada), /does not belong/);
-  await ic.advance(10n * second); await ic.ticks(3);
+  await ic.ticks(40); await ic.advance(10n * second); await ic.ticks(3);
   assert.equal(await nameOf(c, ada), 'Ada Lovelace');
-  assert.equal(await c.getRung(), 3n);
 });
 
-test('a timer whose time comes while something waits rings once, or not if the time is moved', async () => {
+/** What the query `proved` of a canister proves. */
+const proved = async c => { const { value, ...proof } = await c.proved(); await verify(proof, c.where); return value; };
+
+test('certified variables have a timer, also in a canister that sets none', async () => {
   await setTime();
-  const c = await make({ program: 'CertifiedByHand' }), never = 0n;
-  const inSeconds = async n => await ic.time() + n * second;
-  for (const rounds of [0, 1, 0, 2]) {
-    const soon = await inSeconds(10n), rung = await c.getRung();
-    await c.wakeMe(soon);
-    await assert.rejects(c.as(ada).trapsLater('Ada', 1n, []), failure(/later/));
-    await ic.advance(10n * second); await ic.ticks(rounds);
-    const before = await c.wakeMe(await inSeconds(1_000n));
-    await ic.ticks(4);
-    // Either its code has run before that, or it does not run.
-    assert.deepEqual([before, await c.getRung(), await c.getRungEarly()], before ? [soon, rung, 0n] : [never, rung + 1n, 0n]);
-  }
-  // In a busy subnet the system calls again before the canister's call to itself comes back.
-  const rung = await c.getRung();
-  await c.wakeMe(await inSeconds(10n));
-  await assert.rejects(c.as(ada).trapsLater('Ada', 1n, []), failure(/later/));
-  await ic.advance(10n * second);
-  for (let i = 0; i < 6; i++) await c.submit.burn();
-  await ic.ticks(8);
-  assert.equal(await c.getRung(), rung + 1n);
+  const c = await make({ program: 'CertifiedOnly' });
+  await assert.rejects(c.trapsLater(1n), failure(/later/));
+  assert.equal(await proved(c), 0n);
+  await ic.ticks(2);
+  assert.equal(await proved(c), 1n);
 });
 
-test('a trap in the code of a timer does not undo what is certified', async () => {
+test('if certifying traps, the timers of the canister go on', async () => {
   await setTime();
-  const c = await make({ program: 'CertifiedByHand' }), inSeconds = async n => await ic.time() + n * second;
-  await c.setBroken(true);
-  // Both have come: what waits, and the canister's own time. In some of the next rounds something waits again, or in none.
-  for (const calls of [0, 1, 2]) {
-    const name = `Ada ${calls}`;
-    await c.wakeMe(await inSeconds(10n));
-    await assert.rejects(c.as(ada).trapsLater(name, 1n, []), failure(/later/));
-    await ic.advance(10n * second);
-    for (let i = 0; i < calls; i++) { await c.as(alan).submit.trapsLater(name, 1n, []); await ic.tick(); }
-    await ic.ticks(4);
-    assert.deepEqual([await nameOf(c, ada), await nameOf(c, alan)], [name, calls ? name : undefined]);
-    // The code has run once for each time.
-    const traps = (await c.logs()).filter(line => line.includes('the bell is broken'));
-    assert.equal(traps.length, calls + 1);
+  const c = await make({ program: 'CertifiedTrap' });
+  const pass = async n => { for (let i = 0; i < n; i++) { await ic.advance(second); await ic.ticks(3); } };
+  await c.ringAfter(6n);
+  await pass(3);
+  assert.deepEqual(await c.timers(), [3n, 0n]);
+  await assert.rejects(c.trapsLater(13n), failure(/later/));
+  await ic.ticks(3);
+  // Its hash cannot be made, so queries go on to prove the old value, and changes of the other variable trap.
+  assert.deepEqual(await proved(c), [0n, 0n]);
+  await assert.rejects(c.setOther(1n), CallError);
+  await pass(3);
+  assert.deepEqual(await c.timers(), [6n, 1n]);
+  // A value that has a hash repairs it, also in the last part of a method that traps.
+  await assert.rejects(c.trapsLater(1n), failure(/later/));
+  await ic.ticks(3);
+  assert.deepEqual(await proved(c), [1n, 0n]);
+  await c.setOther(1n);
+  assert.deepEqual(await proved(c), [1n, 1n]);
+});
+
+test('a snapshot of a canister that runs can be from a moment in which its timer has just been called', async () => {
+  await setTime();
+  const c = await make({ program: 'CertifiedTrap' }), manage = management(c);
+  await c.submit.trapsLater(1n); await ic.tick();
+  // The timer calls the canister, and that call has to wait for others.
+  await c.submit.keepBusy(8n);
+  const snapshots = [], values = [];
+  for (let i = 0; i < 8; i++) { snapshots.push(await manage.take()); values.push((await proved(c))[0]); }
+  assert.deepEqual([values.at(0), values.at(-1)], [0n, 1n]);
+  await ic.ticks(10);
+  for (const [i, id] of snapshots.entries()) {
+    await manage.stop(); await manage.load(id); await manage.start();
+    const n = BigInt(100 + i);
+    await assert.rejects(c.trapsLater(n), failure(/later/)); await ic.ticks(3);
+    assert.deepEqual(await proved(c), [n, 0n], `snapshot ${i}, from when ${values[i]} was proved`);
   }
-  // The timer has trapped before.
-  await assert.rejects(c.as(ada).trapsLater('Ada Lovelace', 1n, []), failure(/later/));
-  await ic.ticks(3);
-  assert.equal(await nameOf(c, ada), 'Ada Lovelace');
-  // The system calls once for each time, and does not repeat what has trapped.
-  await c.wakeMe(await inSeconds(10n));
-  await ic.advance(10n * second); await ic.ticks(3);
-  await c.setBroken(false);
-  await assert.rejects(c.as(ada).trapsLater('Ada', 1n, []), failure(/later/));
-  await c.as(alan).setName('Alan');
-  await ic.ticks(3);
-  assert.deepEqual([await nameOf(c, ada), await nameOf(c, alan), await c.getRung(), await c.wakeMe(0n)], ['Ada', 'Alan', 0n, 0n]);
 });
