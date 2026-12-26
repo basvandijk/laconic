@@ -3,7 +3,8 @@ Checks of `import_candid`, of the code that `lake exe ic import` writes, and of 
 they declare for a `.did` file has the types that the file has according to the reference implementation.
 
 This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3`,
-`Tests.Import.Names` and `Tests.Import.Large` use them, and the checks run when these are compiled.
+`Tests.Import.Names`, `Tests.Import.Large` and `Tests.Import.Comments` use them, and the checks run when
+these are compiled.
 -/
 import Lean
 import IC.Meta.Import

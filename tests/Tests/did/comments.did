@@ -1,0 +1,34 @@
+// The comments before types, fields, alternatives and methods. Each is the name in Lean of what it belongs to.
+
+// Point
+type point = record {
+  // Point.x
+  x : int;
+  y : int; // This is not before a field.
+  8 : nat;
+  // Point._7_
+  7 : nat;
+  // Point._1000_
+  1_000 : nat;
+  // Point._42_
+  0x2a : nat;
+  // Point.owner
+  947296307 : principal;
+};
+// The number above is the hash of this name.
+type account = record { owner : principal };
+
+// Direction
+type direction = variant {
+  // Direction._0_
+  0;
+  // Direction._1_
+  1 : text;
+  // Direction.other
+  other;
+};
+
+service : {
+  // move
+  move : (point, direction) -> (account);
+}

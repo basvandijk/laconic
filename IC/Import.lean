@@ -43,7 +43,7 @@ import IC.Import.Keywords
 namespace IC.Import
 
 open Candid (FieldId Primitive Annotation hashFieldName)
-open Candid.Text (TypeExpression)
+open Candid.Text (TypeExpression lexNumber)
 
 /-! ## What the parser does not tell
 
@@ -53,7 +53,8 @@ structure Source where
   /-- The names in the file by their hashes. -/
   names : Std.HashMap FieldId String := {}
   /-- The comments before definitions, under `type`, before their fields and alternatives, under
-  `type.label`, and before the methods of the service, under `.method`. -/
+  `type.7` where 7 is the label or the hash of its name, and before the methods of the service, under
+  `.method`. -/
   docs : Std.HashMap String String := {}
 
 namespace Source
@@ -109,6 +110,8 @@ where
       if c.isWhitespace then go s p rest
       else if isWordStart c then
         word s p (String.ofList (c :: rest.takeWhile isWordRest)) false (rest.dropWhile isWordRest)
+      else if let .ok (.int label _, rest) := lexNumber false false (c :: rest) then
+        go (item s p (toString label)) (next p) rest
       else
         let p := { p with lineHasToken := true, comment := #[], afterType := false }
         match c with
@@ -119,16 +122,20 @@ where
   /-- A name, or a keyword unless it is quoted. -/
   word (s : Source) (p : Position) (name : String) (quoted : Bool) (rest : List Char) : Source :=
     let s := { s with names := s.names.insert (hashFieldName name) name }
-    let doc (key : String) : Source := if p.comment.isEmpty then s else { s with docs := s.docs.insertIfNew key ("\n".intercalate (unindent p.comment.toList)) }
     -- A comment is before `type`, not before the name after it.
-    let next := { p with lineHasToken := true, comment := #[], atItem := false, afterType := false }
     if p.afterType then
-      go (doc name) { next with definition? := some name } rest
-    else if p.depth == 0 && !quoted && name == "type" then go s { next with afterType := true, comment := p.comment } rest
-    else if p.depth == 0 && !quoted && name == "service" then go s { next with definition? := p.definition?.getD "" } rest
-    else match p.definition? with
-      | some definition => go (if p.atItem then doc s!"{definition}.{name}" else s) next rest
-      | none => go s next rest
+      go (doc s p name) { next p with definition? := some name } rest
+    else if p.depth == 0 && !quoted && name == "type" then go s { next p with afterType := true, comment := p.comment } rest
+    else if p.depth == 0 && !quoted && name == "service" then go s { next p with definition? := p.definition?.getD "" } rest
+    else go (item s p (if p.definition? == some "" then name else toString (hashFieldName name))) (next p) rest
+  /-- A field, an alternative or a method may begin here. -/
+  item (s : Source) (p : Position) (label : String) : Source :=
+    if p.atItem then doc s p s!"{p.definition?.getD ""}.{label}" else s
+  /-- Something that the comment before it belongs to. -/
+  doc (s : Source) (p : Position) (key : String) : Source :=
+    if p.comment.isEmpty then s else { s with docs := s.docs.insertIfNew key ("\n".intercalate (unindent p.comment.toList)) }
+  /-- After a name or a number. -/
+  next (p : Position) : Position := { p with lineHasToken := true, comment := #[], atItem := false, afterType := false }
   /-- Without the spaces that all lines begin with. -/
   unindent (lines : List String) : List String :=
     let indent (line : String) := (line.toList.takeWhile (· == ' ')).length
@@ -751,12 +758,9 @@ partial def code (level : Nat) : Code → String
 where
   parens (needed : Bool) (s : String) : String := if needed then s!"({s})" else s
 
-/-- The comment before a field or alternative. A number has a name if it stands for one. -/
+/-- The comment before a field or alternative. -/
 private def doc (d : Declaration) (member : String) : Option String := do
-  let name ← match Codec.Label.ofName member with
-    | .name name => some name
-    | .id n => p.source.names[n]?
-  p.source.docs[s!"{← d.origin?}.{name}"]?
+  p.source.docs[s!"{← d.origin?}.{(Codec.Label.ofName member).fieldId}"]?
 
 def deriving' (d : Declaration) : String :=
   let classes := if p.isStrange d then ["CandidType"] else ["CandidType", "Repr", "BEq", "Inhabited"]
