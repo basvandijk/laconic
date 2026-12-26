@@ -1,4 +1,9 @@
-# Laconic
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/laconic-dark.svg">
+    <img alt="Laconic" src="logo/laconic.svg" height="60">
+  </picture>
+</h1>
 
 A canister development kit for the [Internet Computer](https://internetcomputer.org) in [Lean
 4](https://lean-lang.org): write smart contracts in a functional language, and prove what they have to do.
