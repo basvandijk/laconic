@@ -184,6 +184,23 @@ partial def Code.inServices : Code → List String
   | function parameters result => parameters.flatMap inServices ++ result.inServices
   | _ => []
 
+/-- The types of the methods that a `service` in it has. -/
+partial def Code.signatures : Code → List Code
+  | service methods => methods.flatMap fun (_, _, type) => type :: type.signatures
+  | apply _ arguments => arguments.flatMap signatures
+  | tuple parts => parts.flatMap signatures
+  | function parameters result => parameters.flatMap signatures ++ result.signatures
+  | _ => []
+
+/-- How many types it consists of. `sizes` has this for declared types that count as more than one. For each of them Lean needs
+at most two instances to find that of `CandidType` for the whole, or that of a signature, and at most three for `BEq`. -/
+partial def Code.size (sizes : Std.HashMap String Nat) : Code → Nat
+  | declared name => sizes.getD name 1
+  | apply _ arguments => (arguments.map (·.size sizes)).sum + 1
+  | tuple parts => (parts.map (·.size sizes)).sum + 1
+  | function parameters result => (parameters.map (·.size sizes)).sum + result.size sizes + 1
+  | _ => 1
+
 /-- Puts what `f` makes of them in the place of declared types. -/
 partial def Code.map (f : String → Code) : Code → Code
   | declared name => f name
@@ -601,6 +618,18 @@ def leavesUniverseOpen (group : Group) : Bool :=
   | some item => !item.any (·.settlesUniverse isOwn)
   | none => false
 
+/-- If Lean needs more instances than this to find one, it gives up. That is the default of `synthInstance.maxSize`. -/
+def maxInstances : Nat := 128
+
+/-- The sizes of the types that are abbreviations, except for those of large functions. They get instances of their own, and so they
+count as one type in others, also in those of users. -/
+def abbreviationSizes (declarations : List Declaration) : Std.HashMap String Nat :=
+  declarations.foldl (init := {}) fun sizes d => match d.abbreviation? with
+    | none => sizes
+    | some type =>
+      let size := type.size sizes
+      if type matches .apply "MethodRef" _ && 2 * size > maxInstances then sizes else sizes.insert d.name size
+
 /-! ## Printing -/
 
 /-- Text for a comment, which it cannot end. -/
@@ -619,6 +648,7 @@ structure Printer where
   /-- A type that has no value, or that refers to one. Lean cannot derive everything for it. -/
   isStrange : Declaration → Bool
   isOption : Code → Bool
+  sizes : Std.HashMap String Nat
   /-- The namespace of the interface. -/
   root : Path
   scope : Scope
@@ -628,7 +658,7 @@ private def usedNames : List (String × String) :=
   ["Unit", "Bool", "Nat", "Int", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float", "String",
     "Empty", "ByteArray", "Option", "Array", "Except", "Repr", "BEq", "Inhabited"].map (fun x => (x, s!"_root_.{x}")) ++
   ["Reserved", "Principal", "MethodRef", "ServiceRef", "Args", "Call", "CandidType", "Signature", "remote"].map (fun x => (x, s!"_root_.IC.{x}")) ++
-  [("none", "_root_.Option.none")]
+  [("none", "_root_.Option.none"), ("inferInstance", "_root_.inferInstance")]
 
 namespace Printer
 variable (p : Printer)
@@ -696,10 +726,28 @@ def declaration (universe' : String) (d : Declaration) : String :=
     s!"{start}inductive {name}{universe'} where\n{String.join lines}{p.deriving' d}"
   | .abbreviation type => s!"{start}abbrev {name} := {p.code 0 type}\n"
 
+/-- What a command begins with in which Lean looks for `CandidType` for `types`, and also for `BEq` for `fields`. Where it reads the
+type of a service, it looks for the signatures of the methods. -/
+def limit (types : List Code) (fields : List Code := []) : String :=
+  let most (instances : Nat) (types : List Code) := (types.map (instances * ·.size p.sizes)).foldl max 0
+  let count := max (most 2 (types ++ (types ++ fields).flatMap (·.signatures))) (most 3 fields)
+  if count > maxInstances then s!"set_option synthInstance.maxSize {count.nextPowerOfTwo} in\n" else ""
+
+/-- The instance for the type of a large function, which has none of the `sizes`. -/
+def instance' (d : Declaration) : String := match d.abbreviation? with
+  | some type =>
+    if p.sizes.contains d.name then "" else
+    let p := { p with scope := p.scope.after [p.path d.name] }
+    s!"\n{p.limit [type]}instance : {p.builtin "CandidType"} {p.code 0 (.declared d.name)} := {p.builtin "inferInstance"}\n"
+  | none => ""
+
 def group (g : Group) : String :=
-  let p := { p with scope := p.scope.declaring (g.map fun (d : Declaration) => p.path d.name) }
-  let declarations := g.map (p.declaration (if leavesUniverseOpen g then " : Type" else ""))
-  if g.length > 1 then s!"mutual\n\n{"\n".intercalate declarations}\nend\n" else String.join declarations
+  let inside := { p with scope := p.scope.declaring (g.map fun (d : Declaration) => p.path d.name) }
+  let declarations := g.map (inside.declaration (if leavesUniverseOpen g then " : Type" else ""))
+  let limit := match g.map (·.abbreviation?) with
+    | [some type] => p.limit type.signatures
+    | _ => p.limit [] (fields := g.flatMap (·.body.codes))
+  limit ++ (if g.length > 1 then s!"mutual\n\n{"\n".intercalate declarations}\nend\n" else String.join declarations) ++ String.join (g.map p.instance')
 
 end Printer
 
@@ -822,7 +870,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let root := around ++ [name]
   let printer : Printer := {
     shadowed := fun x => inFull || names.contains x
-    reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100
+    reserved, source, isStrange := fun d => strange.contains d.name, isOption := isOption 100, sizes := abbreviationSizes all
     root, scope := { inside := root, declared := {root} } }
   -- Lean derives `Inhabited` for the types of a group one after the other, so none can need the value of a
   -- later one. It is not derived for strange types, which stay as they are.
@@ -841,7 +889,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     let printer := { printer with scope }
     -- A type or a method can have the name of the interface too. In full it does not matter what else has it.
     let self := if inFull then printer.qualified ("_root_" :: root) else printer.reference root
-    functions := functions ++ [s!"{docComment "" source.docs[s!".{method}"]?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
+    functions := functions ++ [s!"{printer.limit [type]}{docComment "" source.docs[s!".{method}"]?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
     scope := scope.after [root ++ [functionName method]]
   let namespace' := printer.identifier name
   let structure' := if service?.isNone then "" else

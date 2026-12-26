@@ -2,8 +2,8 @@
 Checks of `import_candid`, of the code that `lake exe ic import` writes, and of `IC.Management`: what
 they declare for a `.did` file has the types that the file has according to the reference implementation.
 
-This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3` and
-`Tests.Import.Names` use them, and the checks run when these are compiled.
+This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3`,
+`Tests.Import.Names` and `Tests.Import.Large` use them, and the checks run when these are compiled.
 -/
 import Lean
 import IC.Meta.Import
@@ -37,6 +37,9 @@ private def interfaceOf (file : TSyntax `str) : CommandElabM Candid.Did.Interfac
 private def closed (interface : Candid.Did.Interface) (slot : Candid.Slot) : ClosedType :=
   ⟨interface.table.raw.entries.map .ofComposite, slot⟩
 
+/-- For the comparison Lean may look for more instances than the imported code can count on. -/
+private def withLargeTypes (scope : Scope) : Scope := { scope with opts := Meta.synthInstance.maxSize.set scope.opts 1000 }
+
 /-- Compares functions with the methods in a file. `find` has the type of the function for a method,
 as that of a Lean function from arguments to a `Call`. Gives the numbers of methods that are the same,
 and of those that have no function. -/
@@ -57,7 +60,7 @@ private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interfa
     found := found + 1
   return (found, missing)
 
-elab "compare_import " name:ident file:str omitted:(num)? : command => do
+elab "compare_import " name:ident file:str omitted:(num)? : command => withScope withLargeTypes do
   let interface ← interfaceOf file
   let (text, files) ← read file
   let names := (← IO.ofExcept (IC.Import.generate name.getId.toString text files)).types
