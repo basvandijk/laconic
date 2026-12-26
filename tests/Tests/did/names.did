@@ -37,4 +37,7 @@ service : {
   name : () -> (text) query;
   transfer : (transfer, record { approval : approval }) -> (variant { Ok : blocks; Err : swap });
   several : (ledger, prices, choice, folder, entry) -> (visitor, walker);
+  // The structure for the canister has a constructor `mk`, so the function for this method cannot have that name. Nor can it be `mk'`.
+  mk : (nat) -> (text) query;
+  "mk'" : (text) -> (nat) query;
 }

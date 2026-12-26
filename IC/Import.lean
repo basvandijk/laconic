@@ -713,9 +713,13 @@ structure Output where
   /-- The types in the file, and their names in Lean, for those that are not left out. -/
   types : List (String × String)
 
-/-- The function for a method. The structure for the canister has a field and a constructor. -/
-def functionName (method : String) : String :=
-  if ["canister", "mk"].contains method || isGenerated method then method ++ "'" else method
+/-- The methods with the names of their functions. The structure for the canister has a field and a constructor, so the function for
+`mk` is `mk'`, or `mk''` if there is a method `mk'` too. -/
+def functionNames (methods : List String) : List (String × String) :=
+  let (renamed, kept) := methods.partition fun method => ["canister", "mk"].contains method || isGenerated method
+  renamed.foldl (init := kept.map fun method => (method, method)) fun names method =>
+    let primed := (List.range (methods.length + 1)).map fun n => method.pushn '\'' (n + 1)
+    (method, (primed.find? fun name => !names.any (·.2 == name)).getD method) :: names
 
 /-- The labels of records, which are variables in the types of the fields after them. -/
 private partial def recordLabels : TypeExpression → List FieldId
@@ -834,6 +838,8 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     types := types ++ [{ printer with scope := { scope with isVariable := labels.contains } }.group g]
     scope := scope.after (g.flatMap fun d => printer.path d.name :: d.body.members.map fun label => printer.path d.name ++ [label])
   let mut functions := []
+  let functionNames := functionNames (callable.map (·.1))
+  let functionName (method : String) := (functionNames.lookup method).getD method
   for (method, type) in callable do
     let type := match renamed type with
       | .function parameters result => .function parameters (.apply "Call" [result])

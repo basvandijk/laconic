@@ -71,7 +71,11 @@ elab "compare_import " name:ident file:str omitted:(num)? : command => do
     unless same actual.closed (closed interface slot) do throwErrorAt file "{candid}: {type} is another type"
     compared := compared + 1
   let (found, without) ← compareMethods file interface fun method => do
-    let some (Expr.forallE _ self type _) := ((← getEnv).find? (name ++ .mkSimple (IC.Import.functionName method))).map (·.type) | return none
+    -- The name can have apostrophes at the end, so this looks for the function that calls the method.
+    let env ← getEnv
+    let functions := (List.range 4).filterMap fun n => env.find? (name ++ .mkSimple (method.pushn '\'' n))
+    let some function := functions.find? fun f => f.value?.any fun value => (value.find? (· == .lit (.strVal method))).isSome | return none
+    let .forallE _ self type _ := function.type | return none
     unless self.isConstOf name do throwErrorAt file "the function for {method} is one of{indentExpr self}\nand not of the canister"
     return some type
   let expected := (omitted.map (·.getNat)).getD 0
