@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<path fill="#FFFFFF" d="M31 0H93L118.8 74H265.2L291 0H353L227 336H157ZM137.62 128L192 284L246.38 128Z"/>
+<defs>
+<linearGradient id="g154ff5d4-g6b1a91d3" gradientUnits="userSpaceOnUse" x1="244.55" y1="458.31" x2="300.28" y2="309.69"><stop offset="0" stop-color="#ED1E79"/><stop offset="0.2" stop-color="#ED2570"/><stop offset="0.4" stop-color="#EE325D"/><stop offset="0.6" stop-color="#F04640"/><stop offset="0.8" stop-color="#F1532D"/><stop offset="1" stop-color="#F15A24"/></linearGradient>
+<linearGradient id="g154ff5d4-gbfd9375a" gradientUnits="userSpaceOnUse" x1="125.29" y1="342.57" x2="210.65" y2="430.96"><stop offset="0" stop-color="#7440B8"/><stop offset="0.2" stop-color="#813CB1"/><stop offset="0.4" stop-color="#9C35A3"/><stop offset="0.6" stop-color="#C5298E"/><stop offset="0.8" stop-color="#E02280"/><stop offset="1" stop-color="#ED1E79"/></linearGradient>
+<linearGradient id="g154ff5d4-g0e190599" gradientUnits="userSpaceOnUse" x1="333.29" y1="336.12" x2="423.99" y2="430.04"><stop offset="0" stop-color="#F15A24"/><stop offset="0.2" stop-color="#F26427"/><stop offset="0.4" stop-color="#F4772C"/><stop offset="0.6" stop-color="#F89333"/><stop offset="0.8" stop-color="#FAA638"/><stop offset="1" stop-color="#FBB03B"/></linearGradient>
+</defs>
+<path fill="#29ABE2" d="M101.37 273.11A128 128 0 0 0 42.26 419.28L50.19 435.25C29.3 388.32 96.56 357.03 115.39 335.78A68 71 0 0 1 122.33 328.98Z"/>
+<path fill="#29ABE2" d="M505.59 406.23A128 128 0 0 1 272.44 454.11L272.42 384 303.71 386C308.05 397.57 318.02 424.18 338.08 440.29A68 71 0 0 0 386.95 454.58C420.65 450.72 503.26 451.17 505.45 388.4Z"/>
+<path fill="url(#g154ff5d4-g6b1a91d3)" d="M221.41 499.05A128 128 0 0 0 264.28 465.16C282.23 443.27 292.46 415.98 303.22 387.29C310.83 367.01 318.06 347.72 331.54 333.7A68 71 0 0 1 348.67 320.73L358.86 286.74 323.42 268.95A128 128 0 0 0 280.55 302.84C262.6 324.73 252.37 352.02 241.61 380.71C234.01 400.99 226.77 420.28 213.29 434.3A68 71 0 0 1 196.16 447.27L185.97 481.26Z"/>
+<path fill="url(#g154ff5d4-gbfd9375a)" d="M42.26 419.28A128 128 0 0 0 223.41 498.05L197.24 446.68A68 71 0 0 1 105.79 418.36A68 71 0 0 1 122.33 328.98C100.84 347.27 27.87 369.12 42.26 419.28Z"/>
+<path fill="url(#g154ff5d4-g0e190599)" d="M347.59 321.32A68 71 0 1 1 377.05 454.95C410.93 456.24 494.51 469.07 505.59 406.23A128 128 0 0 0 321.42 269.95Z"/>
+</svg>
