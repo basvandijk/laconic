@@ -12,6 +12,8 @@ open Lean Elab Command
 import_candid Commented from "../did/comments.did"
 compare_import Commented "../did/comments.did"
 check_text CommentedText "../did/comments.did"
+-- The type `outer` in this file is the canister itself.
+check_import CommentedService "../did/comments-service.did" 1
 
 /-- warning: this comment is left out: the file has no service, so `Outer.Plain` is only a namespace, and Lean has no comments for those -/
 #guard_msgs in
@@ -30,6 +32,6 @@ run_cmd
       `Direction.other, `move].map fun name => (root ++ name, some name.toString)
     checkComments [(root ++ `Point.y, none), (root ++ `Point._8_, none), (root ++ `Account.owner, none)]
   checkComments [(`Commented, some "The canister."), (`CommentedText, some "A canister with this interface."),
-    (`Outer.Plain.T, some "Nothing that a canister could implement.")]
+    (`Outer.Plain.T, some "Nothing that a canister could implement."), (`CommentedService.balance, some "balance"), (`CommentedService.burn, none)]
 
 end Tests.Import

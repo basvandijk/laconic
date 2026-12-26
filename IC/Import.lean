@@ -52,9 +52,8 @@ The parser of the reference implementation gives labels as numbers, and drops co
 structure Source where
   /-- The names in the file by their hashes. -/
   names : Std.HashMap FieldId String := {}
-  /-- The comments before definitions, under `type`, before their fields and alternatives, under
-  `type.7` where 7 is the label or the hash of its name, and before the methods of the service, under
-  `.method`. -/
+  /-- The comments before definitions, under `type`, and before their fields, alternatives and methods,
+  under `type.7` where 7 is the label or the hash of its name. Those in a `service : { … }` are under `.7`. -/
   docs : Std.HashMap String String := {}
 
 namespace Source
@@ -127,7 +126,7 @@ where
       go (doc s p name) { next p with definition? := some name } rest
     else if p.depth == 0 && !quoted && name == "type" then go s { next p with afterType := true, comment := p.comment } rest
     else if p.depth == 0 && !quoted && name == "service" then go s { next p with definition? := p.definition?.getD "" } rest
-    else go (item s p (if p.definition? == some "" then name else toString (hashFieldName name))) (next p) rest
+    else go (item s p (toString (hashFieldName name))) (next p) rest
   /-- A field, an alternative or a method may begin here. -/
   item (s : Source) (p : Position) (label : String) : Source :=
     if p.atItem then doc s p s!"{p.definition?.getD ""}.{label}" else s
@@ -840,12 +839,12 @@ private partial def recordLabels : TypeExpression → List FieldId
   | .service methods => methods.flatMap (recordLabels ·.2)
   | _ => []
 
-/-- The methods of a service type, which may be a name. -/
-private def methodsOf (definitions : List (String × TypeExpression)) : Nat → TypeExpression → Option (Option String × List (String × TypeExpression))
-  | _, .service methods => some (none, methods)
+/-- If the type is that of a service: the names that lead to its definition, and its methods. -/
+private def methodsOf (definitions : List (String × TypeExpression)) : Nat → TypeExpression → Option (List String × List (String × TypeExpression))
+  | _, .service methods => some ([], methods)
   | n + 1, .name name => do
-    let (_, methods) ← methodsOf definitions n (← definitions.lookup name)
-    return (some name, methods)
+    let (names, methods) ← methodsOf definitions n (← definitions.lookup name)
+    return (name :: names, methods)
   | _, _ => none
 
 /-- The code for the description `text`. `files` has the descriptions that it imports, by the paths
@@ -859,10 +858,10 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let source := (text :: files.map (·.2)).foldl Source.scan {}
   let definitions := description.definitions
   let service? := description.service.bind fun s => methodsOf definitions (definitions.length + 1) s.service
-  let methods := (service?.map (·.2)).getD []
+  let (serviceNames, methods) := service?.getD ([], [])
   let labels := (definitions.map (·.2) ++ methods.map (·.2)).flatMap recordLabels |>.filterMap (source.names[·]?)
   -- The type of the service itself is the structure `name`. It is a type of its own only if others refer to it.
-  let itself? := (service?.bind (·.1)).filter fun itself =>
+  let itself? := serviceNames.head?.filter fun itself =>
     !((definitions.filter (·.1 != itself)).map (·.2) ++ methods.map (·.2)).any fun t => (Candid.Did.typeNames t).contains itself
   let definitions := definitions.filter (some ·.1 != itself?)
   let taken := ("canister" :: "mk" :: methods.map (·.1) ++ labels).foldl (·.insert ·) ({} : Std.HashSet String)
@@ -951,7 +950,8 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     let printer := { printer with scope }
     -- A type or a method can have the name of the interface too. In full it does not matter what else has it.
     let self := if inFull then printer.qualified ("_root_" :: root) else printer.reference root
-    functions := functions ++ [s!"{printer.limit [type]}{docComment "" source.docs[s!".{method}"]?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
+    let comment? := source.docs[s!"{serviceNames.getLast?.getD ""}.{hashFieldName method}"]?
+    functions := functions ++ [s!"{printer.limit [type]}{docComment "" comment?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
     scope := scope.after [root ++ [functionName method]]
   let namespace' := printer.identifier name
   let structure' := if service?.isNone then "" else

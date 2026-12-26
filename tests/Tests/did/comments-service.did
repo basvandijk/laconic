@@ -1,0 +1,10 @@
+// The comments before the methods of a service, if two names lead to that. Each is the name of its method.
+
+type inner = service {
+  // balance
+  balance : (principal) -> (nat) query;
+  burn : (nat) -> ();
+};
+type outer = inner;
+
+service : (record { owner : principal }) -> outer
