@@ -17,6 +17,14 @@ type blocks = opt record { before : blocks; last : record { item : opt item; blo
 // Inside `Prices.Nat`, `Prices.Principal` and `Prices.Repr` these names are not those of Lean, or of this library.
 type prices = record { nat : record { nat : nat }; "principal" : record { nat : nat; owner : principal }; repr : record { option : opt nat } };
 
+// In Lean `_7_` is the number 7, and so is `_007_`. Fields and alternatives with these names cannot keep them.
+type seventh = variant { _007_ : nat; other };
+type numbered = record {
+  // This is not the number.
+  _7_ : opt nat;
+  7 : seventh;
+};
+
 // Lean calls the fields `Swap.From`, `Swap.To` and `Swap.FromValue`, so their types need other names. The type of `Token` needs
 // one too, and that cannot be the `TokenValue` that `token_value` has.
 type swap = record { From : record { Token : record { id : nat }; token_value : record { id : text } }; To : vec record { id : nat }; FromValue : nat };

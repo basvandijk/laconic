@@ -7,21 +7,11 @@ the type table at the head of a message (`header`, `table`), and the text of a `
 (`IC.Codec.Did`).
 -/
 import Candid.Wire
+import IC.Codec.Label
 
 namespace IC.Codec
 
-open _root_.Candid (Primitive Annotation Slot Composite FieldId RawTypeTable TypeTable hashFieldName)
-
-/-- The label of a record field or a variant's alternative: a name, or a number. -/
-inductive Label where
-  | name (text : String)
-  | id (n : FieldId)
-  deriving DecidableEq, Repr, Inhabited
-
-/-- What identifies the field in a message. -/
-def Label.fieldId : Label → FieldId
-  | .name text => hashFieldName text
-  | .id n => n
+open _root_.Candid (Primitive Annotation Slot Composite RawTypeTable TypeTable)
 
 /-- A Candid type. -/
 inductive Ty where

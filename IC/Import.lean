@@ -33,6 +33,7 @@ whose methods refer to them.
 -/
 import Std.Data.HashSet
 import Candid.Did.Check
+import IC.Codec.Label
 import IC.Import.Keywords
 
 namespace IC.Import
@@ -306,10 +307,11 @@ def primitive : Primitive → Code
   | .principal => .builtin "Principal"
 
 /-- The name of a label. One that is a number, or whose name cannot be used in Lean, is `_7_`: the
-number stands for the name in messages. -/
+number stands for the name in messages. A name that is like this in the file, such as `_7_`, cannot be
+used either, because it would stand for that number. -/
 def label (id : FieldId) : M String := do
   match (← read).source.names[id]? with
-  | some name => return if isNameable name && !isGenerated name then name else s!"_{id}_"
+  | some name => return if isNameable name && !isGenerated name && Codec.Label.ofName name matches .name _ then name else s!"_{id}_"
   | none => return s!"_{id}_"
 
 /-- Are these the labels 0, 1, …, and at least two? -/
@@ -669,8 +671,12 @@ partial def code (level : Nat) : Code → String
 where
   parens (needed : Bool) (s : String) : String := if needed then s!"({s})" else s
 
+/-- The comment before a field or alternative. A number has a name if it stands for one. -/
 private def doc (d : Declaration) (member : String) : Option String := do
-  p.source.docs[s!"{← d.origin?}.{member}"]?
+  let name ← match Codec.Label.ofName member with
+    | .name name => some name
+    | .id n => p.source.names[n]?
+  p.source.docs[s!"{← d.origin?}.{name}"]?
 
 def deriving' (d : Declaration) : String :=
   let classes := if p.isStrange d then ["CandidType"] else ["CandidType", "Repr", "BEq", "Inhabited"]

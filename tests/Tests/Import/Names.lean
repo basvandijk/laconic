@@ -9,6 +9,11 @@ check_text Tricky "../did/tricky.did" 4
 check_text Ledger "../did/names.did"
 check_text Mint "../did/names.did"
 
+-- The comment before the field `_7_` belongs to that, which is called after its hash, and not to the number 7.
+run_cmd do
+  let comments ← [`_4736615_, `_7_].mapM fun field => return (← Lean.findDocString? (← Lean.getEnv) (`Ledger.Numbered ++ field)).map (·.trimAscii.toString)
+  unless comments == [some "This is not the number.", none] do throwError "{comments}"
+
 namespace Tests.Import
 
 check_import Ledger "../did/names.did"
