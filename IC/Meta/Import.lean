@@ -22,9 +22,10 @@ open Lean Elab Command
 
 /-- `import_candid Name from "file.did"` declares the types of the interface in the file, in the
 namespace `Name`, and a structure `Name` for a canister with the interface, with functions that call
-its methods. As for other declarations, the name can have several parts. The file is found relative to
-this one. Lean does not notice when it changes: in a `lean_lib` of a `lakefile.toml`, `needs` can name
-it as an `input_file`. -/
+its methods. As for other declarations, the name can have several parts. A comment before the command
+is that of the structure. If the file has no service, there is only the namespace. The file is found
+relative to this one. Lean does not notice when it changes: in a `lean_lib` of a `lakefile.toml`,
+`needs` can name it as an `input_file`. -/
 syntax (name := importCandid) (docComment)? "import_candid " ident &" from " str : command
 
 /-- The same syntax with another place. -/
@@ -55,7 +56,8 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
   let input := Parser.mkInputContext s!"section\nopen scoped _root_.IC\n{output.text}end\n" path
   withScope ({ · with currNamespace := around, openDecls := [] }) do
     let mut state : Parser.ModuleParserState := {}
-    let mut first := true
+    -- The structure is the first declaration.
+    let mut first := output.hasStructure
     repeat
       let scope := (← get).scopes.head!
       let (command, state', messages) := Parser.parseCommand input
@@ -71,5 +73,7 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
       if command.isOfKind ``Parser.Command.declaration then first := false
       elabCommand command
   for (what, reason) in output.omitted do logWarningAt stx[4] m!"{what} is left out: {reason}"
+  if stx[0].getNumArgs > 0 && !output.hasStructure then
+    logWarningAt stx[0] m!"this comment is left out: the file has no service, so `{stx[2].getId}` is only a namespace, and Lean has no comments for those"
 
 end IC.Import
