@@ -21,4 +21,19 @@ check_import Outer.«my ledger» "../did/other.did"
 import_candid _root_.Outer.Ledger from "../did/other.did"
 example : _root_.Outer.Ledger → Nat → IC.Call Unit := _root_.Outer.Ledger.burn
 
+-- This library has an `Error` too, whose instance of `BEq` has the name of the one that Lean derives here.
+open IC in
+import_candid _root_.Error from "../did/other.did"
+example : _root_.Error → Nat → IC.Call Unit := _root_.Error.burn
+
+/-- error: `Task` has already been declared. Choose another name for the import, or one in a namespace, such as `Canisters.Task` -/
+#guard_msgs in
+import_candid _root_.Task from "../did/other.did"
+/-- error: `Tests.Import.Outer.«my ledger»` has already been declared. Choose another name for the import, or one in a namespace, such as `Canisters.«my ledger»` -/
+#guard_msgs in
+import_candid Outer.«my ledger» from "../did/other.did"
+-- This has no service, so its name is only that of a namespace.
+import_candid _root_.Task from "../did/types.did"
+example : _root_.Task.T := (7 : Nat)
+
 end Tests.Import

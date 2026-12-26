@@ -712,6 +712,8 @@ structure Output where
   omitted : List (String × String)
   /-- The types in the file, and their names in Lean, for those that are not left out. -/
   types : List (String × String)
+  /-- Does the code declare a structure with the name of the interface? Without a service that is only a namespace. -/
+  hasStructure : Bool
 
 /-- The function for a method. The structure for the canister has a field and a constructor. -/
 def functionName (method : String) : String :=
@@ -848,7 +850,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     s!"/-- A canister with this interface. -/\nstructure {namespace'} where\n  canister : {printer.builtin "Principal"}\n  deriving {", ".intercalate (["Repr", "BEq", "Inhabited"].map (printer.builtin ·))}\n\n"
   let notes := omitted.map fun (what, reason) => s!"-- Left out: {what}. {capitalized reason}.\n"
   let text := s!"{structure'}namespace {namespace'}\n\n{"\n".intercalate (types ++ functions)}{if notes.isEmpty then "" else "\n"}{String.join notes}\nend {namespace'}\n"
-  return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name) }
+  return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name), hasStructure := service?.isSome }
 
 /-- Reads a description, and those that it imports. -/
 partial def readFiles (file : System.FilePath) : IO (String × Candid.Did.Files) := do
