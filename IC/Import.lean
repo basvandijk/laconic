@@ -30,6 +30,10 @@ Lean has recursive structures and inductive types, but no recursive abbreviation
 Two kinds of types have no counterpart, and are left out, with what depends on them: those that
 consist of nothing but `opt`, `vec` and references to themselves, and those that contain a `service`
 whose methods refer to them.
+
+The results `(null)` and `()` both become `Unit`, for methods and for function types. The first would be
+`Args Unit` to be exact, but it is easier to use without that, and it makes no difference for a canister:
+each of the two types is a subtype of the other.
 -/
 import Std.Data.HashSet
 import Candid.Did.Check
