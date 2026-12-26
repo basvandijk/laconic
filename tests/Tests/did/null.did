@@ -1,0 +1,10 @@
+// Methods and functions that answer with the value `null`, and others that answer without a value. In Lean all of them give `Unit`.
+type nothing = null;
+type callback = func (nat) -> (null) query;
+
+service : {
+  one : () -> (null);
+  named : () -> (nothing) query;
+  none : () -> ();
+  subscribe : (callback) -> (callback);
+}
