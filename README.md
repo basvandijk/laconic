@@ -10,7 +10,7 @@ A Canister Development Kit for the [Internet Computer](https://internetcomputer.
 
 ```lean
 import IC
-open IC
+open IC (Query Update)
 
 /-- It keeps its value when the canister is upgraded. -/
 state count : Nat := 0

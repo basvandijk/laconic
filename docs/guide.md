@@ -70,7 +70,7 @@ with `git` and `rev`.
 
 ```lean
 import IC
-open IC
+open IC (Query Update)
 
 /-- The greeting's first word. -/
 state greeting : String := "Hello"
@@ -88,6 +88,11 @@ export_canister
 A query is answered by one node of the network, at once, and changes nothing. An update goes through
 consensus, which takes a second or two, and its changes last. `export_canister` stands at the end of the main
 file. It makes a canister of all methods in the file and in the modules that it imports.
+
+`open IC (Query Update)` lists the names that come from this library. The code in the other chapters has such
+lists too. A file needs only one, with all the names that it uses. A plain `open IC` makes all names in `IC`
+available. Commands such as `state`, attributes such as `@[query]` and functions that are called on a value,
+such as `greeting.get`, need no `open`.
 
 Now build it:
 
@@ -165,6 +170,8 @@ do:
 the state does not compile.
 
 ```lean
+open IC (Principal Query Update Write caller requireController requireCycles)
+
 state total : Nat := 0
 
 /-- What comes in the comment before a method is also in the interface. -/
@@ -195,8 +202,9 @@ def raise (n : Nat) : Write Unit := total.modify (· + n)
 A guard is `requireController`, `requireSigned` (anybody but the anonymous user), or a `Read Unit` of your own
 that throws an error if the caller may not do this.
 
-`IC.Api` has what a canister can ask the system: `caller`, `canisterSelf`, `time` (in nanoseconds since 1970),
-`cycleBalance`, `isController`, `environmentVariable?`, `print` for the canister's log, and more.
+`IC` also has what a canister can ask the system: `caller`, `canisterSelf`, `time` (in nanoseconds since 1970),
+`cycleBalance`, `isController`, `environmentVariable?`, `print` for the canister's log, and more, all in
+[Api.lean](../IC/Api.lean).
 
 ## Data
 
@@ -213,6 +221,8 @@ that throws an error if the caller may not do this.
 | `MethodRef .query (α → β)` | `func (α) -> (β) query` |
 
 ```lean
+open IC (CandidType)
+
 structure Profile where
   name : String
   /-- Left out by those who do not want to say. -/
@@ -265,6 +275,8 @@ costs](#limits-and-costs) says how to avoid it.
 `state` declares a variable of the canister. Between messages it keeps its value, and in upgrades as well.
 
 ```lean
+open IC (Principal Query Update caller requireSigned)
+
 state scores : Std.TreeMap Principal Nat := {}
 
 /-- Starts again at every upgrade. -/
@@ -291,6 +303,8 @@ not in the new type. To remove or rename a variable, say so with `former state`.
 `owner` has become `owners`:
 
 ```lean
+open IC (Init Principal)
+
 former state owner : Principal
 state owners : Array Principal := #[]
 
@@ -316,6 +330,8 @@ Three pieces of advice:
 There are three ways to say no, and they differ in what remains of the changes that the method has made.
 
 ```lean
+open IC (CandidType Principal Update caller fail reject)
+
 state balances : Std.TreeMap Principal Nat := {}
 
 inductive WithdrawError where
@@ -360,6 +376,8 @@ directory of the Lean file. This one, the interface of a standard for tokens, is
 [icrc1.did](../examples/icrc1.did).
 
 ```lean
+open IC (Principal Update await caller)
+
 import_candid Token from "icrc1.did"
 
 /-- What the caller has on a ledger with the standard ICRC-1. -/
@@ -386,6 +404,8 @@ instead. For a method or two, `remote` does without a description. It takes the 
 the function:
 
 ```lean
+open IC (Call Principal remote)
+
 def balanceOf (ledger : Principal) : Token.Account → Call Nat := remote ledger "icrc1_balance_of"
 ```
 
@@ -393,6 +413,8 @@ A `Call` is a value, and making one does nothing. `await` makes the call, and th
 the response is there. Several calls can be made at a time:
 
 ```lean
+open IC (Principal Update await awaitAll both)
+
 /-- Asks all ledgers at once. -/
 @[update] def balances (ledgers : Array Principal) (account : Token.Account) : Update (Array Nat) :=
   awaitAll (ledgers.map (balanceOf · account))
@@ -402,7 +424,7 @@ the response is there. Several calls can be made at a time:
 ```
 
 `await` throws an error if the call fails. `tryAwait` gives an `Except CallError α`, to look at what happened.
-`(someCall).withCycles n` sends cycles along. `send` makes a call and does not wait.
+`(someCall).withCycles n` sends cycles along. `(someCall).send` makes the call and does not wait.
 
 ### What happens at an `await`
 
@@ -420,6 +442,8 @@ the rules](https://docs.internetcomputer.org/references/message-execution-proper
 Here is a method that breaks rule 2, and one that heeds it.
 
 ```lean
+open IC (Principal Update await fail reject tryAwait)
+
 state stock : Nat := 100
 
 /-- WRONG: two calls at the same time can both see a stock of 1, and both sell it. -/
@@ -443,6 +467,8 @@ sale comes to nothing, whatever the reason. -/
 To keep one caller out while an earlier call of theirs is still being worked on, take a lock:
 
 ```lean
+open IC (Locks Principal Update await caller canisterSelf requireSigned)
+
 transient state locks : Locks Principal := {}
 
 @[update (guard := requireSigned)] def oneAtATime (ledger : Principal) : Update Nat := do
@@ -464,6 +490,8 @@ which nobody's tokens get lost or doubled.
 ## Timers and other hooks
 
 ```lean
+open IC (Async Init Inspect Principal Update caller hours minutes setTimer)
+
 state news : Array String := #[]
 state owner : Principal := default
 
@@ -495,7 +523,8 @@ makes canisters, asks web servers, signs, and gives randomness. Its methods are 
 ```lean
 import IC
 import Lean.Data.Json
-open IC Management
+open IC (Update await fail)
+open IC.Management (HttpRequestResult HttpTransformArgs httpRequest rawRand)
 
 /-- Every node gets its own response, and they have to agree. So this leaves out what differs, such as dates in the headers. -/
 @[query] def strip (args : HttpTransformArgs) : HttpRequestResult := { args.response with headers := #[] }
@@ -532,6 +561,8 @@ One node answers a query, and it could lie. A client that has to trust the answe
 update: then all nodes work it out, which takes a second or two. Or the answer comes with a proof:
 
 ```lean
+open IC (Certified CertifiedMap Principal Query Update caller certified fail)
+
 /-- The name of every user who has set one. -/
 certified state names : CertifiedMap Principal String := {}
 
@@ -651,6 +682,8 @@ witness shows all that it reads, except with `revealOnly`. (What the code makes 
 `at` finds the inner one, of which nothing is shown until you ask for one of its entries:
 
 ```lean
+open IC (Certified CertifiedMap Principal Query certified)
+
 /-- For every token the balances of its owners. -/
 certified state balances : CertifiedMap Principal (CertifiedMap Principal Nat) := {}
 /-- How often a balance has changed. -/
@@ -711,6 +744,8 @@ LEB128. For `none` and for an empty map there is nothing: clients cannot tell th
 For a type of your own you say what clients find:
 
 ```lean
+open IC (CandidType CertifiedMap Digest ToHashTree Update requireController)
+
 structure Document where
   type : String
   contents : ByteArray
@@ -801,6 +836,8 @@ limit belongs into stable memory, which has 500 GiB and stays where it is. It is
 are byte arrays that grow:
 
 ```lean
+open IC (Query Region Update region)
+
 def log : Region := region 0
 state length : Nat := 0
 
@@ -846,6 +883,8 @@ The logic of a canister can be ordinary Lean functions, about which you can prov
 their data, and methods apply them:
 
 ```lean
+open IC (CandidType Update)
+
 structure Auction where
   highest : Nat := 0
   bids : Nat := 0
@@ -940,6 +979,9 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
 
 ## When something is wrong
 
+- *Lean says that a function "has universe parameters", that a parameter "is implicit", or that a field
+  "contains universe level metavariables".* Probably a type, such as `Principal`, is missing in `open IC (…)`,
+  or its name is misspelled. Lean takes a name that it does not know for a variable, and does not say so.
 - *`lake exe ic build` says that Node.js could not be run.* It has to be in the `PATH`, in version 24 or
   newer.
 - *The build stops with "No such file or directory" for a file that exists, on NixOS.* The compiler's programs

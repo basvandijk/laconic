@@ -31,7 +31,9 @@ test('every chapter compiles, as a canister of its own', async () => {
   const all = ['README.md', 'docs/guide.md'].flatMap(file => chapters(read(file)).map(([title, code]) => [`${file}, ${title}`, code]));
   assert.ok(all.length > 9);
   await together(all.map(([title, code], i) => async () => {
-    const whole = code[0].startsWith('import IC') ? code.join('\n') : ['import IC\nopen IC\n', ...code, 'export_canister\n'].join('\n');
+    // In a section of its own a piece of code has only the names in its own `open IC (…)`, and not those in the lists before it.
+    const whole = code[0].startsWith('import IC') ? code.join('\n')
+      : ['import IC\n', ...code.map(piece => `section\n${piece}end\n`), 'export_canister\n'].join('\n');
     writeFileSync(join(path, `Chapter${i}.lean`), whole);
     // Nothing is to be reported, not even a warning.
     const report = await run(project, 'lake', 'env', 'lean', relative(project, join(path, `Chapter${i}.lean`))).catch(error => error.message);
