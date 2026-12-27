@@ -13,7 +13,7 @@ call the same method again. An error undoes only what was done since the last `a
 * `deposit` holds a lock for its user. A second call at the same time is refused.
 -/
 import IC
-open IC
+open IC (Init Locks Principal Query Read Update Write await both caller canisterSelf print requireSigned tryAwait)
 
 /-- A ledger. This makes types and functions of the interface in the file, such as
 `Token.icrc1_transfer`, `Token.TransferArgs` and `Token.TransferError`. -/

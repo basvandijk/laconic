@@ -7,7 +7,7 @@ for an update call instead, as here (`upgrade`). That takes a second or two, but
 subnet work it out, and no certificate is needed.
 -/
 import IC
-open IC
+open IC (CandidType Update minutes time)
 
 structure HttpRequest where
   method : String

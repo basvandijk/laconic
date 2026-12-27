@@ -7,7 +7,7 @@ or it does not compile, and `icrc1_transfer` can change the ledger only with the
 theorems after them say what a transfer does to each balance.
 -/
 import IC
-open IC
+open IC (CandidType Init Principal Query Read Update Write caller encodeCandid fail hours minutes time)
 
 /-! ## Accounts -/
 
@@ -245,6 +245,7 @@ def forgetOld (now : Nat) : Write Unit := recent.modify fun transfers => Id.run 
   -- Nothing is changed before all is checked: an error that is thrown here is an answer, so it does not undo changes.
   let fee := if source == minter || target == minter then 0 else s.fee
   if args.fee.any (· != fee) then throw (.BadFee fee)
+  -- `args(…)` is not the parameter `args`, but syntax of `IC`: the values of a message that has more than one.
   let identity := args.created_at_time.map fun created => (created, encodeCandid args(source, args))
   if let some (created, bytes) := identity then
     if created.toNat + window + drift < now then throw .TooOld

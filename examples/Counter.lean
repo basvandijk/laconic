@@ -2,7 +2,7 @@
 A counter: some state, methods that read and change it, and a timer.
 -/
 import IC
-open IC
+open IC (Async Query Update days fail requireController)
 
 /-- It keeps its value when the canister is upgraded. -/
 state count : Nat := 0
