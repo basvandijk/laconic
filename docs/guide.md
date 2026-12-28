@@ -53,6 +53,9 @@ leanprover/lean4:v4.35.0
 name = "greeter"
 defaultTargets = ["Main"]
 
+[leanOptions]
+relaxedAutoImplicit = false
+
 [[require]]
 name = "laconic"
 git = "https://github.com/basvandijk/laconic"
@@ -61,6 +64,9 @@ rev = "main"
 [[lean_lib]]
 name = "Main"
 ```
+
+With `relaxedAutoImplicit = false`, Lean reports a type that it does not know, such as a misspelled one.
+Otherwise it takes the name for a variable.
 
 Lake notes in `lake-manifest.json` which commit of the library it took, and stays with it until you run
 `lake update`. For a copy of the library on your own disk, write `path = "../laconic"` instead of the lines
@@ -899,7 +905,8 @@ def Auction.bid (auction : Auction) (amount : Nat) : Except BidError Auction :=
   else .ok { auction with highest := amount, bids := auction.bids + 1 }
 
 /-- The highest bid only grows. -/
-theorem Auction.bid_grows {a b : Auction} (h : a.bid amount = .ok b) : a.highest < b.highest := by
+theorem Auction.bid_grows {a b : Auction} {amount : Nat} (h : a.bid amount = .ok b) :
+    a.highest < b.highest := by
   unfold bid at h
   split at h
   · contradiction
@@ -979,9 +986,10 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
 
 ## When something is wrong
 
-- *Lean says that a field "contains universe level metavariables", or that a type "is not in `Type`".* Probably
-  the type of a field, such as `Principal`, is missing in `open IC (…)`, or its name is misspelled. Lean takes a
-  name that it does not know for a variable, and does not say so.
+- *Lean says "Unknown identifier".* Probably the name, such as `Principal`, is missing in `open IC (…)`, or
+  misspelled. If `lakefile.toml` lacks the option `relaxedAutoImplicit = false` (see [A first
+  canister](#a-first-canister)), Lean takes a type that it does not know for a variable. Then it says that a
+  field "contains universe level metavariables", or that a type "is not in `Type`".
 - *`lake exe ic build` says that Node.js could not be run.* It has to be in the `PATH`, in version 24 or
   newer.
 - *The build stops with "No such file or directory" for a file that exists, on NixOS.* The compiler's programs

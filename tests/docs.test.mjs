@@ -35,8 +35,8 @@ test('every chapter compiles, as a canister of its own', async () => {
     const whole = code[0].startsWith('import IC') ? code.join('\n')
       : ['import IC\n', ...code.map(piece => `section\n${piece}end\n`), 'export_canister\n'].join('\n');
     writeFileSync(join(path, `Chapter${i}.lean`), whole);
-    // Nothing is to be reported, not even a warning.
-    const report = await run(project, 'lake', 'env', 'lean', relative(project, join(path, `Chapter${i}.lean`))).catch(error => error.message);
+    // Nothing is to be reported, not even a warning. The option is that of the guide's lakefile.
+    const report = await run(project, 'lake', 'env', 'lean', '-DrelaxedAutoImplicit=false', relative(project, join(path, `Chapter${i}.lean`))).catch(error => error.message);
     if (report) problems.push(`${title}:\n${report}`);
   }));
   assert.equal(problems.join('\n'), '');
@@ -74,6 +74,10 @@ describe('canisters', { concurrency: true }, () => {
     await greeter.setGreeting('Good day');
     await greeter.upgrade();
     assert.equal(await greeter.greet('Lean'), 'Good day, Lean!');
+    // The option in the lakefile lets Lean name a type that it does not know.
+    const path = join(output, 'greeter');
+    writeFileSync(join(path, 'Main.lean'), main.replace('export_canister', 'structure User where\n  id : Principal\n\nexport_canister'));
+    await assert.rejects(run(path, 'lake', 'build'), /Unknown identifier `Principal`/);
   });
 
   test('a price from a web server, and dice', async () => {
