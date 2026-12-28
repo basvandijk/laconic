@@ -9,10 +9,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile, project, together, wasm64 } from './compile.mjs';
 
-const run = (program, args) => new Promise((resolve, reject) => {
-  const child = spawn(program, args, { cwd: project, stdio: 'inherit' });
+const run = (program, args, directory = '.') => new Promise((resolve, reject) => {
+  const child = spawn(program, args, { cwd: join(project, directory), stdio: 'inherit' });
   child.on('error', reject);
-  child.on('exit', status => status === 0 ? resolve() : reject(new Error(`${[program, ...args].slice(0, 3).join(' ')} failed`)));
+  child.on('exit', status => status === 0 ? resolve() : reject(new Error(`${[program, ...args].slice(0, 3).join(' ')} failed${directory === '.' ? '' : ` in ${directory}`}`)));
 });
 const lean = directory => readdirSync(join(project, directory)).filter(file => file.endsWith('.lean')).map(file => ({ directory, name: file.slice(0, -5) }));
 const phase = async (name, work) => {
@@ -21,14 +21,24 @@ const phase = async (name, work) => {
   console.log(`— ${name}: ${((Date.now() - start) / 1000).toFixed(0)} s`);
 };
 
+/** The versions of Lean and of the packages from other repositories that a package uses. */
+const versions = directory => {
+  const read = file => readFileSync(join(project, directory, file), 'utf8');
+  const packages = JSON.parse(read('lake-manifest.json')).packages.filter(({ type }) => type === 'git');
+  return [read('lean-toolchain').trim(), ...packages.map(({ name, rev }) => `${name} ${rev}`)].join(', ');
+};
+
 const chosen = process.argv.slice(2);
 const files = chosen.length ? chosen.map(name => `${name}.test.mjs`) : readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.mjs'));
 try {
   for (const file of files) if (!existsSync(join(import.meta.dirname, file))) throw new Error(`tests/node/${file} does not exist`);
   if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests/node');
+  for (const directory of ['tests', 'examples'])
+    if (versions(directory) !== versions('.')) throw new Error(`${directory} uses ${versions(directory)}, and the library ${versions('.')}. Run \`lake update\` in ${directory}`);
   await phase('Lean', async () => {
     // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
-    await run('lake', ['build', 'IC', 'ic', 'Tests', 'tests', 'TestCanisters', 'Examples']);
+    await run('lake', ['build', 'IC', 'ic']);
+    for (const directory of ['tests', 'examples']) await run('lake', ['build'], directory);
     await run('lake', ['test']);
   });
   const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');

@@ -1,0 +1,22 @@
+# A project like that of a user, but with the library from this repository.
+name = "examples"
+defaultTargets = ["Examples"]
+# Shared with the library. A project of your own does not need this line.
+packagesDir = "../.lake/packages"
+
+[leanOptions]
+relaxedAutoImplicit = false
+
+[[require]]
+name = "laconic"
+path = ".."
+
+[[lean_lib]]
+name = "Examples"
+roots = ["Counter", "Ledger", "Vault", "Guestbook"]
+needs = ["icrc1"]
+
+[[input_file]]
+name = "icrc1"
+path = "icrc1.did"
+text = true

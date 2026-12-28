@@ -51,14 +51,18 @@ test('every chapter compiles, as a canister of its own', async () => {
 });
 
 const guide = read('docs/guide.md');
-/** A project made as the guide says, with this main file, as a canister. */
-const install = async (name, main) => {
+/** A project made as the guide says, with this main file. */
+const make = (name, main) => {
   const [toolchain] = blocks(guide, ''), [lakefile] = blocks(guide, 'toml');
   assert.equal(toolchain, read('lean-toolchain'));
   // Not the library that is on GitHub, but this one.
   const published = 'git = "https://github.com/basvandijk/laconic"\nrev = "main"\n';
   assert.ok(lakefile.includes(published));
-  const path = directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../../.."\n'), 'Main.lean': main });
+  return directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../../.."\n'), 'Main.lean': main });
+};
+/** The same, as a canister. */
+const install = async (name, main) => {
+  const path = make(name, main);
   rmSync(join(path, 'build'), { recursive: true, force: true });
   await run(path, 'lake', 'exe', 'ic', 'build', ...options);
   return ic.deploy(await load(name, join(path, 'build/Main')));
@@ -86,6 +90,13 @@ describe('canisters', { concurrency: true }, () => {
     const path = join(output, 'greeter');
     writeFileSync(join(path, 'Main.lean'), main.replace('export_canister', 'structure User where\n  id : Principal\n\nexport_canister'));
     await assert.rejects(run(path, 'lake', 'build'), /Unknown identifier `Principal`/);
+  });
+
+  test('a project with modules that have the names of those in `tests` and `examples`', async () => {
+    const [[, [main]]] = chapters(guide), path = make('names', `import Types\nimport Counter\n${main}`), lakefile = join(path, 'lakefile.toml');
+    writeFileSync(lakefile, `${readFileSync(lakefile, 'utf8')}roots = ["Main", "Types", "Counter"]\n`);
+    for (const file of ['Types.lean', 'Counter.lean']) writeFileSync(join(path, file), '');
+    await run(path, 'lake', 'build');
   });
 
   test('a price from a web server, and dice', async () => {

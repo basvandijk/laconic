@@ -1,7 +1,7 @@
 import Tests.Basics
 import Tests.Certified
 
-/-- `lake test`, or `lake exe tests <seed> <rounds>` for other or more random data. -/
+/-- `lake test`, or `lake test -- <seed> <rounds>` for other or more random data. -/
 def main (args : List String) : IO UInt32 := do
   let seed := (args[0]?.bind (·.toNat?)).getD 1
   let rounds := (args[1]?.bind (·.toNat?)).getD 2000

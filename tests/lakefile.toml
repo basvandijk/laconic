@@ -1,0 +1,34 @@
+name = "tests"
+testDriver = "tests"
+defaultTargets = ["Tests", "Canisters"]
+# Shared with the library. `Tests/Import/Examples.lean` reads files of Candid there.
+packagesDir = "../.lake/packages"
+
+[[require]]
+name = "laconic"
+path = ".."
+
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]
+needs = ["did"]
+
+# Descriptions that the tests import.
+[[input_dir]]
+name = "did"
+path = "Tests/did"
+text = true
+filter.extension = ["did"]
+
+# `lake test`. Its main file belongs to the library too, so it needs the same: otherwise each of the
+# two would compile it again after the other.
+[[lean_exe]]
+name = "tests"
+root = "Tests.Main"
+needs = ["did"]
+
+# The canisters that the tests in `node` use.
+[[lean_lib]]
+name = "Canisters"
+srcDir = "canisters"
+roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "OddLedger", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "Unspecialized"]
