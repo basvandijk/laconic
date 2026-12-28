@@ -933,15 +933,15 @@ Functions without canister code can be tested where they stand, with `#guard` an
 whole there is [PocketIC](https://github.com/dfinity/pocketic), a small Internet Computer in one program, with
 libraries for JavaScript, Python and Rust. Install `build/Main/main.wasm.gz` in it, and call its methods.
 
-The tests of this library do so from JavaScript; [examples.test.mjs](../tests/examples.test.mjs) tests the
-examples. To run them:
+The tests of this library do so from JavaScript; [examples.test.mjs](../tests/node/examples.test.mjs) tests
+the examples. To run them:
 
 ```bash
-npm ci --prefix tests
+npm ci --prefix tests/node
 ```
 
 ```bash
-node tests/run.mjs
+node tests/node/run.mjs
 ```
 
 They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix develop` has it.

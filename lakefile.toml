@@ -28,7 +28,7 @@ path = "tests/Tests/did"
 text = true
 filter.extension = ["did"]
 
-# `lake test`: what can be tested without a canister. `tests/run.mjs` runs all tests.
+# `lake test`: what can be tested without a canister. `tests/node/run.mjs` runs all tests.
 [[lean_exe]]
 name = "tests"
 srcDir = "tests"

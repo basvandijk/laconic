@@ -88,16 +88,16 @@ gives a shell with the tools; without Nix, install elan, Node.js and
 `POCKET_IC_BIN`).
 
 ```bash
-npm ci --prefix tests
+npm ci --prefix tests/node
 ```
 
 ```bash
-node tests/run.mjs
+node tests/node/run.mjs
 ```
 
-runs all tests in about three minutes. `node tests/run.mjs calls` runs those in `tests/calls.test.mjs`, and
-`lake test` those that need no canister. GitHub [runs all tests](.github/workflows/tests.yml) for every pull
-request, on Linux, without Nix.
+runs all tests in about three minutes. `node tests/node/run.mjs calls` runs those in
+`tests/node/calls.test.mjs`, and `lake test` those that need no canister. GitHub
+[runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
 
 ## License
 

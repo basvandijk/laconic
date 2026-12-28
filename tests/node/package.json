@@ -1,6 +1,6 @@
 {
   "name": "laconic-tests",
-  "description": "Canister tests: `node tests/run.mjs` runs them in PocketIC",
+  "description": "Canister tests: `node tests/node/run.mjs` runs them in PocketIC",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",

@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-export const project = dirname(dirname(fileURLToPath(import.meta.url)));
-export const output = join(project, 'tests', 'build');
+export const project = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+export const output = join(project, 'tests', 'node', 'build');
 const execute = promisify(execFile);
 
 /** Do the canisters of the tests have 64-bit addresses? */

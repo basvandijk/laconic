@@ -65,5 +65,5 @@ jobs:
           chmod +x pocket-ic
           echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
 
-      - run: npm ci --prefix tests
-      - run: node tests/run.mjs
+      - run: npm ci --prefix tests/node
+      - run: node tests/node/run.mjs

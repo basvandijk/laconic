@@ -1,8 +1,8 @@
 // All tests.
-//   node tests/run.mjs              all
-//   node tests/run.mjs calls types  only tests/calls.test.mjs and tests/types.test.mjs
-//   WASM64=1 node tests/run.mjs     with canisters that have 64-bit addresses
-// They need Lean (elan), Node.js 24, the packages of `npm ci --prefix tests`, and PocketIC: the
+//   node tests/node/run.mjs              all
+//   node tests/node/run.mjs calls types  only calls.test.mjs and types.test.mjs
+//   WASM64=1 node tests/node/run.mjs     with canisters that have 64-bit addresses
+// They need Lean (elan), Node.js 24, the packages of `npm ci --prefix tests/node`, and PocketIC: the
 // program `pocket-ic` in the PATH, or the one that POCKET_IC_BIN names. `nix develop` has all but the packages.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -24,8 +24,8 @@ const phase = async (name, work) => {
 const chosen = process.argv.slice(2);
 const files = chosen.length ? chosen.map(name => `${name}.test.mjs`) : readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.mjs'));
 try {
-  for (const file of files) if (!existsSync(join(import.meta.dirname, file))) throw new Error(`tests/${file} does not exist`);
-  if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests');
+  for (const file of files) if (!existsSync(join(import.meta.dirname, file))) throw new Error(`tests/node/${file} does not exist`);
+  if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests/node');
   await phase('Lean', async () => {
     // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
     await run('lake', ['build', 'IC', 'ic', 'Tests', 'tests', 'TestCanisters', 'Examples']);
@@ -35,7 +35,7 @@ try {
   const canisters = [...lean('tests/canisters'), ...lean('examples')].filter(({ name }) => sources.includes(`'${name}'`))
     .flatMap(file => (sources.includes(`both('${file.name}')`) ? [false, true] : [wasm64]).map(wasm64 => ({ ...file, wasm64 })));
   await phase(`${canisters.length} canisters`, () => together(canisters.map(({ name, directory, wasm64 }) => () => compile(name, directory, { wasm64 }))));
-  await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests', file))]));
+  await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
 } catch (error) {
   console.error(`${error.message}`);
   process.exitCode = 1;

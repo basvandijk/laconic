@@ -1,9 +1,9 @@
-// The code in the documentation.
+// The documentation: its code and its links.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { output, project, together, wasm64 } from './compile.mjs';
 import { failure, load, replica } from './replica.mjs';
 
@@ -24,6 +24,14 @@ const directory = (name, files) => {
 };
 
 const ic = await replica(), options = wasm64 ? ['--wasm64'] : [];
+
+test('links to files in this repository lead somewhere', () => {
+  // `[…](file)`, and the pictures `src="file"`
+  const links = /(?:\[[^\]]*\]\(|\bsrc(?:set)?=")(?![a-z]+:|#)([^)#\s"]+)/g;
+  const missing = ['README.md', 'docs/design.md', 'docs/guide.md', 'lasm/docs/IC.md', 'logo/README.md'].flatMap(file => [...read(file).matchAll(links)]
+    .filter(([, link]) => !existsSync(join(project, dirname(file), link))).map(([, link]) => `${file}: ${link}`));
+  assert.deepEqual(missing, []);
+});
 
 test('every chapter compiles, as a canister of its own', async () => {
   const problems = [], path = directory('chapters', {});
@@ -50,7 +58,7 @@ const install = async (name, main) => {
   // Not the library that is on GitHub, but this one.
   const published = 'git = "https://github.com/basvandijk/laconic"\nrev = "main"\n';
   assert.ok(lakefile.includes(published));
-  const path = directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../.."\n'), 'Main.lean': main });
+  const path = directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../../.."\n'), 'Main.lean': main });
   rmSync(join(path, 'build'), { recursive: true, force: true });
   await run(path, 'lake', 'exe', 'ic', 'build', ...options);
   return ic.deploy(await load(name, join(path, 'build/Main')));

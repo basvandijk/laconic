@@ -158,7 +158,7 @@ runs, in a new message execution.
 
 This is what the library makes of the system's [properties of message
 execution](https://docs.internetcomputer.org/references/message-execution-properties/).
-[calls.test.mjs](../tests/calls.test.mjs) has the same numbers.
+[calls.test.mjs](../tests/node/calls.test.mjs) has the same numbers.
 
 | Property | In this library |
 | --- | --- |
@@ -193,7 +193,7 @@ stack. There are two remedies:
   that they get gives back the stack once in 250 times: it leaves the rest in a variable, and returns to where
   this part of the method was started. There the rest goes on, in the same message execution.
 
-[loops.test.mjs](../tests/loops.test.mjs) runs a million rounds of 24 kinds of loops.
+[loops.test.mjs](../tests/node/loops.test.mjs) runs a million rounds of 24 kinds of loops.
 
 Code that never waits can have the same problem. If a function has instances as arguments, as those have that
 write and read a `CandidType`, Lean makes a copy of it for each type with which it sees it used, and in these
@@ -202,9 +202,10 @@ rare: it happens in functions with `@[nospecialize]`, and if the compiler does n
 which one case distinction in it is enough. There everything that the standard library has made for any monad
 calls itself through closures, and `Array.foldl` belongs to that: 10,000 elements need more than the whole
 stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Codec/Encode.lean),
-or the loop is in a function without such arguments. [unspecialized.test.mjs](../tests/unspecialized.test.mjs)
-has 100,000 elements in each container. One limit is left: if a `HashMap` or `HashSet` is read there, no more
-than 12,288 of its keys can be in the same bucket, since Lean's `insert` takes stack for each of them.
+or the loop is in a function without such arguments.
+[unspecialized.test.mjs](../tests/node/unspecialized.test.mjs) has 100,000 elements in each container. One limit
+is left: if a `HashMap` or `HashSet` is read there, no more than 12,288 of its keys can be in the same bucket,
+since Lean's `insert` takes stack for each of them.
 
 What remains is the recursion that a program contains itself (see [What is missing](#what-is-missing)).
 
@@ -440,8 +441,8 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 
 ## Tests
 
-`node tests/run.mjs` runs all of them, and GitHub does so [for every pull request](../.github/workflows/tests.yml),
-on Linux.
+`node tests/node/run.mjs` runs all of them, and GitHub does so
+[for every pull request](../.github/workflows/tests.yml), on Linux.
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
@@ -452,7 +453,7 @@ on Linux.
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
   canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
   library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
-  64-bit addresses. [wasm64.test.mjs](../tests/wasm64.test.mjs) has both kinds: it fills their heaps, and
+  64-bit addresses. [wasm64.test.mjs](../tests/node/wasm64.test.mjs) has both kinds: it fills their heaps, and
   upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
   canister is built as it says, installed and upgraded.

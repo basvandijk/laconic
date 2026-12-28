@@ -1,5 +1,5 @@
 /.lake/
 /build/
-/tests/build/
+/tests/node/build/
 node_modules/
 /result
