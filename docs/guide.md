@@ -270,6 +270,10 @@ with nine, is refused before `tablesFor` runs, and the function can rely on what
 not a structure or an inductive type of its own there is `CandidType.via`, which represents it by another type
 and may refuse values. [Ledger.lean](../examples/Ledger.lean) uses it for subaccounts of 32 bytes.
 
+A structure that `extends` another one has it as a field, and not its fields: `structure Member extends Profile`
+becomes a record with the field `toProfile`. With `extends profile : Profile` that field is called `profile`. If
+the record is to have the fields of both side by side, write them all in `Member`.
+
 **Changing an interface.** Clients that know an older version of the interface can go on calling the canister
 if the new one only *adds*: methods, fields in results, `Option` fields in parameters. Lean can check this. If
 `v1.did` is the interface of the version that is in use, end the file with

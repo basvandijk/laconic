@@ -251,6 +251,21 @@ private def isType (α : Type) [CandidType α] (type : Ty) : Bool := same (Candi
 example : (decodeCandid (Nat × String) (encodeCandid (1, "a", true))).toOption = some (1, "a") := by native_decide
 example : (decodeCandid (Nat × String × Option Bool) (encodeCandid (1, "a"))).toOption = some (1, "a", none) := by native_decide
 
+/-! ## Structures that extend others -/
+
+private structure Base where
+  a : Nat
+  deriving CandidType
+private structure Extended extends Base where
+  b : Nat
+  deriving CandidType
+private structure Named extends base : Base where
+  b : Nat
+  deriving CandidType
+
+-- As the guide says, the other one is a field.
+#guard isType (Extended × Named) (tupleOf (["toBase", "base"].map fun name => .record [(.name name, .record [(.name "a", nat)]), (.name "b", nat)]))
+
 /-! ## Parameters that are not types -/
 
 private structure Callback (kind : MethodKind) where
