@@ -71,12 +71,14 @@ private def requireHashTree (type : TSyntax `term) : CommandElabM Unit := runTer
   let type? : Option Term := if stx[5].isNone then none else some ⟨stx[5][0][1]⟩
   let value? : Option (Bool × Term) := if stx[6].isNone then none else
     some (stx[6][0].getAtomVal.trimAscii.toString == ":=", ⟨stx[6][1]⟩)
-  -- The name under which it is saved is the full name of the declaration.
+  -- The name under which it is saved is the full name of the declaration, as Lean writes it. If that needs marks, as in
+  -- `«my names»`, they have to stay, because canisters have saved variables with them.
   let space ← getCurrNamespace
   let name := if (`_root_).isPrefixOf x.getId then x.getId.replacePrefix `_root_ .anonymous else space ++ x.getId
   let saved := Syntax.mkStrLit (toString name)
-  -- And that is its label, if it is certified and has no other.
-  let label? : Option StrLit := if stx[1].isNone then none else some ((stx[1][0][1].getOptional?.map (⟨·⟩)).getD saved)
+  -- And that is its label, if it is certified and has no other. But clients know nothing of the marks, so there it has none.
+  let label? : Option StrLit := if stx[1].isNone then none else
+    some ((stx[1][0][1].getOptional?.map (⟨·⟩)).getD (Syntax.mkStrLit (name.toString (escape := false))))
   let persistent := mkIdentFrom x (x.getId ++ `persistent)
   let register (value : Term) : CommandElabM Unit := do
     elabCommand (← `(/-- How upgrades treat this variable. -/ def $persistent : IC.Persistent := $value))

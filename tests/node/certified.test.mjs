@@ -161,6 +161,17 @@ test('a part of a value, in a map as well', async () => {
   assert.deepEqual([await balance('go', ada), await balance('go', alan), await balance('chess', alan), await balance('poker', ada)], [5n, 7n, undefined, undefined]);
 });
 
+test('the label of a variable is its name, without the marks that Lean needs around a space', async () => {
+  await setTime();
+  const c = await make();
+  const rules = async () => text(lookup(await verify(await c.rules(), c.where), ['house rules']));
+  assert.equal(await rules(), 'be kind');
+  await c.setRules('be brief');
+  assert.equal(await rules(), 'be brief');
+  await c.upgrade();
+  assert.equal(await rules(), 'be brief');
+});
+
 test('a loop that reads certified variables can have any number of rounds', async () => {
   const c = await make();
   await c.setScore('chess', 7, 1n);

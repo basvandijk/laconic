@@ -39,6 +39,13 @@ certified "last_block_hash" transient state lastHash : Option Digest := none
   for i in [0:n] do if i % 1000 == 0 then if (← scores.at "chess").isSome then found := found + 1
   return found
 
+/-- Its label is `house rules`: clients know nothing of the marks that Lean needs around such a name. -/
+certified state «house rules» : String := "be kind"
+@[update] def setRules (rules : String) : Update Unit := «house rules».set rules
+@[query] def rules : Query (Certified String) := certified «house rules».reveal
+-- But it is saved with the marks. Canisters that have saved a variable with such a name could not be upgraded otherwise.
+example : «house rules».persistent.name = "«house rules»" := rfl
+
 structure DataCertificate where
   certificate : ByteArray
   hash_tree : ByteArray

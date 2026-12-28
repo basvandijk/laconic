@@ -9,6 +9,7 @@ former state profiles
 former state ledger
 former state ledgers
 former state rings
+former state «house rules»
 
 @[update] def setName (name : String) : Update Unit := do names.modify (·.insert (← caller) name)
 @[query] def certificate : Query (Option ByteArray) := dataCertificate?
