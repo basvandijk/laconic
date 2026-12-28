@@ -123,11 +123,33 @@ private def valueOf? (context : Name) (τ : Expr) : MetaM (Option Expr) := do
   let some inst ← synthInstance? (← mkAppM ``Result #[τ, mkConst context, α]) | return none
   return some (← instantiateMVars ((← whnf (← inferType inst)).getAppArgs.back?.getD α))
 
+/-- What is wrong if this parameter is an implicit type. Lean also makes one of every type that it does not know. -/
+private def implicitType? (x : Expr) : MetaM (Option MessageData) := do
+  let decl ← x.fvarId!.getDecl
+  let name := decl.userName
+  unless decl.binderInfo.isImplicit && (← resolveGlobalName name (enableLog := false)).isEmpty do return none
+  for library in [`IC, `IC.Management] do
+    if let some info := (← getEnv).find? (library ++ name) then
+      -- A type with parameters is meant only if the name has arguments, as in `Certified Nat`. Then `x` is not a type itself.
+      if info.type.isSort == (← isType x) && (← isTypeFormerType info.type) then
+        return m!"the type `{name}` is not known here. `open {library} ({name})` makes it known"
+  unless ← isType x do return none
+  match checkValidAutoBoundImplicitName name (allowed := true) (relaxed := false) with
+  -- A single letter, such as `α`: the function is generic on purpose.
+  | .ok true => return m!"the parameter `{name}` is a type, so a message cannot have it"
+  -- Not a name from the file, but one that Lean has made up.
+  | .ok false => return none
+  | .error _ => return m!"the type `{name}` is not known here, so Lean takes it for an implicit parameter, which a message cannot have. Perhaps it is misspelled, or an `import` or `open` is missing"
+
 /-- Checks that the function can be what its attribute says, and else explains why not. -/
 def check (function : Name) (attr : String) (context : Name) (parameters : Bool) (result? : Option Expr) : MetaM Unit := do
   let info ← getConstInfo function
-  unless info.levelParams.isEmpty do throwError "`@[{attr}]`: the function has universe parameters, so it is not one function"
   withReducible <| forallTelescopeReducing info.type fun xs τ => do
+    -- This comes first, since most implicit types have a universe parameter.
+    if let some problem ← xs.findSomeM? implicitType? then throwError "`@[{attr}]`: {problem}"
+    -- As this shows the type, Lean leaves it out if it has already found an error in there, such as an unknown `Token.Acount`.
+    unless info.levelParams.isEmpty do
+      throwError "`@[{attr}]`: the function has the type{indentExpr info.type}\nwhich has universe parameters, so it is not one function"
     for x in xs do
       let decl ← x.fvarId!.getDecl
       let shown := decl.userName.eraseMacroScopes

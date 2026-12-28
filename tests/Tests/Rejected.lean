@@ -2,9 +2,39 @@
 Mistakes that Lean must find when it compiles a canister, and what it says to them.
 -/
 import IC
-open IC
 
 namespace Tests.Rejected
+
+/-! ## Types that are missing in `open IC (…)` -/
+
+section
+open IC (Init Query)
+
+/-- error: `@[query]`: the type `Principal` is not known here. `open IC (Principal)` makes it known -/
+#guard_msgs in
+@[query] def howMany (users : Array Principal) : Nat := users.size
+
+/-- error: `@[query]`: the type `Principal` is not known here. `open IC (Principal)` makes it known -/
+#guard_msgs in
+@[query] def nobody : Query (Option Principal) := return none
+
+/-- error: `@[canister_init]`: the type `Principal` is not known here. `open IC (Principal)` makes it known -/
+#guard_msgs in
+@[canister_init] def setup (_owner : Principal) : Init Unit := return ()
+
+-- Lean reports a type with parameters itself, but does not know where it is.
+/-- error: `@[query]`: the type `Certified` is not known here. `open IC (Certified)` makes it known -/
+#guard_msgs (substring := true) in
+@[query] def withParameters (_ : Certified Nat) : Nat := 1
+
+-- `IC.State` has a parameter, so it is not the type that is meant here.
+/-- error: `@[query]`: the type `State` is not known here, so Lean takes it for an implicit parameter, which a message cannot have. Perhaps it is misspelled, or an `import` or `open` is missing -/
+#guard_msgs in
+@[query] def anotherType (_ : State) : Nat := 1
+
+end
+
+open IC
 
 state counter : Nat := 0
 def other (p : Principal) : Nat → Call Nat := remote p "other"
@@ -94,6 +124,38 @@ which has no Candid type. `deriving CandidType` gives it one -/
 /-- error: `@[query]`: the parameter `n` is implicit, so a message cannot have it -/
 #guard_msgs in
 @[query] def implicit {n : Nat} (m : Nat) : Query Nat := return n + m
+
+/-- error: `@[query]`: the type `Strin` is not known here, so Lean takes it for an implicit parameter, which a message cannot have. Perhaps it is misspelled, or an `import` or `open` is missing -/
+#guard_msgs in
+@[query] def misspelled (text : Strin) : Query Nat := return 1
+
+/-- error: `@[query]`: the type `HttpHeader` is not known here. `open IC.Management (HttpHeader)` makes it known -/
+#guard_msgs in
+@[query] def ofManagement (headers : Array HttpHeader) : Query Nat := return headers.size
+
+-- Only Lean reports this.
+/-- error: Unknown identifier `Token.Acount` -/
+#guard_msgs in
+@[query] def misspelledInNamespace (_ : Token.Acount) : Query Nat := return 1
+
+/-- error: `@[query]`: the parameter `α` is a type, so a message cannot have it -/
+#guard_msgs in
+@[query] def generic {α : Type} (n : Nat) : Query Nat := return n
+
+/-- error: `@[query]`: the parameter `α` is a type, so a message cannot have it -/
+#guard_msgs in
+@[query] def genericInEveryUniverse (xs : Array α) : Query Nat := return xs.size
+
+-- This type is known, so it is a parameter on purpose.
+/-- error: `@[query]`: the parameter `Principal` is implicit, so a message cannot have it -/
+#guard_msgs in
+@[query] def genericInAKnownName {Principal : Type} (n : Nat) : Query Nat := return n
+
+/-- error: `@[query]`: the function has the type
+  PUnit → Query Nat
+which has universe parameters, so it is not one function -/
+#guard_msgs in
+@[query] def withUniverse (_ : PUnit) : Query Nat := return 1
 
 /-- error: `@[query]`: the parameter `x` is a proof, which a message cannot have. Check what it proves in the function, or use a type with a proof in it that derives `CandidType` -/
 #guard_msgs in

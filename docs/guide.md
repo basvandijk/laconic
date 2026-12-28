@@ -979,9 +979,9 @@ They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix devel
 
 ## When something is wrong
 
-- *Lean says that a function "has universe parameters", that a parameter "is implicit", or that a field
-  "contains universe level metavariables".* Probably a type, such as `Principal`, is missing in `open IC (…)`,
-  or its name is misspelled. Lean takes a name that it does not know for a variable, and does not say so.
+- *Lean says that a field "contains universe level metavariables", or that a type "is not in `Type`".* Probably
+  the type of a field, such as `Principal`, is missing in `open IC (…)`, or its name is misspelled. Lean takes a
+  name that it does not know for a variable, and does not say so.
 - *`lake exe ic build` says that Node.js could not be run.* It has to be in the `PATH`, in version 24 or
   newer.
 - *The build stops with "No such file or directory" for a file that exists, on NixOS.* The compiler's programs
