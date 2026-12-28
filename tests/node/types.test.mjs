@@ -148,6 +148,11 @@ test('parameters without a name, or with that of another one', async () => {
   assert.equal(await c.shadowed(1n, true, 5n), 5n);
 });
 
+test('a parameter whose name has a space, without the marks that Lean needs around it', async () => {
+  assert.match(program.did, /spaced : \("a b" : nat\) -> /);
+  await assert.rejects(c.pic.query(c.id, 'spaced', new Uint8Array(IDL.encode([IDL.Text], ['x']))), /arguments cannot be read: a b: /);
+});
+
 test('values that say nothing', async () => {
   assert.equal(await c.units(null, 'anything at all', 5n), 5n);
   assert.equal(await c.nothing(), undefined);

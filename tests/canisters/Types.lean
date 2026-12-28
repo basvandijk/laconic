@@ -75,6 +75,7 @@ structure Labels where
 @[query] def units (_ : Unit) (_ : Reserved) (x : Nat) : Nat := x
 set_option linter.unusedVariables false in
 @[query] def shadowed (x : Nat) (x : Bool) (y : Nat) : Nat := if x then y else 0
+@[query] def spaced («a b» : Nat) : Nat := «a b»
 @[query] def nothing : Unit := ()
 
 structure Known where

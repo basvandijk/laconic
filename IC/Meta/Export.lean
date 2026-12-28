@@ -114,7 +114,7 @@ initialize entries : SimplePersistentEnvExtension Entry (Array Entry) ←
 /-- The names of the function's parameters. One that is `_`, or that another one has too, is none. -/
 def parametersOf (function : Name) : MetaM (Array (Option String)) := do
   let names ← withReducible <| forallTelescopeReducing (← getConstInfo function).type fun xs _ => xs.mapM (·.fvarId!.getUserName)
-  return names.map fun name => if name.hasMacroScopes || names.count name > 1 then none else some (toString name)
+  return names.map fun name => if name.hasMacroScopes || names.count name > 1 then none else some (Derive.lastPart name)
 
 /-- The type of the value that code of the type `τ` computes in this context, if it can be there. -/
 private def valueOf? (context : Name) (τ : Expr) : MetaM (Option Expr) := do
