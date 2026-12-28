@@ -6,6 +6,7 @@ import Candid.Did.Check
 import IC.Certified
 import IC.Codec.Containers
 import IC.Codec.Did
+import IC.Entry
 import Tests.Codec
 import Tests.Same
 
@@ -48,6 +49,8 @@ private def isWritten [CandidArgs α] (a : α) (value : Candid.Value) : Bool :=
 #guard isWritten (principal! "em77e-bvlzu-aq") (.principal [0xab, 0xcd, 0x01])
 #guard isWritten (.ok 1 : Except String Nat) (.variant (Candid.hashFieldName "Ok") (.nat 1))
 #guard isWritten (.error "no" : Except String Nat) (.variant (Candid.hashFieldName "Err") (.text "no"))
+-- The arguments of a call are in the order of the parameters.
+#guard (Candid.decode ((remote .anonymous "m" : Nat → String → Call Unit) 1 "a").argument).toOption.any (·.values == [.nat 1, .text "a"])
 
 /-! ## Numbers -/
 
@@ -110,6 +113,7 @@ def anyNumbers (seed rounds : Nat) : IO Unit := do
 /-! ## Principals -/
 
 #guard Principal.anonymous.toText == "2vxsx-fae" && Principal.managementCanister.toText == "aaaaa-aa"
+#guard hex! "0aF9" == ⟨#[0x0a, 0xf9]⟩
 
 def principals : Gen (Option String) := do
   let bytes := (← times (← below 30) (below 256)).map (·.toUInt8)
@@ -177,6 +181,9 @@ structure Labels where
   _plain_ : Nat
   deriving CandidType
 
+-- The number of a label has 32 bits.
+#guard Label.ofName "_7_" == .id 7 && Label.ofName "_4294967296_" == .name "_4294967296_"
+
 inductive Kind where
   | «opt»
   | record (query : Bool) (vec : Option Kind)
@@ -198,9 +205,19 @@ def describe (types : List Ty) (kind : MethodKind) : String :=
   let parameters := types.zipIdx.map fun (t, i) => ([some "type", some "a b", none][i]?.getD (some s!"y{i}"), t)
   Interface.toDid { init := parameters, methods := [{ name := "the method", kind, parameters, results := types, doc? := some "What it does.\nAnd how */ // so." }] }
 
+/-- Types that are easily described as others. -/
+def corners : List Ty := [
+  -- Names in Lean that end alike, and one that is a type of Candid.
+  .named "A.T" [] fun _ => .prim .nat, .named "B.T" [] fun _ => .prim .text, .named "text" [] fun _ => .prim .nat,
+  -- Labels that cannot be left out, since they do not count up from 0.
+  .record [(.id 1, .prim .nat), (.id 0, .prim .text)], .record [(.id 1, .prim .nat), (.id 2, .prim .text)],
+  -- Two methods that differ only in their kind, and one whose name needs quotes.
+  .func [] [.prim .nat] [.query], .func [] [.prim .nat] [], .service [("a b", .func [] [] [])]]
+
 def descriptions : IO Unit := do
   for (name, types) in subjects.toList.map (fun s => (s.name, s.types)) ++
-      [("Tuple", CandidArgs.types (Args (Tuple × Nothing))), ("Labels", CandidArgs.types Labels), ("maps", CandidArgs.types (Args (Std.TreeMap Principal Labels × Std.HashSet Nat)))] do
+      [("Tuple", CandidArgs.types (Args (Tuple × Nothing))), ("Labels", CandidArgs.types Labels), ("maps", CandidArgs.types (Args (Std.TreeMap Principal Labels × Std.HashSet Nat))),
+       ("corners", corners)] do
     for kind in [MethodKind.query, .update, .compositeQuery] do
       let text := describe types kind
       match Candid.Did.checkDescriptionIn [] text with
@@ -209,6 +226,9 @@ def descriptions : IO Unit := do
         let expected := (Ty.service [("the method", .func types types kind.annotations)]).closed
         let actual : Option ClosedType := interface.service.map fun (_, slot) => ⟨interface.table.raw.entries.map .ofComposite, slot⟩
         unless actual.any (same expected) do throw (IO.userError s!"{name}: another interface is described by\n{text}")
+
+-- These words need quotes as names. The specification's parser takes `query` without them, but DFINITY's parser in Rust does not.
+#guard (Candid.Text.keywords ++ ["query", "oneway", "composite_query"]).all (!Did.isName ·)
 
 /-! ## Tuples -/
 
@@ -266,6 +286,10 @@ private def isRead (α : Type) [CandidArgs α] [CandidArgs β] (message : β) : 
 #guard refused (Option (Array Even × Nat)) (some (#[4, 5], 1)) == "0.0.[]: 5 is odd"
 #guard refused Interval (1, 2) != "accepted"
 #guard refused (Option Interval) (some ({ first := 1, last := 2, ordered := by decide } : Interval)) == "accepted"
+
+-- A field or a last argument that the sender leaves out is `none`, if its type is an `Option` or represented by one.
+#guard (CandidType.via (id : Option Nat → _) .ok).default? == some none
+#guard (readMessage (Export.argument (Option Nat) "b" 0) (encodeCandid ())).toOption == some none
 
 /-- Alternatives with nothing but a proof. -/
 private inductive Possible where
@@ -462,5 +486,7 @@ def containers : Gen (Option String) := do
 -- In nanoseconds, as the system counts.
 #guard [nanoseconds 1, microseconds 1, milliseconds 1, seconds 1, minutes 1, hours 1, days 1] ==
   [1, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000]
+-- In seconds: `boundedWait` waits for five minutes, if no other time is given.
+#guard (remote .anonymous "m" : Call Unit).boundedWait.wait == .bounded 300
 
 end Tests.Basics

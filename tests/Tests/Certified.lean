@@ -51,6 +51,7 @@ private def at_ (t : HashTree) (path : List String) : Lookup := t.lookup (path.m
 #guard at_ example₂ ["d"] == .found "morning".toUTF8
 #guard at_ example₂ ["e"] == .absent
 #guard at_ example₁ ["a"] == .error
+#guard at_ example₁ ["c"] == .absent
 
 /-! ## Encoding -/
 

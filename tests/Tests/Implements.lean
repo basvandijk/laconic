@@ -1,6 +1,6 @@
 /-
 `export_canister implements "….did"`: a canister that has the interface, by the rules of subtyping
-and not to the letter, and files that it does not implement.
+and not to the letter, and files that it does not implement. And who can read the interface.
 -/
 import IC
 open IC
@@ -54,5 +54,10 @@ The method `mint` has another type here: func (Mint) -> (variant { Ok : nat; Err
 export_canister implements "did/standard.did", "did/other.did"
 
 export_canister implements "did/standard.did"
+
+-- Everybody can read the interface, and not only the canister's controllers.
+/-- info: icp:public candid:service -/
+#guard_msgs in
+#eval show IO Unit from do for (name, _) in ← IC.Exported.metadata do IO.println name
 
 end Tests.Implements
