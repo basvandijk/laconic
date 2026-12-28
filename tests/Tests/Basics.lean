@@ -1,6 +1,6 @@
 /-
-The parts of the codec one by one, against dfinity's reference implementation: long numbers, the text
-of principals, subtyping, the text of `.did` files, and maps and sets.
+The parts of the codec one by one, against DFINITY's reference implementation: known values, long numbers, the
+text of principals, subtyping, the text of `.did` files, and maps and sets. And the units of time.
 -/
 import Candid.Did.Check
 import IC.Certified
@@ -20,6 +20,34 @@ def repeatedly (name : String) (seed rounds : Nat) (check : Gen (Option String))
     let (wrong?, g') := check.run g
     g := g'
     if let some wrong := wrong? then throw (IO.userError s!"{name}: {wrong}")
+
+/-! ## Known values
+
+The library reads the random messages of `Tests.Codec`, and then writes what it has read. If reading and writing have the same
+mistake, such as another order of the bytes, the two can cancel out. So here the specification reads what the library writes for
+known values. The bytes of each number differ, so that their order matters. -/
+
+/-- Is `a` written as `value`? -/
+private def isWritten [CandidArgs α] (a : α) (value : Candid.Value) : Bool :=
+  (Candid.decode (encodeCandid a)).toOption.any (·.values == [value])
+
+#guard isWritten true (.bool true) && isWritten false (.bool false)
+#guard isWritten (300 : Nat) (.nat 300) && isWritten (-300 : Int) (.int (-300))
+#guard isWritten (0x12 : UInt8) (.nat8 0x12)
+#guard isWritten (0x1234 : UInt16) (.nat16 0x1234)
+#guard isWritten (0x12345678 : UInt32) (.nat32 0x12345678)
+#guard isWritten (0x123456789abcdef0 : UInt64) (.nat64 0x123456789abcdef0)
+#guard isWritten (-0x12 : Int8) (.int8 (-0x12))
+#guard isWritten (-0x1234 : Int16) (.int16 (-0x1234))
+#guard isWritten (-0x12345678 : Int32) (.int32 (-0x12345678))
+#guard isWritten (-0x123456789abcdef0 : Int64) (.int64 (-0x123456789abcdef0))
+#guard isWritten (1.7 : Float32) (.float32 0x3fd9999a)
+#guard isWritten (-3.141592653589793 : Float) (.float64 0xc00921fb54442d18)
+#guard isWritten "héllo" (.text "héllo")
+#guard isWritten (hex! "0102") (.vec [.nat8 1, .nat8 2])
+#guard isWritten (principal! "em77e-bvlzu-aq") (.principal [0xab, 0xcd, 0x01])
+#guard isWritten (.ok 1 : Except String Nat) (.variant (Candid.hashFieldName "Ok") (.nat 1))
+#guard isWritten (.error "no" : Except String Nat) (.variant (Candid.hashFieldName "Err") (.text "no"))
 
 /-! ## Numbers -/
 
@@ -80,6 +108,8 @@ def anyNumbers (seed rounds : Nat) : IO Unit := do
 #guard [1000, -1000, 2 ^ 256 - 1, 2 ^ 256, -(2 ^ 300) - 1].map shown == ["1000", "-1000", toString (2 ^ 256 - 1), "about 2^256", "about -2^300"]
 
 /-! ## Principals -/
+
+#guard Principal.anonymous.toText == "2vxsx-fae" && Principal.managementCanister.toText == "aaaaa-aa"
 
 def principals : Gen (Option String) := do
   let bytes := (← times (← below 30) (below 256)).map (·.toUInt8)
@@ -426,5 +456,11 @@ def containers : Gen (Option String) := do
   unless (decodeCandid (Std.TreeMap Nat (Std.TreeMap Nat Nat)) (encodeCandid nested)).toOption.map (·.toList.map fun (k, m) => (k, m.toList)) == some ofMaps do
     return s!"{nested}: maps of maps"
   return none
+
+/-! ## Units of time -/
+
+-- In nanoseconds, as the system counts.
+#guard [nanoseconds 1, microseconds 1, milliseconds 1, seconds 1, minutes 1, hours 1, days 1] ==
+  [1, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000]
 
 end Tests.Basics

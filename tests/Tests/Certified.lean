@@ -65,11 +65,20 @@ private def at_ (t : HashTree) (path : List String) : Lookup := t.lookup (path.m
 -- What ICRC-3 wants: the index as in LEB128, and labels in the order of their bytes.
 #guard (HashTree.ofList [("last_block_index", toHashTree 300), ("last_block_hash", toHashTree (sha256 .empty))]).digest ==
   (HashTree.fork (label "last_block_hash" (.leaf (sha256 .empty))) (label "last_block_index" (.leaf (hex! "ac02")))).digest
+-- Clients have to know the label of a key, and the leaf of a value.
+#guard toLabel "é" == hex! "c3a9" && toHashTree "é" == .leaf (hex! "c3a9")
+#guard toLabel (principal! "em77e-bvlzu-aq") == hex! "abcd01" && toHashTree (principal! "em77e-bvlzu-aq") == .leaf (hex! "abcd01")
+#guard toLabel (Digest.of .empty) == sha256 .empty && toHashTree (Digest.of .empty) == .leaf (sha256 .empty)
 #guard toLabel (0x0102030405060708 : UInt64) == hex! "0102030405060708"
 #guard toLabel (0x01020304 : UInt32) == hex! "01020304"
+#guard toHashTree (10_000 : UInt64) == .leaf (hex! "904e") && toHashTree (10_000 : UInt32) == .leaf (hex! "904e")
 #guard toHashTree () == .leaf .empty
 #guard toHashTree (some 1) == .leaf (hex! "01")
 #guard toHashTree (none : Option Nat) == .empty
+#guard ToHashTree.candid.toHashTree 1 == .leaf (encodeCandid 1)
+-- In a message a hash is a blob.
+#guard encodeCandid (Digest.of .empty) == encodeCandid (sha256 .empty)
+#guard (decodeCandid Digest (encodeCandid (sha256 .empty))).toOption == some (Digest.of .empty)
 -- Maps in maps are trees in trees.
 #guard (toHashTree (CertifiedMap.ofList [("a", CertifiedMap.ofList [("b", "c")])])) == label "a" (label "b" (text "c"))
 -- A structure has a label for each field.

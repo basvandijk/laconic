@@ -447,8 +447,8 @@ on Linux.
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
   repository, for the standard ICRC-3 and for names that collide, the code that `lake exe ic import` writes,
   `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
-- *`lake test`*: the codec against the specification, with random data. `lake exe tests <seed> <rounds>` takes
-  other data, or more of it.
+- *`lake test`*: the codec against the specification, with random data and with known values.
+  `lake exe tests <seed> <rounds>` takes other random data, or more of it.
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
   canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
   library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
