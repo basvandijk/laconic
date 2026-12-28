@@ -251,6 +251,38 @@ private def isType (α : Type) [CandidType α] (type : Ty) : Bool := same (Candi
 example : (decodeCandid (Nat × String) (encodeCandid (1, "a", true))).toOption = some (1, "a") := by native_decide
 example : (decodeCandid (Nat × String × Option Bool) (encodeCandid (1, "a"))).toOption = some (1, "a", none) := by native_decide
 
+/-! ## Parameters that are not types -/
+
+private structure Callback (kind : MethodKind) where
+  method : MethodRef kind (Nat → Nat)
+  deriving CandidType, BEq
+
+private def callbacks : Callback .query × Option (Callback .update) := (⟨.anonymous, "a"⟩, some ⟨.anonymous, "b"⟩)
+
+-- What is in a type can depend on one. Then these are different types with the same name.
+#guard isType (Callback .query × Callback .update) (tupleOf ([.query, .update].map fun kind : MethodKind =>
+  .record [(.name "method", .func [nat] [nat] kind.annotations)]))
+#guard (CandidType.type (α := Callback .query × Callback .update × Callback .query)).toDid == "record { Callback; Basics_Callback; Callback }"
+-- If a message had the first of them for both, the option would be `none`.
+#guard (decodeCandid (Callback .query × Option (Callback .update)) (encodeCandid callbacks)).toOption == some callbacks
+
+private structure Digit (base : Nat) where
+  value : Nat
+  lt : value < base
+  deriving CandidType
+
+private structure Numeral (base : Nat) where
+  digits : Array (Digit base)
+  deriving CandidType
+
+private structure Index (κ : Type) [Ord κ] where
+  places : Std.TreeMap κ Nat
+  deriving CandidType
+
+-- If a parameter changes nothing there, it is one type.
+#guard (CandidType.type (α := Numeral 2 × Numeral 10)).toDid == "record { Numeral; Numeral }"
+#guard (CandidType.type (α := Index String × @Index String ⟨fun a b => compare b a⟩)).toDid == "record { Index_text; Index_text }"
+
 /-! ## Types that refuse values -/
 
 private structure Even where

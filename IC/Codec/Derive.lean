@@ -280,10 +280,17 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
   let targets ← names.mapM (target parameters)
   let binders : TSyntaxArray ``bracketedBinder := ((← liftTermElabM <| Deriving.mkImplicitBinders parameters)
     ++ (← liftTermElabM <| Deriving.mkInstImplicitBinders ``IC.CandidType info parameters)).map (⟨·⟩)
-  let arguments ← liftTermElabM <| forallTelescopeReducing info.type fun xs _ =>
+  let types ← liftTermElabM <| forallTelescopeReducing info.type fun xs _ =>
     (xs.zip parameters).filterMapM fun (x, name) => do return if (← inferType x).isSort then some name else none
-  let arguments : Term ← `([$[IC.CandidType.type (α := $(arguments.map mkIdent))],*])
-  let named (t : Target) (type : Term) : CommandElabM Term := `(IC.Codec.Ty.named $(quote t.info.name.toString) $arguments fun _ => $type)
+  let arguments : Term ← `([$[IC.CandidType.type (α := $(types.map mkIdent))],*])
+  let name (t : Target) : Term := quote t.info.name.toString
+  -- `Callback .query` and `Callback .update` have the same name and `arguments`. So if a parameter is not a type, a text of what
+  -- is in the types tells them apart. Where one of these types is in there again, the text has only its name.
+  let contents ← if types.size == parameters.size then `(none) else do
+    let text ← targets.foldrM (init := ← `(String.join [$[IC.Codec.Ty.key $(targets.map (·.type))],*])) fun t text =>
+      `(letI : IC.CandidType $t.lean := { (default : IC.CandidType $t.lean) with type := IC.Codec.Ty.named $(name t) [] fun _ => default }; $text)
+    `(some fun _ => $text)
+  let named (t : Target) (type : Term) : CommandElabM Term := `(IC.Codec.Ty.named $(name t) $arguments (fun _ => $type) $contents)
   unless names.size > 1 || info.isRec || info.isNested do
     -- The compiler sees into an instance. If these were not functions of their own, it would put the code for a type into
     -- that for each type around it, once for each time that it occurs there, and so on.

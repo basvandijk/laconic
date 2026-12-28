@@ -104,7 +104,7 @@ partial def collect (t : Ty) : StateM Names Unit := do
   | .record fs | .variant fs => fs.forM fun (_, t) => collect t
   | .func args rets _ => args.forM collect; rets.forM collect
   | .service ms => ms.forM fun (_, t) => collect t
-  | .named lean arguments body =>
+  | .named lean arguments body _ =>
     if (← get).ofKey.contains t.key then return
     arguments.forM collect
     modify fun names =>
@@ -154,7 +154,7 @@ partial def type : Ty → Format
   | .variant fs => block "variant" (variant fs none) false
   | .func args rets ann => "func " ++ signature (args.map (none, ·)) rets ann
   | .service ms => block "service" (ms.map fun (n, t) => f!"{name n} : " ++ method t) false
-  | t@(.named _ _ body) => match printer.names.ofKey[t.key]? with
+  | t@(.named _ _ body _) => match printer.names.ofKey[t.key]? with
     | some name => name
     | none => type (body ())
 
@@ -187,7 +187,7 @@ end
 
 /-- The definition of a type with a name. -/
 def definition (t : Ty) : Format := match t with
-  | .named lean _ body =>
+  | .named lean _ body _ =>
     let content := match body () with
       | .record fs => block "record" (printer.record fs lean) true
       | .variant fs => block "variant" (printer.variant fs lean) true

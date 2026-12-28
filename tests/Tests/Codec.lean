@@ -127,6 +127,18 @@ inductive Alternatives where
   | _11_ (_ : Reserved)
   deriving CandidType
 
+mutual
+/-- What is in it depends on `kind`, which is not a type. It also has itself in it, as a value and in the type of a method. -/
+structure Feed (kind : MethodKind) where
+  items : Array Nat
+  next : Option (Next kind)
+  deriving CandidType
+inductive Next (kind : MethodKind) where
+  | feed (_ : Feed kind)
+  | method (_ : MethodRef kind (Nat → Feed kind))
+  deriving CandidType
+end
+
 /-! ## The two decoders -/
 
 /-- What a decoder says of a message. -/
@@ -232,7 +244,8 @@ def subjects : Array Subject := maps ++ sets ++ #[
   subject "Tuple" (Nat × Option String × Bool × (Int × Unit) × Option Nat),
   subject "Empty" (Option Empty),
   subject "Pairs in pairs" (((((Reserved × Nat) × Unit) × Unit) × Option Unit) × Reserved),
-  subject "Pages" (Array Page) ]
+  subject "Pages" (Array Page),
+  subject "Feeds" (Args (Feed .query × Feed .update)) ]
 
 /-! ## Messages -/
 

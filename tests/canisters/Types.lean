@@ -83,6 +83,12 @@ structure Known where
   deriving CandidType
 @[query] def known (x : Known) : Nat := x.known
 
+/-- What is in it depends on a parameter that is not a type. -/
+structure Callback (kind : MethodKind) where
+  method : MethodRef kind (Nat → Nat)
+  deriving CandidType
+@[query] def callbacks (x : Callback .query) (y : Callback .update) : Args (Callback .query × Callback .update) := args(x, y)
+
 /-- Values that can be in one another as often as the sender likes. -/
 structure Nest where
   inside : Array Nest
