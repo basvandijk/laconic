@@ -1,8 +1,8 @@
 import IC
 open IC Management
 
-/-! The functions for the management canister, each called for real. Most methods just pass on what
-they get, so that the tests see what the system says, after Lean has read and written it. -/
+/-! The functions for the management canister. The tests call nearly all of them for real. Most methods
+just pass on what they get, so that the tests see what the system says, after Lean has read and written it. -/
 
 /-! ## The examples in the documentation of `IC.Management` -/
 

@@ -1,6 +1,7 @@
 /-
 Checks of `import_candid`, of the code that `lake exe ic import` writes, and of `IC.Management`: what
 they declare for a `.did` file has the types that the file has according to the reference implementation.
+And each function of `IC.Management` calls the method that it is named after.
 
 This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3`,
 `Tests.Import.Names`, `Tests.Import.Large` and `Tests.Import.Comments` use them, and the checks run when
@@ -118,13 +119,20 @@ macro_rules
   | `(check_text $name $file $[$omitted]?) => `(import_text $name $file
       compare_import $name $file $[$omitted]?)
 
+/-- The name of the method that a function calls. -/
+private def methodOf (function : ConstantInfo) : MetaM Expr := forallTelescopeReducing function.type fun args _ =>
+  withTransparency .all do whnf (← mkAppM ``Call.method #[mkAppN (mkConst function.name) args])
+
 /-- `check_functions Name "file.did" n` compares the functions in a namespace with the methods of the
-file. The function for `raw_rand` is `rawRand`. There is none for `n` of the methods. -/
+file: `rawRand` must have the type of `raw_rand`, and call it. `n` of the methods have no function. -/
 elab "check_functions " name:ident file:str omitted:num : command => do
   let interface ← interfaceOf file
   let (found, missing) ← compareMethods file interface fun method => do
     let function := (IC.Import.typeName method).decapitalize
-    return ((← getEnv).find? (name.getId ++ .mkSimple function)).map (·.type)
+    let some info := (← getEnv).find? (name.getId ++ .mkSimple function) | return none
+    let called ← liftTermElabM (methodOf info)
+    unless called == mkStrLit method do throwErrorAt file "`{function}` calls {called}, and not {mkStrLit method}"
+    return info.type
   unless missing == omitted.getNat do throwErrorAt file "{missing} methods have no function, and not {omitted.getNat}"
   if found == 0 then throwErrorAt file "nothing was compared"
 
