@@ -2,11 +2,13 @@
 //   node tests/node/run.mjs              all
 //   node tests/node/run.mjs calls types  only calls.test.mjs and types.test.mjs
 //   WASM64=1 node tests/node/run.mjs     with canisters that have 64-bit addresses
-// They need Lean (elan), Node.js 24, the packages of `npm ci --prefix tests/node`, and PocketIC: the
-// program `pocket-ic` in the PATH, or the one that POCKET_IC_BIN names. `nix develop` has all but the packages.
-import { spawn } from 'node:child_process';
+// They need Lean (elan), Node.js 24, and the packages of `npm ci --prefix tests/node`. `nix develop` has
+// all but the packages. PocketIC is installed the first time, unless a `pocket-ic` of version 16 is in the
+// PATH, or POCKET_IC_BIN names another program.
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { install } from '../../pocket-ic/install.mjs';
 import { project, target, wasm64 } from './compile.mjs';
 
 const run = (program, args, directory = '.') => new Promise((resolve, reject) => {
@@ -28,6 +30,16 @@ const versions = directory => {
   return [read('lean-toolchain').trim(), ...packages.map(({ name, rev }) => `${name} ${rev}`)].join(', ');
 };
 
+/** PocketIC, which is installed if there is none. The first number of the version stands for the interface. */
+const pocketIc = async () => {
+  const named = process.env.POCKET_IC_BIN;
+  // The tests run in other folders.
+  if (named) return named.includes('/') ? resolve(named) : named;
+  const release = JSON.parse(readFileSync(join(project, 'pocket-ic/release.json'), 'utf8'));
+  const found = spawnSync('pocket-ic', ['--version'], { encoding: 'utf8' }).stdout ?? '';
+  return found.startsWith(`pocket-ic-server ${release.version.split('.')[0]}.`) ? 'pocket-ic' : install(release);
+};
+
 const chosen = process.argv.slice(2);
 const files = chosen.length ? chosen.map(name => `${name}.test.mjs`) : readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.mjs'));
 try {
@@ -35,6 +47,7 @@ try {
   if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests/node');
   for (const directory of ['tests', 'examples'])
     if (versions(directory) !== versions('.')) throw new Error(`${directory} uses ${versions(directory)}, and the library ${versions('.')}. Run \`lake update\` in ${directory}`);
+  process.env.POCKET_IC_BIN = await pocketIc();
   await phase('Lean', async () => {
     // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
     await run('lake', ['build', 'IC', 'ic']);

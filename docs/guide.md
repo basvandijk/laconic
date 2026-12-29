@@ -970,7 +970,8 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-They need `pocket-ic` in the `PATH`, or its place in `POCKET_IC_BIN`; `nix develop` has it.
+The first time they install PocketIC in `~/.cache/laconic`, a download of 50 MB. They take your own if a
+`pocket-ic` of version 16 is in the `PATH`, or if `POCKET_IC_BIN` names one.
 
 ## Limits and costs
 

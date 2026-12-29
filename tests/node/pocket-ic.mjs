@@ -40,7 +40,7 @@ export async function startServer({ binary = process.env.POCKET_IC_BIN || 'pocke
   for (let i = 0; !port; i++) {
     if (failure || server.exitCode !== null || i > 1000) {
       close();
-      throw new Error(failure ? `PocketIC did not start (${failure.message}). Put pocket-ic in the PATH, or its place in POCKET_IC_BIN; nix develop does it`
+      throw new Error(failure ? `PocketIC did not start (${failure.message}). Put pocket-ic in the PATH, or its place in POCKET_IC_BIN; nix develop does it, and tests/node/run.mjs installs it`
         : `PocketIC did not start:\n${errors}`);
     }
     await sleep(10);

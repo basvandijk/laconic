@@ -85,9 +85,7 @@ change. It has not been on the real network yet, and there has been no audit.
 nix develop
 ```
 
-gives a shell with the tools; without Nix, install elan, Node.js and
-[PocketIC](https://github.com/dfinity/pocketic/releases) (as `pocket-ic` in the `PATH`, or named by
-`POCKET_IC_BIN`).
+gives a shell with the tools. Without Nix, install elan and Node.js. Then
 
 ```bash
 npm ci --prefix tests/node
@@ -97,9 +95,11 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-runs all tests: in about four minutes, and in less than one if nothing has changed.
-`node tests/node/run.mjs calls` runs those in `tests/node/calls.test.mjs`, and `lake test` those that need no
-canister. GitHub [runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
+runs all tests: in about four minutes, and in less than one if nothing has changed. The first time it also
+installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a `pocket-ic` of
+version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `node tests/node/run.mjs calls` runs those in
+`tests/node/calls.test.mjs`, and `lake test` those that need no canister. GitHub
+[runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
 
 ```bash
 node site/build.mjs

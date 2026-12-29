@@ -39,6 +39,15 @@ test('links to files in this repository lead somewhere', () => {
   assert.deepEqual(missing, []);
 });
 
+test('they name the version of PocketIC that the tests take', () => {
+  const [number] = JSON.parse(read('pocket-ic/release.json')).version.split('.');
+  for (const file of ['README.md', 'docs/guide.md', 'tests/node/run.mjs']) {
+    // Lines, also those of a comment, can end anywhere.
+    const text = read(file).replaceAll(/\n(\/\/ )?/g, ' ');
+    assert.ok(text.includes(`a \`pocket-ic\` of version ${number} is in the`), file);
+  }
+});
+
 test('every chapter compiles, as a canister of its own', async () => {
   const problems = [], path = directory('chapters', {});
   copyFileSync(join(project, 'examples/icrc1.did'), join(path, 'icrc1.did'));
