@@ -188,24 +188,41 @@ def outcalls (server : Server) (management : ByteArray) : IO Unit := do
     check (pic.await sent) { status := 201, headers := #[], body := hex! "00ff" ++ "!".toUTF8 }
     -- The log of a canister is a query that not everybody may make.
     check (pic.query (Management.fetchCanisterLogs { canister_id := c }) alice) { canister_log_records := #[] }
+    -- One node gets a response that is not too large, and the others agree that theirs is.
+    let sent ← pic.submit (fetch c "https://example.com/")
+    pic.answer (← outcall pic) (#[.reply] ++ .replicate (subnet.nodes - 1) (.reply ⟨.replicate 2001 0⟩))
+    checkError "Http body exceeds size limit of 2000 bytes." (pic.await sent)
   -- No ledger is there, but its id is free. The other id is of a subnet that PocketIC has to add.
   for id in [principal! "ryjl3-tyaaa-aaaaa-aaaba-cai", principal! "mxzaz-hqaaa-aaaar-qaada-cai"] do check (pic.createCanister (id? := some id)) id
   pic.delete
 
-/-- A request by one node, its response and its error, and one whose responses can differ. -/
+/-- A request by one node, its response and its errors, and one whose responses can differ. -/
 def responses (server : Server) (management : ByteArray) : IO Unit := do
   let pic ← PocketIC.new server { betaFeatures := true }
   let c ← deploy pic management
   let url := "https://example.com/"
-  let args := { url, method := .post, headers := #[{ name := "a", value := "b" }], body := some "c".toUTF8, is_replicated := some false }
+  let args := { url, method := .post, headers := #[{ name := "a", value := "b" }], body := some "c".toUTF8, max_response_bytes := some 2000, is_replicated := some false }
   for (response, expected) in [
       (.reply "d".toUTF8 404 #[("e", "f")], .ok { status := 404, headers := #[{ name := "e", value := "f" }], body := "d".toUTF8 }),
-      (.reject "no connection", .error "the call was rejected (SYS_TRANSIENT): no connection")] do
+      (.reject "no connection", .error "the call was rejected (SYS_TRANSIENT): no connection"),
+      -- The canister takes 2000 bytes. PocketIC would not mind one more, and fail with many more.
+      (.reply ⟨.replicate 1998 0⟩ 200 #[("e", "f")], .ok { status := 200, headers := #[{ name := "e", value := "f" }], body := ⟨.replicate 1998 0⟩ }),
+      (.reply ⟨.replicate 1999 0⟩ 200 #[("e", "f")], .error "the call was rejected (SYS_FATAL): Http body exceeds size limit of 2000 bytes."),
+      (.reply ⟨.replicate 100_000 0⟩, .error "the call was rejected (SYS_FATAL): Http body exceeds size limit of 2000 bytes."),
+      (.reply (headers := #[("e", "".pushn 'f' 2000)]), .error "the call was rejected (SYS_FATAL): Header size exceeds specified response size limit 2000")] do
     let sent ← pic.submit (request c args 60)
     let request ← outcall pic
     check (return (request.url, request.method, request.headers, request.body, request.replication)) (url, "POST", #[("a", "b")], "c".toUTF8, .single)
     checkError "an answer needs a response" (pic.answer request #[])
     pic.answer request #[response]
+    check (return (← pic.await sent).1) expected
+    checkError "the canister does not wait for an answer to POST https://example.com/ any more" (pic.answer request #[response])
+  -- Without `max_response_bytes` it is 2 MB.
+  for (size, expected) in [
+      (2_000_000, .ok { status := 200, headers := #[], body := ⟨.replicate 2_000_000 0⟩ }),
+      (2_000_001, .error "the call was rejected (SYS_FATAL): Http body exceeds size limit of 2000000 bytes.")] do
+    let sent ← pic.submit (request c { args with max_response_bytes := none } 60)
+    pic.answer (← outcall pic) #[.reply ⟨.replicate size 0⟩]
     check (return (← pic.await sent).1) expected
   let sent ← pic.submit (flexible c { url, replication := some { total_requests := 10, min_responses := 3, max_responses := 7 } })
   let request ← outcall pic
@@ -287,10 +304,13 @@ def checkGone (directory : System.FilePath) (group : UInt32) : IO Unit :=
     let running := (processes.splitOn "\n").any fun line => line.trimAscii.startsWith s!"{group} " && !line.contains 'Z'
     return !running && !(← directory.pathExists)
 
-/-- Does something with an instance, but does not wait longer than so many milliseconds, or up to a second more. -/
-def within (limit : Nat) (pic : PocketIC) (act : PocketIC → IO α) : IO α := do
+/-- Fails if this takes longer than so many milliseconds, or up to a second more. -/
+def limited (limit : Nat) (act : (String → IO Unit) → IO α) : IO α := do
   let start ← IO.monoMsNow
-  act { pic with whileWaiting := fun operation => do if (← IO.monoMsNow) > start + limit then fail s!"it hangs at {operation}" }
+  act fun operation => do if (← IO.monoMsNow) > start + limit then fail s!"it hangs at {operation}"
+
+/-- The same for what one does with an instance. -/
+def within (limit : Nat) (pic : PocketIC) (act : PocketIC → IO α) : IO α := limited limit fun whileWaiting => act { pic with whileWaiting }
 
 /-- If the server hangs, somebody has to notice, also while a large message is on its way. -/
 def hangs (counter : ByteArray) : IO Unit := do
@@ -301,10 +321,16 @@ def hangs (counter : ByteArray) : IO Unit := do
   if (← (server.directory / "state").readDir).isEmpty then fail "the state of the instance is somewhere else"
   -- Without this the server would end after a minute without requests.
   signal server "0" "ttl 2592000"
+  -- What `new` is given is not only for `new`.
+  let isOver ← IO.mkRef false
+  let other ← PocketIC.new server (whileWaiting := fun operation => do if ← isOver.get then fail s!"it is over at {operation}")
+  isOver.set true
+  checkError "it is over at /update/tick" other.tick
   freeze server
   checkError "it hangs at /update/submit_ingress_message" (within 500 pic (·.update (add c 5)))
   checkError "it hangs at /update/submit_ingress_message" (within 500 pic (·.update (put c ⟨.replicate 20_000_000 0⟩)))
   checkError "it hangs at /http_gateway" (within 500 pic (·.openGateway))
+  checkError "it hangs at /instances" (return (← limited 500 (PocketIC.new server (whileWaiting := ·))).id)
   checkError "the instance does not end" (pic.delete (limit := 500))
   let some guard := server.guard? | unreachable!
   -- Two tasks can do this at the same time, and once more does nothing.

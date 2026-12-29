@@ -287,10 +287,11 @@ structure Config where
   /-- Also what the real network does not have yet. -/
   betaFeatures := false
 
-/-- Makes an instance. Its clock begins at a time in May 2021. Unless somebody moves it, it moves by a nanosecond in each round. -/
-def new (server : Server) (config : Config := {}) : IO PocketIC := do
+/-- Makes an instance. Its clock begins at a time in May 2021. Unless somebody moves it, it moves by a nanosecond in each round. `whileWaiting` is
+that of the instance (see `PocketIC.whileWaiting`), and is also done until there is one, for the path `/instances`. -/
+def new (server : Server) (config : Config := {}) (whileWaiting : String → IO Unit := fun _ => return) : IO PocketIC := do
   let server := { server with old := match ← (logFile server.directory).metadata.toBaseIO with | .ok data => data.byteSize.toNat | .error _ => 0 }
-  let answer ← server.ask "POST" "/instances" <| bytesOf <| .mkObj [
+  let answer ← server.ask "POST" "/instances" (whileWaiting := whileWaiting "/instances") <| bytesOf <| .mkObj [
     -- The real network makes canisters wait that are installed again and again.
     ("icp_config", .mkObj <| ("canister_execution_rate_limiting", "Disabled") :: if config.betaFeatures then [("beta_features", "Enabled")] else []),
     ("subnet_config_set", .mkObj <|
@@ -302,7 +303,7 @@ def new (server : Server) (config : Config := {}) : IO PocketIC := do
     let subnets ← subnets.toArray.mapM fun (id, config) => do
       let some id := Principal.ofText? id | throw (.userError s!"not a principal: {id}")
       return { id, kind := (config.getObjValAs? String "subnet_kind").toOption.getD "" : Subnet }
-    return { server, id := ← field created "instance_id", subnets }
+    return { server, id := ← field created "instance_id", subnets, whileWaiting }
   | .error _ => throw (.userError s!"PocketIC made no instance: {answer.compress}")
 
 /-- Ends the instance. This waits for what is on its way: up to 10 seconds for a page in its gateway and, after `makeLive`, up to 30 for an HTTP
@@ -529,34 +530,50 @@ def outcalls (pic : PocketIC) : IO (Array Outcall) := do
 
 /-- What a node gets from a web server. -/
 inductive HttpResponse where
-  /-- What the server has sent. If this is larger than the request's `maxResponseBytes`, the request fails on the network. PocketIC does not check
-  that: the canister gets what is a little too large, and with much more the whole instance fails. So give a `.reject` for such a response. -/
+  /-- What the server has sent. If this is larger than the request's `maxResponseBytes`, or than 2 MB if it has none, the request fails, as it does on
+  the network. -/
   | reply (body : ByteArray := .empty) (status : Nat := 200) (headers : Array (String × String) := #[])
   /-- Nothing, for example because the server cannot be reached. -/
   | reject (message : String)
   deriving Inhabited
 
-private def HttpResponse.json : HttpResponse → Json
-  | reply body status headers => .mkObj [("CanisterHttpReply", .mkObj [("status", toJson status), ("body", base64 body),
+/-- A response to this request, as PocketIC takes it. PocketIC does not look at the size: a canister would get what is a little too large, and with much
+more the whole instance would fail. So this does what a node of the network does then, with the same words. -/
+private def HttpResponse.json (request : Outcall) : HttpResponse → Json
+  | reply body status headers =>
+    let limit := request.maxResponseBytes.getD 2_000_000
+    let size := headers.foldl (fun size (name, value) => size + name.utf8ByteSize + value.utf8ByteSize) 0
+    -- `SYS_FATAL`
+    if size > limit then rejected 1 s!"Header size exceeds specified response size limit {limit}"
+    else if size + body.size > limit then rejected 1 s!"Http body exceeds size limit of {limit} bytes."
+    else .mkObj [("CanisterHttpReply", .mkObj [("status", toJson status), ("body", base64 body),
       ("headers", .arr (headers.map fun (name, value) => .mkObj [("name", .str name), ("value", .str value)]))])]
   -- `SYS_TRANSIENT`, as if there was no connection.
-  | reject message => .mkObj [("CanisterHttpReject", .mkObj [("reject_code", 2), ("message", .str message)])]
+  | reject message => rejected 2 message
+where
+  rejected (code : Nat) (message : String) : Json := .mkObj [("CanisterHttpReject", .mkObj [("reject_code", code), ("message", .str message)])]
 
-private def Outcall.id (request : Outcall) : List (String × Json) :=
-  [("subnet_id", .mkObj [("subnet_id", base64 request.subnet.bytes)]), ("request_id", request.requestId)]
+/-- Gives PocketIC the responses to a request. -/
+private def mock (pic : PocketIC) (path : String) (request : Outcall) (responses : List (String × Json)) : IO Unit := do
+  try discard <| pic.post path <| .mkObj <|
+    [("subnet_id", .mkObj [("subnet_id", base64 request.subnet.bytes)]), ("request_id", request.requestId)] ++ responses
+  catch e =>
+    unless (toString e).contains "InvalidCanisterHttpRequestId" do throw e
+    throw (.userError s!"the canister does not wait for an answer to {request.method} {request.url} any more. Either it has one, or the request has \
+      timed out, which it does after a minute by the instance's clock")
 
 /-- Answers a request with the response that each node gets: one for all, or as many as the subnet has nodes. If they differ too much, the
 request fails. The canister goes on in the second round after the answer. `await` makes these rounds; if a timer made the request, `tick` twice. -/
 def answer (pic : PocketIC) (request : Outcall) (responses : Array HttpResponse) : IO Unit := do
   let some first := responses[0]? | throw (.userError "an answer needs a response: `.reject` if there is none")
-  discard <| pic.post "/update/mock_canister_http" <| .mkObj <| request.id ++
-    [("response", first.json), ("additional_responses", .arr ((responses.extract 1).map (·.json)))]
+  pic.mock "/update/mock_canister_http" request
+    [("response", first.json request), ("additional_responses", .arr ((responses.extract 1).map (·.json request)))]
 
 /-- Answers a flexible request with the responses that its nodes get, at most one for each. Then the canister goes on as after `answer`. If fewer
 than `min` nodes get a `.reply`, give a `.reject` for each of the others. Otherwise the canister waits until the request times out, which is a
 minute later by the instance's clock, and nobody can answer it again. -/
 def answerFlexible (pic : PocketIC) (request : Outcall) (responses : Array HttpResponse) : IO Unit :=
-  discard <| pic.post "/update/mock_flexible_canister_http" <| .mkObj <| request.id ++ [("responses", .arr (responses.map (·.json)))]
+  pic.mock "/update/mock_flexible_canister_http" request [("responses", .arr (responses.map (·.json request)))]
 
 /-! ### A web browser's view -/
 
