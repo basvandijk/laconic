@@ -1,6 +1,6 @@
 /-!
 The words that Lean reserves, which can be names in a `.did` file. They are written out here so that
-`lake exe ic` does not contain all of Lean. `tests/Tests/Import/Keywords.lean` compares them with Lean's.
+`lake exe ic` does not contain all of Lean. `Tests.Import.Keywords` compares them with Lean's.
 -/
 
 namespace IC.Import

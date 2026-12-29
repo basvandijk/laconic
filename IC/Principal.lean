@@ -98,7 +98,7 @@ instance : Std.LawfulEqOrd Principal where
 
 The text of a principal is the base32 encoding of a CRC-32 checksum and its bytes, in
 groups of five characters. `Candid.principalText` defines it; these are the same functions
-on arrays, for canisters that print many principals (`tests/Tests/Basics.lean` compares them). -/
+on arrays, for canisters that print many principals (`Tests.Basics` compares them). -/
 
 /-- One byte into a CRC-32 (reflected, polynomial `0xEDB88320`). -/
 private def crcByte (crc : UInt32) (byte : UInt8) : UInt32 := go 8 (crc ^^^ byte.toUInt32)

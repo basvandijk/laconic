@@ -19,7 +19,7 @@ The type of a function says what it may do.
 | `CompositeQuery α`  | `Query`, and call other queries: a composite query method | yes   |
 | `Update α`          | all of the above: an update method                        | yes   |
 
-(`Init`, `PreUpgrade` and `Inspect` are for the hooks of the same names.)
+(`IC.Init`, `PreUpgrade` and `Inspect` are for the hooks of the same names.)
 
 A function that does not wait runs within one message execution. What it reads of the state
 stays as it was, except for its own changes, and its changes are made together or not at all.

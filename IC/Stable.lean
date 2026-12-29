@@ -11,11 +11,11 @@ The division is that of the `MemoryManager` of the Rust library `ic-stable-struc
 region is what that calls a memory, and a canister can be upgraded from Rust to Lean and
 keep the data in them. (The library's collections in the regions have layouts of their own.)
 
-    page 0     "MGR", version 1, the number of allocated buckets (2 bytes), the pages of a
-               bucket (2 bytes), 32 reserved bytes, the pages of each of 255 regions
-               (8 bytes each), and which region has which of 32768 buckets (1 byte each).
-               The first reserved byte is 1 if the canister has a `state`
-    page 1 …   the buckets
+- Page 0: "MGR", version 1, the number of allocated buckets (2 bytes), the pages of a
+  bucket (2 bytes), 32 reserved bytes, the pages of each of 255 regions (8 bytes each),
+  and which region has which of 32768 buckets (1 byte each). The first reserved byte is 1
+  if the canister has a `state`.
+- From page 1: the buckets.
 -/
 
 namespace IC

@@ -13,7 +13,9 @@ The management canister: what the system does for canisters, in the form of a ca
       return canister_id
 
     @[update] def price : Update String := do
-      let response ← await (httpRequest { url := "https://example.com/price", max_response_bytes := some 1000 })
+      let response ← await (httpRequest {
+        url := "https://example.com/price"
+        max_response_bytes := some 1000 })
       return String.fromUTF8! response.body
 
 The functions are the methods in the chapter on the management canister of the interface

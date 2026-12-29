@@ -68,7 +68,8 @@ place. -/
 With this, the logic of a canister can be ordinary Lean functions, to test and to prove
 theorems about:
 
-    def transfer (source target : Principal) (amount : Nat) : StateT Balances (Except TransferError) Unit
+    def transfer (source target : Principal) (amount : Nat) :
+        StateT Balances (Except TransferError) Unit
 
 As the old value may be needed again, changing an array or a hash map copies it. Trees, such as
 `Std.TreeMap`, share what has not changed. -/
@@ -123,12 +124,13 @@ def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) 
     | .ok a => .ok (x.ref.set (some a))
     | .error e => .error (toString e)
 
-/-
+/-!
 The saved state in its region of stable memory:
 
     "icstate" and a byte: 1 when it was saved, 0 after it has been read
     the number of variables (8 bytes)
-    for each variable: the size of its name (8 bytes) and of its value (8 bytes), the name, the value
+    for each variable: the size of its name (8 bytes) and of its value (8 bytes),
+                       the name, the value
 -/
 namespace SavedState
 

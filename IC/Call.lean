@@ -7,7 +7,8 @@ import IC.State
 Calls to other canisters.
 
     /-- A method of another canister. -/
-    def balanceOf (ledger : Principal) : Account → Call Nat := remote ledger "icrc1_balance_of"
+    def balanceOf (ledger : Principal) : Account → Call Nat :=
+      remote ledger "icrc1_balance_of"
 
     @[update] def twice (ledger : Principal) (account : Account) : Update Nat := do
       return 2 * (← await (balanceOf ledger account))
@@ -70,7 +71,8 @@ def raw (callee : Principal) (method : String) (argument : ByteArray) : Call Byt
 
 end Call
 
-/-- A call of `method`, with one argument, or `()` for none, or `args(a, b, …)` for more:
+/-- A call of `method`, with one argument, or `()` for none, or `args(a, b, …)` for
+more:
 
     await (call ledger "icrc1_balance_of" account : Call Nat)
 -/
@@ -206,7 +208,8 @@ structure Future (α : Type) where
 private def wake (waiters : List (Except Error α → BaseIO Unit)) (result : Except Error α) : BaseIO Unit :=
   waiters.reverse.forM fun k => drive (k result)
 
-/-- Runs `x` until it waits for something, and then goes on with the code after `start`:
+/-- Runs `x` until it waits for something, and then goes on with the code after
+`start`:
 
     let price ← start (await (priceOf token))
     let balance ← await (balanceOf account)

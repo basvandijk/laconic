@@ -316,7 +316,7 @@ theorem digest_witnessRange (m : CertifiedMap κ α) (a b : κ) (hr : ∀ x, (re
 theorem digest_witness (m : CertifiedMap κ α) (k : κ) (hr : ∀ x, (reveal x).digest = (IC.toHashTree x).digest) :
     (m.witness k reveal).digest = m.digest := digest_witnessRange m k k hr
 
-/-! ## What a client finds in a witness -/
+/-! ## What a client finds in a witness of a map -/
 
 /-- At a label of its range a witness shows what the map has there, as `reveal` shows it, or that there is nothing. -/
 theorem lookup_witnessRange (m : CertifiedMap κ α) {a b k : κ} (ha : compare (toLabel a) (toLabel k) ≠ .gt)

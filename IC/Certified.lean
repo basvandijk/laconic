@@ -8,9 +8,11 @@ Variables whose contents queries can prove:
 
     certified state names : CertifiedMap Principal String := {}
 
-    @[update] def setName (name : String) : Update Unit := do names.modify (·.insert (← caller) name)
+    @[update] def setName (name : String) : Update Unit := do
+      names.modify (·.insert (← caller) name)
 
-    @[query] def nameOf (user : Principal) : Query (Certified (Option String)) := certified (names.at user)
+    @[query] def nameOf (user : Principal) : Query (Certified (Option String)) :=
+      certified (names.at user)
 
 One node answers a query, and it could lie. So the subnet signs 32 bytes for each canister, the certified data. Here these are
 the root hash of a hash tree that has a label for each certified variable. Whatever changes such a variable sets them as

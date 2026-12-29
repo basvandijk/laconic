@@ -10,7 +10,7 @@ so on, which is what lets the two sides of an interface be upgraded separately.
 
 This is a transcription of `Candid.decodeAt`, dfinity's executable specification of
 decoding at the receiver's types, with a Lean type in place of the receiver's type table
-and a value of it in place of a `Candid.Value`. `tests/Tests/Codec.lean` compares the two.
+and a value of it in place of a `Candid.Value`. `Tests.Codec` compares the two.
 
 A value that does not fit the receiver's type is a *mismatch*, which is not an error of
 the message: an enclosing `opt` becomes `none`. So after a mismatch reading goes on, over
