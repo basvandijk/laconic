@@ -20,7 +20,11 @@
             pkgs.nodejs_24
             pkgs.elan
             self.packages.${pkgs.stdenv.hostPlatform.system}.pocket-ic
+            # For the website.
+            pkgs.mdbook
           ];
+          # To compile doc-gen4, Lean loads libraries that Lake has linked without all of their symbols, which `bindnow` does not allow.
+          hardeningDisable = [ "bindnow" ];
           POCKET_IC_BIN = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.pocket-ic;
         };
       });

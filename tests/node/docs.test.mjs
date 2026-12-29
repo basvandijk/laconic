@@ -33,7 +33,7 @@ const ic = await replica(), options = wasm64 ? ['--wasm64'] : [];
 
 test('links to files in this repository lead somewhere', () => {
   // `[…](file)`, and the pictures `src="file"`
-  const links = /(?:\[[^\]]*\]\(|\bsrc(?:set)?=")(?![a-z]+:|#)([^)#\s"]+)/g;
+  const links = /(?:\]\(|\bsrc(?:set)?=")(?![a-z]+:|#)([^)#\s"]+)/g;
   const missing = ['README.md', 'docs/design.md', 'docs/guide.md', 'lasm/docs/IC.md', 'logo/README.md'].flatMap(file => [...read(file).matchAll(links)]
     .filter(([, link]) => !existsSync(join(project, dirname(file), link))).map(([, link]) => `${file}: ${link}`));
   assert.deepEqual(missing, []);

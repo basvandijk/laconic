@@ -2,7 +2,8 @@
 
 This guide is for those who know some Lean and have heard of the Internet Computer. It goes from an empty
 directory to canisters that call others and keep money apart, with proofs where they help.
-[design.md](design.md) says how it all works inside.
+The [API reference](https://basvandijk.github.io/laconic/reference.html) lists all commands, types and
+functions, and [the design](design.md) says how it all works inside.
 
 - [What you need](#what-you-need)
 - [A first canister](#a-first-canister)
@@ -33,9 +34,9 @@ its own. Everything is tested on Linux with an x86-64 processor. All tests have 
 Apple's, but they do not run there for every change. Lasm also supports Linux on ARM64, macOS on x86-64, and
 Windows.
 
-Nix is not needed. With Nix, `nix develop` in this repository gives a shell with these programs and those for
-the [tests](#tests). On NixOS some of the compiler's programs, which are downloaded, need
-[nix-ld](https://github.com/nix-community/nix-ld): `programs.nix-ld.enable = true;`.
+Nix is not needed. With Nix, `nix develop` in [the repository](https://github.com/basvandijk/laconic) gives a
+shell with these programs and those for the [tests](#tests). On NixOS some of the compiler's programs, which
+are downloaded, need [nix-ld](https://github.com/nix-community/nix-ld): `programs.nix-ld.enable = true;`.
 
 ## A first canister
 
@@ -950,7 +951,7 @@ balances do not add up to its supply is not a value that the canister could have
 one. The proof is checked again when the state is read in an upgrade.
 
 What a proof is about is the Lean code. The compiler, the runtime and the system are trusted;
-[design.md](design.md#what-has-to-be-trusted) has the list.
+[the design](design.md#what-has-to-be-trusted) has the list.
 
 ## Tests
 

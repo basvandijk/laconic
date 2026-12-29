@@ -1,0 +1,14 @@
+# The README, the guide and the design as web pages. `build.mjs` runs mdBook with a copy of them, in which links lead to where they should on the site.
+[book]
+title = "Laconic"
+description = "A Canister Development Kit for the Internet Computer in Lean 4"
+language = "en"
+src = "../build/book"
+
+[output.html]
+# `head.hbs`, and the logo as the icon.
+theme = "../build/theme"
+# Only the page for addresses that do not exist needs it.
+site-url = "/laconic/"
+git-repository-url = "https://github.com/basvandijk/laconic"
+additional-js = ["lean.js"]

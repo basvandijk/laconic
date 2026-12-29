@@ -1,0 +1,68 @@
+name: Website
+
+on:
+  # Pull requests only build it.
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the old one. On `main` a run goes to its end, and of those that wait only the newest is kept.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # Like the tests, not on 26.04, where Lean before 4.37 can fail to start processes (leanprover/lean4#17159).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without a cache: this takes a few minutes, and a cache of doc-gen4 for Lean before 4.37 is sometimes made again anyway (its `UnicodeBasic` depends on the order of files in a directory).
+      - name: Install elan
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/elan-init.sh" https://elan.lean-lang.org/elan-init.sh
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install mdBook
+        env:
+          VERSION: v0.5.4
+          HASH: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors -o mdbook.tar.gz "https://github.com/rust-lang/mdBook/releases/download/$VERSION/mdbook-$VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$HASH  mdbook.tar.gz" | sha256sum --check
+          mkdir mdbook
+          tar -xzf mdbook.tar.gz -C mdbook
+          echo "$RUNNER_TEMP/mdbook" >> "$GITHUB_PATH"
+
+      - run: node site/build.mjs
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

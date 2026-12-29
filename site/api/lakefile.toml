@@ -1,0 +1,18 @@
+# The API reference of the website, `lake build Laconic:docs`. It is a package of its own, so that projects that use the library do not get what makes this.
+name = "reference"
+defaultTargets = ["Laconic"]
+# Shared with the library.
+packagesDir = "../../.lake/packages"
+
+# The version for the Lean of `lean-toolchain`.
+[[require]]
+name = "doc-gen4"
+git = "https://github.com/leanprover/doc-gen4"
+rev = "v4.35.0"
+
+[[require]]
+name = "laconic"
+path = "../.."
+
+[[lean_lib]]
+name = "Laconic"

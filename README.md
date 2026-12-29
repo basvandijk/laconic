@@ -50,7 +50,9 @@ its Candid interface, `main.did`.
 ## Getting started
 
 You need [elan](https://lean-lang.org/install/), [Node.js](https://nodejs.org) 24 or newer and git, and you do
-not need Nix. [The guide](docs/guide.md) begins with an empty directory. The [examples](examples) are
+not need Nix. [The guide](docs/guide.md) begins with an empty directory. The [API
+reference](https://basvandijk.github.io/laconic/reference.html) lists all commands, types and functions. The
+[examples](examples) are
 
 | | |
 | --- | --- |
@@ -98,6 +100,16 @@ node tests/node/run.mjs
 runs all tests: in about four minutes, and in less than one if nothing has changed.
 `node tests/node/run.mjs calls` runs those in `tests/node/calls.test.mjs`, and `lake test` those that need no
 canister. GitHub [runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
+
+```bash
+node site/build.mjs
+```
+
+makes the [website](https://basvandijk.github.io/laconic/) in `build/site`: this page, the guide, the design and
+the API reference. It needs [mdBook](https://rust-lang.github.io/mdBook/) and a C compiler too, which
+`nix develop` has. The reference takes four minutes at first, and `--no-api` leaves it out. To look at it, serve
+the folder, for example with `python3 -m http.server --directory build/site`, since a browser does not load all
+of it from files. GitHub [publishes](.github/workflows/website.yml) the website after each change of `main`.
 
 ## License
 

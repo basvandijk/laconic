@@ -8,7 +8,7 @@ package laconic where
 
 /-- dfinity's reference implementation of Candid: the type language, subtyping, the parser of
 `.did` files, and the specification that IC's own codec is tested against. When this version or
-that of Lean changes, `tests` and `examples` need a `lake update` too. -/
+that of Lean changes, `tests`, `examples` and `site/api` need a `lake update` too. -/
 require candid from git "https://github.com/dfinity/candid" @ "b1b24471614cd7bd0923281b9b45d8c8874aee5b" / "lean"
 
 @[default_target]

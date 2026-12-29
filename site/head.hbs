@@ -1,0 +1,12 @@
+{{!-- What the logo's README wants in the head. The address of the picture for links in chats and social media has to be complete. --}}
+<link rel="icon" href="{{ path_to_root }}favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ path_to_root }}apple-touch-icon.png">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:image" content="https://basvandijk.github.io/laconic/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+{{!-- The logo goes with the theme that is chosen in the menu. That of the README goes with the system. --}}
+<style>
+  .js #laconic img { content: url("laconic.svg"); }
+  @media screen { .js:is(.coal, .navy, .ayu) #laconic img { content: url("laconic-dark.svg"); } }
+</style>

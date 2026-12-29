@@ -1,0 +1,51 @@
+import IC
+-- What `IC` leaves out, because canisters do not need it: proofs, and the program `ic`.
+import IC.CertifiedMap.Range
+import IC.CertifiedMap.Sound
+import IC.Tool
+
+/-!
+# API reference
+
+`import IC` gives a canister everything that is listed here, except for the proofs. [`IC.Tool`](IC/Tool.html) is the program `lake exe ic`, and the other modules are what these are made of. [The search of the reference](search.html) finds single functions.
+
+## Commands and attributes
+
+- [`state`](##IC.StateCommand.state), `transient state`, `former state` and `certified state` declare variables.
+- [`@[update]`](##IC.Export.update), [`@[query]`](##IC.Export.query) and [`@[composite_query]`](##IC.Export.composite_query) make functions methods.
+- [`@[every …]`](##IC.Export.every), [`@[canister_init]`](##IC.Export.canister_init), [`@[pre_upgrade]`](##IC.Export.pre_upgrade), [`@[post_upgrade]`](##IC.Export.post_upgrade), [`@[heartbeat]`](##IC.Export.heartbeat), [`@[on_low_wasm_memory]`](##IC.Export.on_low_wasm_memory), [`@[global_timer]`](##IC.Export.global_timer) and [`@[inspect_message]`](##IC.Export.inspect_message) make functions hooks, which the system calls. [`IC.Meta.Export`](IC/Meta/Export.html) says when.
+- [`export_canister`](##IC.Export.export_canister) comes at the end of a canister's main file, and [`#candid`](##IC.Export.candid) shows its interface.
+- [`import_candid`](##IC.Import.import_candid) declares functions for the methods in a `.did` file.
+- `deriving CandidType` ([`IC.Codec.Derive`](IC/Codec/Derive.html)) is for the types in messages and in the state.
+- [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
+
+## Canisters
+
+- [`IC.Meta.Export`](IC/Meta/Export.html): methods, hooks, and what exports them.
+- [`IC.Execution`](IC/Execution.html): the types of code, such as `Query` and `Update`, and what each of them may do.
+- [`IC.State`](IC/State.html): variables that keep their values between messages and in upgrades.
+- [`IC.Api`](IC/Api.html): what a canister can ask of the system, such as who calls, the time, and its cycles.
+- [`IC.Timer`](IC/Timer.html): code that runs later, or again and again.
+- [`IC.Stable`](IC/Stable.html): stable memory.
+
+## Other canisters
+
+- [`IC.Principal`](IC/Principal.html): the identities of canisters and users.
+- [`IC.Call`](IC/Call.html): calls to other canisters.
+- [`IC.Meta.Import`](IC/Meta/Import.html): functions for the methods in a `.did` file.
+- [`IC.Management`](IC/Management.html): the management canister, which makes canisters, sends HTTP requests, signs, and more.
+
+## Candid
+
+- [`IC.Codec.Class`](IC/Codec/Class.html): the Lean types that messages can carry, and the Candid type of each.
+- [`IC.Codec.Derive`](IC/Codec/Derive.html): `deriving CandidType`, for types of your own.
+- [`IC.Codec.Containers`](IC/Codec/Containers.html): maps and sets.
+- [`IC.Codec.Reference`](IC/Codec/Reference.html): references to methods and to canisters.
+
+## Certified data
+
+- [`IC.Certified`](IC/Certified.html): variables whose contents queries can prove.
+- [`IC.CertifiedMap`](IC/CertifiedMap.html): the maps for them. What holds for these is proved in [`IC.CertifiedMap.Laws`](IC/CertifiedMap/Laws.html), [`IC.CertifiedMap.Range`](IC/CertifiedMap/Range.html) and [`IC.CertifiedMap.Sound`](IC/CertifiedMap/Sound.html).
+- [`IC.HashTree`](IC/HashTree.html): hash trees and witnesses, with the proof in [`IC.HashTree.Sound`](IC/HashTree/Sound.html) that witnesses do not lie.
+- [`IC.Sha256`](IC/Sha256.html): the hash function.
+-/
