@@ -66,6 +66,9 @@ const edits = {
   // own generated code, so that the canisters of a project (and other projects) share the objects of
   // the libraries they use.
   'src/application-link.mjs': [
+    // With another number nothing is used that was made without copies of the C files (see below), since some of it can be wrong.
+    ["update(JSON.stringify({ schema: 1, runtime: runtime.identity, linkDriver,\n      tools: sdk.toolchain ?? sdk.driverIdentity ?? null, flags:",
+      "update(JSON.stringify({ schema: 2, runtime: runtime.identity, linkDriver,\n      tools: sdk.toolchain ?? sdk.driverIdentity ?? null, flags:"],
     ["  for (let index = 0; index < sources.length; index++) {\n    progress?.({ stage: `Compiling application module ${index + 1} of ${sources.length}` });\n"
       + "    const object = join(work, `module-${index}.o`);\n    // LASM_TEST_UNOPTIMIZED (src/test-switches.mjs): the program's C at -O0.\n"
       + "    compile(sources[index], object, { optimization: nodeCompile && testUnoptimized() ? probeOptimization : profile === 'dev' && nodeCompile ? devOptimization : undefined });\n"
@@ -75,6 +78,24 @@ const edits = {
       + "  // LASM_TEST_UNOPTIMIZED (src/test-switches.mjs): the program's C at -O0.\n"
       + "  await compileAll(sources.map((source, index) => [source, objects[index]]),\n"
       + "    { optimization: nodeCompile && testUnoptimized() ? probeOptimization : profile === 'dev' && nodeCompile ? devOptimization : undefined });\n"],
+  ],
+  'src/application-sources.mjs': [
+    [`    // The imported modules are built: the caller may`, `    // Lasm reads each C file several times, and keeps what it makes of it under the hash of the first. In between another Lake, such as
+    // that of an editor, can compile a module again. So these are copies.
+    const copies = join(work, 'c');
+    mkdirSync(copies, { recursive: true });
+    sources.forEach((file, i) => writeFileSync(sources[i] = join(copies, i + '.c'), readFileSync(file)));
+    // The imported modules are built: the caller may`],
+    [`    // The C code Lake would link into a native executable`, `    // A main file that Lake does not know is compiled by \`lake lean\`, and with it all imports that have changed since the copies
+    // were made. Then its code does not fit the copies.
+    if (!configured) for (let start = 0; start < unique.length; start += 64) {
+      const files = queryAll(unique.slice(start, start + 64).map(target => target + ':c'));
+      files.forEach((file, i) => {
+        if (!readFileSync(resolve(project, file)).equals(readFileSync(sources[start + i])))
+          throw new Error(unique[start + i].slice(1) + ' has changed while the canister was compiled. Build again');
+      });
+    }
+    // The C code Lake would link into a native executable`],
   ],
   // The System API for Lean code (src/ic/lasm_ic0_lean.c): linked into programs that declare it.
   'src/application-build.mjs': [
@@ -129,13 +150,17 @@ async function buildIcProgram(input, buildOptions, { verbose, wasm64 }) {
   const log = message => console.error('[lasm] ' + message);
   const edge = await edgeRuntime(nodeRuntime, { log });
   const toolchain = await provisionLinkToolchain({ log });
-  const settings = icLinkSettings(wasm64), key = icProgramKey({ result, edge, toolchain, settings });
+  const settings = icLinkSettings(wasm64);
+  let key = icProgramKey({ result, edge, toolchain, settings });
   const cached = cachedIcProgram(result, key, settings);
   let program = cached;
   if (program && result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
   if (!program) {
     // A Node build reused from its cache kept no link inputs: link it again.
-    if (!result.linkWork) result = await buildApplicationWithProgress(input, { ...nodeOptions, keepLinkWork: true });
+    if (!result.linkWork) {
+      result = await buildApplicationWithProgress(input, { ...nodeOptions, keepLinkWork: true });
+      key = icProgramKey({ result, edge, toolchain, settings }); // The code can have changed in between.
+    }
     try {
       log('Linking for the Internet Computer…');
       const stopTicker = (await import('./elapsed-ticker.mjs')).startElapsedTicker('Linking for the Internet Computer');
@@ -145,6 +170,7 @@ async function buildIcProgram(input, buildOptions, { verbose, wasm64 }) {
       if (result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
     }
   }
+  await rm(resolve(result.cached, '../../c'), { recursive: true, force: true }); // The copies from application-sources.mjs.
   return writeIcOutput({ source, projectDirectory, result, edge, program, settings, output, cacheHit: !!cached });
 }
 

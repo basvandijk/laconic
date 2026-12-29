@@ -71,7 +71,7 @@ in Lasm's own. Each edit has to find its text exactly once, so another version o
 changed. The lock file has the hashes of all packages, and an installation of Lasm that the user may have is
 not touched. Applied to a checkout of Lasm's repository, the same script makes a fork that has the target.
 
-Most edits put the target into lists. Two change what Lasm does for all its targets:
+Most edits put the target into lists. Three change what Lasm does for all its targets:
 
 - *Initializers.* Lasm keeps the initializers of modules that a program needs, and replaces the others by
   functions that only call those of their imports. A canister's main file imports the commands, and these
@@ -79,6 +79,9 @@ Most edits put the target into lists. Two change what Lasm does for all its targ
   are kept are called directly, in the same order, and the others do nothing.
 - *Compiling.* The C files of a program are compiled at the same time and not one after the other, and
   programs share the results, since the canisters of a project use the same library.
+- *Copies.* Lasm reads each C file several times, and keeps what it makes of it under the hash of the first.
+  If the Lake of an editor compiled a change in between, the wrong result stayed, also after the change was
+  undone. Now Lasm works with copies. Only C code that a package has of its own is compiled where it is.
 
 **Functions of a limited size.** The replica refuses a module if one of its functions is too complex: a call or
 a branch counts 50, most other instructions 1 to 3, and a function may have a million. By default `wasm-opt`
