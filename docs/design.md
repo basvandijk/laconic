@@ -83,6 +83,12 @@ Most edits put the target into lists. Three change what Lasm does for all its ta
   If the Lake of an editor compiled a change in between, the wrong result stayed, also after the change was
   undone. Now Lasm works with copies. Only C code that a package has of its own is compiled where it is.
 
+Some others are for `lake build Main.lean:canister`, where Lake runs Lasm. Lake has made the C files by then, and
+hands over copies of them. Otherwise Lasm asks a Lake of its own for the files, and that one sees other code if
+something has been saved in the meantime. Such builds have a folder and locks of their own. `lake exe ic build`
+holds its locks while its Lake runs, and that Lake may have to compile another canister with `:canister`, which
+would otherwise wait forever.
+
 **Functions of a limited size.** The replica refuses a module if one of its functions is too complex: a call or
 a branch counts 50, most other instructions 1 to 3, and a function may have a million. By default `wasm-opt`
 makes such functions of many small ones, since it puts a function that has only one caller into it, whatever
@@ -460,6 +466,8 @@ a project that uses it could not import modules of its own with the same names, 
   library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
   64-bit addresses. [wasm64.test.mjs](../tests/node/wasm64.test.mjs) has both kinds: it fills their heaps, and
   upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
+  Lake compiles these canisters, and only if something in them has changed. The [lakefile](../lakefile.lean)
+  has a facet for that, `lake build Main.lean:canister`, which projects that use this library have too.
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
   canister is built as it says, installed and upgraded.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness

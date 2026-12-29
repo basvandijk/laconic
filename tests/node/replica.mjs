@@ -12,7 +12,7 @@ import { startServer, PocketIc, CallError, IDL, Principal } from './pocket-ic.mj
 export { CallError, IDL, Principal };
 
 const built = new Map();
-/** Compiles a canister, from `tests/canisters` or `examples`. */
+/** A canister of the package `tests` or `examples`, which is compiled if that is needed. */
 export function canister(name, directory, options = { wasm64 }) {
   const key = options.wasm64 ? `${name}64` : name;
   if (!built.has(key)) built.set(key, compile(name, directory, options).then(files => load(key, files)));
@@ -24,7 +24,7 @@ export const both = name => Promise.all([32, 64].map(async bits => {
   assert.equal(program.addressBits, bits);
   return program;
 }));
-/** The canister in a directory that `lake exe ic build` has written: { name, wasm, addressBits, did, service, init }. */
+/** The canister in a directory with the files of a build: { name, wasm, addressBits, did, service, init }. */
 export async function load(name, files) {
   const javascript = join(output, 'javascript', name);
   await generate({ didFile: join(files, 'main.did'), outDir: javascript, output: { force: true, actor: { disabled: true }, declarations: { flat: true } } });

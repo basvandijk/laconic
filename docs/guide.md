@@ -124,6 +124,13 @@ command `#candid` shows the interface so far.
 A project can have several canisters. Each has a main file with an `export_canister`: `lake exe ic build
 Ledger.lean` writes to `build/Ledger`.
 
+`lake build Main.lean:canister` compiles the same canister, and is done at once if nothing in it has changed. The
+result is in `.lake/build/canister/Main`, and `lake query Main.lean:canister` prints where the module is.
+`canister64` instead of `canister` makes one with [64-bit addresses](#a-lot-of-data). For a second canister Lake
+has to know its main file: add `roots = ["Main", "Ledger"]` below `name = "Main"` in `lakefile.toml`. Then
+`lake build Main.lean:canister Ledger.lean:canister` compiles both, at the same time if there is enough memory,
+and `lake build` checks `Ledger.lean` too.
+
 ## Deploying it
 
 DFINITY's [`icp`](https://docs.internetcomputer.org/getting-started/quickstart) runs a local network and
@@ -560,6 +567,20 @@ Lean's own; `deriving Lean.FromJson, Lean.ToJson` works as well.
 The Bitcoin methods of the management canister are deprecated. In their place there are the Bitcoin canisters,
 `ghsi2-tqaaa-aaaan-aaaca-cai` and `g4xu7-jiaaa-aaaan-aaaaq-cai` for the test network: use `import_candid` with
 their interface.
+
+A canister can contain the module of another one, and install it in the canisters that it makes. Give each of the
+two a library of its own in `lakefile.toml`, and add `needs = ["+Child:canister"]` to that of the first. Then Lake
+compiles the canister `Child.lean` before `Main.lean`, also in an editor, so `Main.lean` can read the module while
+Lean compiles it. Lean has no literal for bytes, but it has one for a text:
+
+```lean
+/-- The module of `Child.lean`, as a text with a character for each byte. -/
+elab "child_module" : term => do
+  let bytes ← IO.FS.readBinFile ".lake/build/canister/Child/main.wasm.gz"
+  return Lean.mkStrLit (bytes.foldl (·.push <| Char.ofNat ·.toNat) "")
+```
+
+`(child_module : String).foldl (·.push ·.toUInt8) .empty` has the bytes again, for `installCode`.
 
 ## Certified answers
 

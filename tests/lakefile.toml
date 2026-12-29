@@ -20,14 +20,14 @@ path = "Tests/did"
 text = true
 filter.extension = ["did"]
 
-# `lake test`. Its main file belongs to the library too, so it needs the same: otherwise each of the
-# two would compile it again after the other.
+# `lake test`. Its main file belongs to `Tests` too, so it needs the same: otherwise each of the two
+# would compile it again after the other.
 [[lean_exe]]
 name = "tests"
 root = "Tests.Main"
 needs = ["did"]
 
-# The canisters that the tests in `node` use.
+# The canisters that the tests in `node` use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]
 name = "Canisters"
 srcDir = "canisters"

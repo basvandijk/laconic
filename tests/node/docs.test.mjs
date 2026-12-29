@@ -1,10 +1,11 @@
 // The documentation: its code and its links.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { output, project, together, wasm64 } from './compile.mjs';
+import { output, project, wasm64 } from './compile.mjs';
 import { failure, load, replica } from './replica.mjs';
 
 /** Runs a program, and gives all that it prints. */
@@ -21,6 +22,11 @@ const directory = (name, files) => {
   mkdirSync(path, { recursive: true });
   for (const [file, text] of Object.entries(files)) writeFileSync(join(path, file), text);
   return path;
+};
+/** Runs tasks at the same time, as many as there are processors, but at most six. */
+const together = tasks => {
+  const queue = [...tasks];
+  return Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, async () => { while (queue.length) await queue.shift()(); }));
 };
 
 const ic = await replica(), options = wasm64 ? ['--wasm64'] : [];
@@ -55,10 +61,11 @@ const guide = read('docs/guide.md');
 const make = (name, main) => {
   const [toolchain] = blocks(guide, ''), [lakefile] = blocks(guide, 'toml');
   assert.equal(toolchain, read('lean-toolchain'));
-  // Not the library that is on GitHub, but this one.
+  // Not the library that is on GitHub, but this one, and its copy of Candid.
   const published = 'git = "https://github.com/basvandijk/laconic"\nrev = "main"\n';
   assert.ok(lakefile.includes(published));
-  return directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': lakefile.replace(published, 'path = "../../../.."\n'), 'Main.lean': main });
+  const ours = `packagesDir = "../../../../.lake/packages"\n${lakefile.replace(published, 'path = "../../../.."\n')}`;
+  return directory(name, { 'lean-toolchain': toolchain, 'lakefile.toml': ours, 'Main.lean': main });
 };
 /** The same, as a canister. */
 const install = async (name, main) => {
@@ -93,10 +100,75 @@ describe('canisters', { concurrency: true }, () => {
   });
 
   test('a project with modules that have the names of those in `tests` and `examples`', async () => {
-    const [[, [main]]] = chapters(guide), path = make('names', `import Types\nimport Counter\n${main}`), lakefile = join(path, 'lakefile.toml');
+    const [[, [main]]] = chapters(guide), path = make('names', `import Types\nimport Counter\n${main.replace('"Hello"', 'word')}`), lakefile = join(path, 'lakefile.toml');
     writeFileSync(lakefile, `${readFileSync(lakefile, 'utf8')}roots = ["Main", "Types", "Counter"]\n`);
-    for (const file of ['Types.lean', 'Counter.lean']) writeFileSync(join(path, file), '');
+    writeFileSync(join(path, 'Counter.lean'), '');
+    // With `noinline`, Lean does not copy the text into the code of `Main`.
+    const types = word => writeFileSync(join(path, 'Types.lean'), `@[noinline] def word : String := "${word}"\n`);
+    // Lake compiles the canister, and knows that it has to do so again if one of them has changed.
+    const facet = `canister${wasm64 ? '64' : ''}`, canister = `Main.lean:${facet}`;
+    // The canister of the last run has one of these words, and does not have to be compiled again for it.
+    const words = ['Good morning', 'Good evening'], last = join(path, `.lake/build/${facet}/Main/main.wasm`);
+    if (existsSync(last) && readFileSync(last).includes(words[1])) words.reverse();
+    types(words[0]);
+    // What else Lake says comes after the path.
+    const [file] = (await run(path, 'lake', 'query', '--quiet', canister)).split('\n');
+    assert.ok(readFileSync(file).includes(words[0]));
+    await run(path, 'lake', 'build', '--no-build', canister);
+    types(words[1]);
     await run(path, 'lake', 'build');
+    await assert.rejects(run(path, 'lake', 'build', '--no-build', canister), /out-of-date/, 'Lake does not see that a module has changed');
+    // Lake compiles that, and in the meantime the change is undone. A second Lake must not say that the canister of before is up to date.
+    const work = join(path, '.lake/build/canister-code');
+    rmSync(work, { recursive: true, force: true }); // It is still there if the last run was stopped.
+    let done = false;
+    const first = run(path, 'lake', 'build', canister).finally(() => done = true);
+    // The list comes when Lake has copied the C files, which must not change before that.
+    while (!done && !globSync('Main/*/code/modules.json', { cwd: work }).length) await new Promise(resolve => setTimeout(resolve, 20));
+    types(words[0]);
+    await run(path, 'lake', 'build');
+    await assert.rejects(run(path, 'lake', 'build', '--no-build', canister), /out-of-date/, 'a canister counts as up to date while Lake compiles it from other code');
+    await first;
+    assert.ok(readFileSync(file).includes(words[1]));
+  });
+
+  test('a canister that contains another one', { timeout: 300_000 }, async ({ signal }) => {
+    const facet = `canister${wasm64 ? '64' : ''}`, [[, [greeter]]] = chapters(guide);
+    // The guide's code for it: a text with a character for each byte, and the bytes of this text.
+    const [text] = blocks(guide, 'lean').filter(code => code.includes('elab "child_module"')), [, bytes] = guide.match(/`(\(child_module[^`]*)`/);
+    const path = make('parent', `import IC
+open IC (Query)
+
+${text.replace('/canister/', `/${facet}/`)}
+@[query] def child : Query ByteArray := return ${bytes}
+
+export_canister
+`);
+    const lakefile = join(path, 'lakefile.toml');
+    writeFileSync(lakefile, `${readFileSync(lakefile, 'utf8')}needs = ["+Child:${facet}"]\n\n[[lean_lib]]\nname = "Child"\n`);
+    writeFileSync(join(path, 'Child.lean'), greeter);
+    await run(path, 'lake', 'build', 'Child');
+    // For the parent, Lake compiles the child as well, at the same time as the second command. They must not wait for each other.
+    // If they do, the time limit stops them, with all that they have started. The next run would wait for them too.
+    // For that they have process groups of their own, which Ctrl-C does not reach.
+    for (const name of ['SIGINT', 'SIGTERM']) process.once(name, () => process.exit(1));
+    const build = file => new Promise((resolve, reject) => {
+      const child = spawn('lake', ['exe', 'ic', 'build', file, ...options], { cwd: path, detached: true }), stop = () => process.kill(-child.pid);
+      let printed = '';
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', text => printed += text);
+      signal.addEventListener('abort', stop);
+      process.on('exit', stop);
+      child.on('close', status => {
+        signal.removeEventListener('abort', stop);
+        process.off('exit', stop);
+        if (status === 0) resolve(); else reject(new Error(`${file} does not compile:\n${printed}`));
+      });
+    });
+    await Promise.all([build('Main.lean'), new Promise(resolve => setTimeout(resolve, 1000)).then(() => build('Child.lean'))]);
+    const child = readFileSync(join(path, `.lake/build/${facet}/Child/main.wasm.gz`));
+    assert.ok(child.equals(readFileSync(join(path, 'build/Child/main.wasm.gz'))), 'Lake and `lake exe ic build` compile different canisters');
+    const parent = await ic.deploy(await load('parent', join(path, 'build/Main')));
+    assert.ok(child.equals(await parent.child()), 'the canister contains something else');
   });
 
   test('a price from a web server, and dice', async () => {

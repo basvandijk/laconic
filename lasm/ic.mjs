@@ -1,14 +1,14 @@
 // `lake exe ic build`, for which IC/Tool.lean runs this file with Node.js. `lake exe ic help` has the
-// options.
+// options. The lakefile runs it too, to compile canisters with `lake build Main.lean:canister`.
 //
 // Canisters are compiled by Lasm (https://github.com/Millillion/lasm), a Lean to WebAssembly
 // compiler. Its releases do not have the Internet Computer as a target yet. apply.mjs adds it,
 // so this installs a copy of the pinned release in a cache of its own, adds the target, and
 // runs that. No other installation of Lasm is touched.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
+import { freemem, homedir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -79,9 +79,31 @@ async function build(args) {
   return run.status ?? 1;
 }
 
+/** The lakefile's `canisterLocks`: prints a file for the installation, and one for each canister that can be compiled at the same time. */
+function locks([ownFolder]) {
+  // Each takes up to 2 GB of memory. Only `availableMemory` knows the limit of a container, and macOS says that hardly any is free.
+  const memory = process.platform === 'darwin' ? totalmem() / 2 : Math.min(freemem(), process.availableMemory());
+  const canisters = Array.from({ length: Math.max(1, Math.floor(memory / 2 ** 31)) }, (_, i) => i);
+  let files;
+  // A cache that has Lasm already can be read-only, or belong to another user. Then the project has locks of its own. If it is read-only
+  // too, the files are missing, which only matters if something has to be compiled.
+  for (const folder of [join(cacheDirectory(), 'locks'), ownFolder]) {
+    files = ['install', ...canisters].map(name => join(folder, `${name}.lock`));
+    try {
+      mkdirSync(folder, { recursive: true });
+      for (const file of files) closeSync(openSync(file, 'a'));
+      break;
+    } catch {}
+  }
+  console.log(files.join('\n'));
+  return 0;
+}
+
 async function main([command, ...args]) {
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Failure(`Node.js 24 or newer is needed, and this is ${process.version}`);
   if (command === 'build') return build(args);
+  if (command === 'install') { await installedLasm(); return 0; }
+  if (command === 'locks') return locks(args);
   throw new Failure('This is a part of `lake exe ic`. Its command is: node ic.mjs build [<file>] [--output <directory>] [--wasm64] [--verbose]');
 }
 

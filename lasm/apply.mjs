@@ -79,12 +79,22 @@ const edits = {
       + "  await compileAll(sources.map((source, index) => [source, objects[index]]),\n"
       + "    { optimization: nodeCompile && testUnoptimized() ? probeOptimization : profile === 'dev' && nodeCompile ? devOptimization : undefined });\n"],
   ],
+  // A Lake that runs Lasm has compiled the program's modules already. It names a file with them in LASM_MODULES, the main one last:
+  // { lean, modules: [{ name, source, c }], cCode }. Lasm asks a Lake of its own only about C code that the packages have, if `cCode` is true.
   'src/application-sources.mjs': [
-    [`    // The imported modules are built: the caller may`, `    // Lasm reads each C file several times, and keeps what it makes of it under the hash of the first. In between another Lake, such as
-    // that of an editor, can compile a module again. So these are copies.
-    const copies = join(work, 'c');
-    mkdirSync(copies, { recursive: true });
-    sources.forEach((file, i) => writeFileSync(sources[i] = join(copies, i + '.c'), readFileSync(file)));
+    [`    let entry = adapterRecord &&`, `    const given = process.env.LASM_MODULES && JSON.parse(readFileSync(process.env.LASM_MODULES, 'utf8'));
+    if (given && given.lean !== lean.commit) throw new Error('Lake runs another version of Lean than ' + lean.version + ', which lean-toolchain names');
+    let entry = given && !given.cCode ? { module: '/+', native: [], metadataRoots: [] } : adapterRecord &&`],
+    [`    const importsRecord = configKey &&`, `    const importsRecord = !given && configKey &&`],
+    [`    for (const target of configured ?`, `    for (const target of given ? [] : configured ?`],
+    [`    // The imported modules are built: the caller may`, `    if (given) for (const { name, source, c } of given.modules) { sources.push(c); inputs.push({ module: name, source: resolve(source) }); }
+    else {
+      // Lasm reads each C file several times, and keeps what it makes of it under the hash of the first. In between another Lake, such as
+      // that of an editor, can compile a module again. So these are copies.
+      const copies = join(work, 'c');
+      mkdirSync(copies, { recursive: true });
+      sources.forEach((file, i) => writeFileSync(sources[i] = join(copies, i + '.c'), readFileSync(file)));
+    }
     // The imported modules are built: the caller may`],
     [`    // The C code Lake would link into a native executable`, `    // A main file that Lake does not know is compiled by \`lake lean\`, and with it all imports that have changed since the copies
     // were made. Then its code does not fit the copies.
@@ -99,6 +109,10 @@ const edits = {
   ],
   // The System API for Lean code (src/ic/lasm_ic0_lean.c): linked into programs that declare it.
   'src/application-build.mjs': [
+    // Builds with LASM_MODULES have a folder and locks of their own. `lake exe ic build` holds its locks while its Lake runs, and that Lake
+    // may have to compile another canister with the facet, which would otherwise wait forever.
+    [`join(directory, '.lake/lasm/application-build.lock')`, "join(directory, `.lake/lasm/application-build${process.env.LASM_MODULES ? '-given' : ''}.lock`)"],
+    [`digest(source).slice(0, 16)`, `digest(source).slice(0, 16) + (process.env.LASM_MODULES ? '-given' : '')`],
     [`  // npm packages for Lasm.JS: package.json next to the lakefile (or the source).\n`, `  if (generated.sources.some(file => readFileSync(file, 'latin1').includes(' lasm_ic0_'))) {
     const { icGlueSource } = await import('./ic/ic-link.mjs');
     generated = { ...generated, sources: [...generated.sources, icGlueSource], inputs: [...generated.inputs, { module: 'lasm_ic0_lean.c', source: icGlueSource }] };
@@ -121,14 +135,21 @@ const edits = {
  * Lasm's C host for canisters. The steps and the reuse are buildWasi's. A project often has
  * several canisters: they are built side by side, but for Lake's part (releaseAfterImports). */
 async function buildIc(input, buildOptions, { verbose, wasm64 }) {
+  const { readdir, rm } = await import('node:fs/promises');
   const { resolve, dirname, join } = await import('node:path');
   const { createHash } = await import('node:crypto');
   const { findApplicationProject } = await import('./application-sources.mjs');
   const { withApplicationLock } = await import('./application-lock.mjs');
   const source = resolve(input), project = findApplicationProject(source) ?? dirname(source);
-  const lock = join(project, '.lake/lasm', 'ic-' + createHash('sha256').update(source).digest('hex').slice(0, 16) + '.lock');
-  return withApplicationLock(lock, () => buildIcProgram(input, { ...buildOptions, releaseAfterImports: true }, { verbose, wasm64 }),
-    { onWait: () => console.error('[lasm] Waiting for another build of this canister to finish') });
+  const name = createHash('sha256').update(source).digest('hex').slice(0, 16) + (process.env.LASM_MODULES ? '-given' : '');
+  return withApplicationLock(join(project, '.lake/lasm', 'ic-' + name + '.lock'), async () => {
+    // Builds that were stopped have left up to 80 MB each, which nothing else deletes.
+    if (!process.env.LASM_KEEP_LINK_WORK) for (const part of ['.', 'ic', 'ic-wasm64']) {
+      const folder = join(project, '.lake/lasm/applications', name, part);
+      for (const left of await readdir(folder).catch(() => [])) if (/^[.]build-|[.]partial$/.test(left)) await rm(join(folder, left), { recursive: true, force: true });
+    }
+    return buildIcProgram(input, { ...buildOptions, releaseAfterImports: true }, { verbose, wasm64 });
+  }, { onWait: () => console.error('[lasm] Waiting for another build of this canister to finish') });
 }
 async function buildIcProgram(input, buildOptions, { verbose, wasm64 }) {
   const { rm } = await import('node:fs/promises');

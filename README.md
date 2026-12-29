@@ -95,9 +95,9 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-runs all tests in about three minutes. `node tests/node/run.mjs calls` runs those in
-`tests/node/calls.test.mjs`, and `lake test` those that need no canister. GitHub
-[runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
+runs all tests: in about four minutes, and in less than one if nothing has changed.
+`node tests/node/run.mjs calls` runs those in `tests/node/calls.test.mjs`, and `lake test` those that need no
+canister. GitHub [runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
 
 ## License
 
