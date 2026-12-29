@@ -1,9 +1,10 @@
-/-
+import IC.Call
+import IC.State
+
+/-!
 What a canister's entry points are made of. `export_canister` (`IC.Meta.Export`) puts them
 together.
 -/
-import IC.Call
-import IC.State
 
 namespace IC
 

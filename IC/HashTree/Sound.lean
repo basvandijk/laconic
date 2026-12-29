@@ -1,9 +1,10 @@
-/-
+import IC.HashTree.Inputs
+import IC.HashTree.Find
+
+/-!
 Witnesses do not lie. If a witness has the hash of a tree, then it is that tree without some of its parts, and `lookup`
 finds in it what is in the tree, or that it does not know. Otherwise somebody has found two strings with the same SHA-256 hash.
 -/
-import IC.HashTree.Inputs
-import IC.HashTree.Find
 
 namespace IC.HashTree
 

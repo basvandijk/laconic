@@ -1,8 +1,9 @@
-/-
-Witnesses have the root hash of the map, and they show what they should.
--/
 import IC.CertifiedMap.Laws
 import IC.HashTree.Find
+
+/-!
+Witnesses have the root hash of the map, and they show what they should.
+-/
 
 namespace IC.CertifiedMap
 

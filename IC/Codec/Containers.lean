@@ -1,4 +1,11 @@
-/-
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
+import Std.Data.TreeMap.Basic
+import Std.Data.TreeSet.Basic
+import IC.Codec.Class
+import IC.Codec.Tree
+
+/-!
 The maps and sets of the standard library in messages, and in the state that upgrades save.
 
 A map is a `vec record { K; V }`, the pairs of its keys and values, and a set is a `vec` of its
@@ -9,12 +16,6 @@ error (`distinct`), since entries would get lost.
 make a `Std.HashMap` slow. A tree also shares what does not change with its old value, so
 `State.run`, which keeps that in case of an error, copies nothing.
 -/
-import Std.Data.HashMap.Basic
-import Std.Data.HashSet.Basic
-import Std.Data.TreeMap.Basic
-import Std.Data.TreeSet.Basic
-import IC.Codec.Class
-import IC.Codec.Tree
 
 namespace IC.CandidType
 

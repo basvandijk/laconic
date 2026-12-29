@@ -1,8 +1,9 @@
-/-
-What the compiler has to know of the functions of `IC.Call` that wait for other canisters.
--/
 import Lean
 import IC.Call
+
+/-!
+What the compiler has to know of the functions of `IC.Call` that wait for other canisters.
+-/
 
 namespace IC
 

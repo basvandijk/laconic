@@ -1,4 +1,6 @@
-/-
+import IC.Execution
+
+/-!
 Stable memory: up to 500 GiB of bytes that stay when the canister is upgraded.
 
 It is divided into regions, which grow independently of each other. The CDK keeps the
@@ -15,7 +17,6 @@ keep the data in them. (The library's collections in the regions have layouts of
                The first reserved byte is 1 if the canister has a `state`
     page 1 …   the buckets
 -/
-import IC.Execution
 
 namespace IC
 

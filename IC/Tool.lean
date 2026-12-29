@@ -1,11 +1,12 @@
-/-
+import IC.Import
+import IC.Import.Taken
+
+/-!
 `lake exe ic`, for use in any project that depends on this package.
 
 `build` compiles a canister. The work is done by `lasm/ic.mjs`, next to this package's sources,
 since Lasm runs on Node.js. `import` is `IC.Import`.
 -/
-import IC.Import
-import IC.Import.Taken
 
 namespace IC.Tool
 

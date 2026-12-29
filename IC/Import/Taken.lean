@@ -1,4 +1,4 @@
-/-
+/-!
 The names that Lean and this library have for something of their own, so that no interface can have them in the
 code of `lake exe ic import`. They are written out here so that the program does not contain all of Lean.
 `tests/Tests/Import/Taken.lean` compares them with what there is.

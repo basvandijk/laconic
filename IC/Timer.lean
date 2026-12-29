@@ -1,4 +1,6 @@
-/-
+import IC.Api
+
+/-!
 Timers: code that runs later, or again and again.
 
     @[every minutes 5] def sweep : Async Unit := do …
@@ -14,7 +16,6 @@ subnet is busy or the canister has been stopped.
 An upgrade removes all timers, except those of `@[every …]`, which start anew. A timer that is
 set in `@[canister_init]` and is to outlast upgrades has to be set in `@[post_upgrade]` as well.
 -/
-import IC.Api
 
 namespace IC
 

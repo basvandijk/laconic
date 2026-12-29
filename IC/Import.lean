@@ -1,4 +1,9 @@
-/-
+import Std.Data.HashSet
+import Candid.Did.Check
+import IC.Codec.Label
+import IC.Import.Keywords
+
+/-!
 Lean code for the interface in a `.did` file: its types, and functions that call its methods.
 
 `import_candid` (`IC.Meta.Import`) makes it a part of a Lean file, and `lake exe ic import` writes
@@ -35,10 +40,6 @@ The results `(null)` and `()` both become `Unit`, for methods and for function t
 `Args Unit` to be exact, but it is easier to use without that, and it makes no difference for a canister:
 each of the two types is a subtype of the other.
 -/
-import Std.Data.HashSet
-import Candid.Did.Check
-import IC.Codec.Label
-import IC.Import.Keywords
 
 namespace IC.Import
 

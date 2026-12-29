@@ -1,8 +1,9 @@
-/-
+import IC.Principal
+
+/-!
 Writing Candid values. Every function here appends to a byte array, which is its last
 argument, so that a message is written into one array from its start to its end.
 -/
-import IC.Principal
 
 namespace IC.Codec
 

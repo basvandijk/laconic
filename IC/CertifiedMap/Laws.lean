@@ -1,8 +1,9 @@
-/-
-The laws of certified maps: what `m[k]?` and `toList` give after each operation. A map is determined by its entries.
--/
 import IC.CertifiedMap
 import Std.Data.TreeMap.Lemmas
+
+/-!
+The laws of certified maps: what `m[k]?` and `toList` give after each operation. A map is determined by its entries.
+-/
 
 namespace IC.CertifiedMap
 open Trie (difference_eq)

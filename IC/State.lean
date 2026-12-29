@@ -1,4 +1,7 @@
-/-
+import IC.Stable
+import IC.Codec.Class
+
+/-!
 The canister's state: variables that keep their values between messages.
 
     /-- The balance of every account that has one. -/
@@ -31,8 +34,6 @@ variable that the new one does not have. There are two more kinds of variables f
 Saving and reading take instructions, of which an upgrade has 300 billion, and room in the heap.
 Data that is too large for that belongs into a `Region` of stable memory.
 -/
-import IC.Stable
-import IC.Codec.Class
 
 namespace IC
 

@@ -1,4 +1,9 @@
-/-
+import IC.State
+import IC.CertifiedMap
+import IC.Timer
+import IC.Codec.Derive
+
+/-!
 Variables whose contents queries can prove:
 
     certified state names : CertifiedMap Principal String := {}
@@ -11,10 +16,6 @@ One node answers a query, and it could lie. So the subnet signs 32 bytes for eac
 the root hash of a hash tree that has a label for each certified variable. Whatever changes such a variable sets them as
 well, and so do installations and upgrades.
 -/
-import IC.State
-import IC.CertifiedMap
-import IC.Timer
-import IC.Codec.Derive
 
 namespace IC
 

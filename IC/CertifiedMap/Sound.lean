@@ -1,8 +1,9 @@
-/-
-What a client learns from a witness that somebody gives it, when it knows the root hash of the map.
--/
 import IC.CertifiedMap.Witness
 import IC.HashTree.Sound
+
+/-!
+What a client learns from a witness that somebody gives it, when it knows the root hash of the map.
+-/
 
 namespace IC.CertifiedMap
 

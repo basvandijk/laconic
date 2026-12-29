@@ -1,7 +1,8 @@
-/-
+import IC.CertifiedMap.Valid
+
+/-!
 What inserting and removing does to a tree: it stays valid, and has the right entries.
 -/
-import IC.CertifiedMap.Valid
 
 namespace IC.CertifiedMap.Trie
 

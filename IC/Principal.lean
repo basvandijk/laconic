@@ -1,8 +1,9 @@
-/-
-Principals: the identities of canisters and users.
--/
 import Lean.Elab.Term
 import Candid.Principal
+
+/-!
+Principals: the identities of canisters and users.
+-/
 
 namespace IC
 

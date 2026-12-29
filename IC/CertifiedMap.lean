@@ -1,8 +1,9 @@
-/-
-Maps whose contents can be certified.
--/
 import IC.CertifiedMap.Update
 import IC.Codec.Containers
+
+/-!
+Maps whose contents can be certified.
+-/
 
 namespace IC
 

@@ -1,4 +1,9 @@
-/-
+import IC.Api
+import IC.Codec.Class
+import IC.Codec.Reference
+import IC.State
+
+/-!
 Calls to other canisters.
 
     /-- A method of another canister. -/
@@ -17,10 +22,6 @@ being stopped and upgraded, unless the call is made with `boundedWait`. Then the
 answers in its place after some time, and the caller does not learn whether the callee has
 worked on the call (`CallError.isUnknown`).
 -/
-import IC.Api
-import IC.Codec.Class
-import IC.Codec.Reference
-import IC.State
 
 namespace IC
 

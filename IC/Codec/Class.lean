@@ -1,4 +1,7 @@
-/-
+import IC.Codec.Encode
+import IC.Codec.Decode
+
+/-!
 `CandidType`: the Lean types that messages can carry.
 
 | Lean                                   | Candid                               |
@@ -18,8 +21,6 @@
 | a structure, `deriving CandidType`     | a `record`                           |
 | an inductive type, `deriving CandidType` | a `variant`                        |
 -/
-import IC.Codec.Encode
-import IC.Codec.Decode
 
 namespace IC
 

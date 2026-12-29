@@ -1,11 +1,12 @@
-/-
+import Lean
+import IC.Certified
+
+/-!
 The commands `state`, `transient state` and `former state` (`IC.State`), and `certified state` (`IC.Certified`).
 
 What only the compiler runs is in `IC.Meta`. A canister contains the code of a module only if it
 uses something of it, and Lean's compiler should not be a part of canisters.
 -/
-import Lean
-import IC.Certified
 
 namespace IC
 

@@ -1,4 +1,7 @@
-/-
+import Std.Data.TreeMap.Basic
+import Std.Data.DTreeMap.Internal.WF.Lemmas
+
+/-!
 Making a tree map of entries that come one after another, such as those of a message.
 
 A map is sent in the order of its keys. Then nothing has to be searched: an entry is put after those that
@@ -8,8 +11,6 @@ the first entry whose key does not come after all others, they are inserted one 
 This uses internals of Lean's standard library, which can be others in the next version of Lean. Inserting all
 entries, as `Growing.map` does, gives the same map with much more work.
 -/
-import Std.Data.TreeMap.Basic
-import Std.Data.DTreeMap.Internal.WF.Lemmas
 
 namespace IC.Codec
 

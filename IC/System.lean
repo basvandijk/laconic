@@ -1,4 +1,4 @@
-/-
+/-!
 The System API: every function a canister can import from the Internet Computer, on
 Lean's types and otherwise as the interface specification has it
 (https://docs.internetcomputer.org/references/ic-interface-spec/canister-interface).

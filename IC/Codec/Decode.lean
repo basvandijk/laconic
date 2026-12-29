@@ -1,4 +1,6 @@
-/-
+import IC.Codec.Wire
+
+/-!
 Reading a message's values into Lean types.
 
 A value is read at two types: the sender's, which the message has, and the receiver's,
@@ -20,7 +22,6 @@ must not become `none` for it, since the sender did send a value that the interf
 state that an upgrade reads (`Common.strict`) this holds for every mismatch, since the value would
 get lost.
 -/
-import IC.Codec.Wire
 
 namespace IC.Codec
 

@@ -1,4 +1,6 @@
-/-
+import IC.System
+
+/-!
 How a canister's code runs, as types.
 
 A canister works on one message at a time. A *message execution* is one function call from the
@@ -27,7 +29,6 @@ been changed by others, and what was done before it stays done even if the rest 
 Code can be used wherever everything it may do is allowed: `Read` in all of these, `Write` in
 `Async` and `Update`, `Async` in `Update`. The reverse is a type error.
 -/
-import IC.System
 
 namespace IC
 

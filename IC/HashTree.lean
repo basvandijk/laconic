@@ -1,9 +1,10 @@
-/-
+import IC.Sha256
+import IC.Codec.Class
+
+/-!
 Hash trees, as the interface specification defines them ("Certification"): a tree of labels with one hash, from
 which parts can be left out without changing that hash. A canister certifies the hash, and shows a part.
 -/
-import IC.Sha256
-import IC.Codec.Class
 
 namespace IC
 

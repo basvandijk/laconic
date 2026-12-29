@@ -1,4 +1,12 @@
-/-
+import Lean
+import IC.Entry
+import IC.Timer
+import IC.Codec.Did
+import IC.Codec.Derive
+import IC.Import
+import IC.Meta.State
+
+/-!
 A canister's methods, and what else the system calls it for.
 
     /-- Greets somebody. -/
@@ -36,13 +44,6 @@ methods and hooks of the file and of the modules that it imports.
 An error that is thrown and not caught *traps*: the changes of the state are undone, and the
 caller gets the message (`IC.Error`). An `Except ε α` is a value: `variant { Ok : α; Err : ε }`.
 -/
-import Lean
-import IC.Entry
-import IC.Timer
-import IC.Codec.Did
-import IC.Codec.Derive
-import IC.Import
-import IC.Meta.State
 
 namespace IC.Export
 

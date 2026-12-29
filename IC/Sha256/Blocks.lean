@@ -1,7 +1,8 @@
-/-
+import IC.Sha256
+
+/-!
 How SHA-256 reads the bytes of a message: words and blocks by the numbers of their bytes, without fixed-width indexes.
 -/
-import IC.Sha256
 
 namespace IC.Sha256
 

@@ -1,4 +1,7 @@
-/-
+import IC.Call
+import IC.Codec.Derive
+
+/-!
 The management canister: what the system does for canisters, in the form of a canister.
 
     open IC Management
@@ -21,8 +24,6 @@ The functions for these find out how many when the call is made, and send them a
 The Bitcoin methods of the management canister are deprecated, and are not here. `import_candid`
 makes functions for the Bitcoin canisters, which are to be called in their place.
 -/
-import IC.Call
-import IC.Codec.Derive
 
 namespace IC.Management
 

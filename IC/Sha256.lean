@@ -1,6 +1,7 @@
-/-
+/-!
 SHA-256, as FIPS 180-4 defines it.
 -/
+
 namespace IC
 
 /-- A SHA-256 hash: 32 bytes, as eight words. -/

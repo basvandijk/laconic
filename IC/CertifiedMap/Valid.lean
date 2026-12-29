@@ -1,7 +1,8 @@
-/-
+import IC.CertifiedMap.Bits
+
+/-!
 What holds for every tree that the operations make, and that they do what they should.
 -/
-import IC.CertifiedMap.Bits
 
 namespace IC.CertifiedMap.Trie
 

@@ -1,4 +1,8 @@
-/-
+import IC.Import
+import IC.Call
+import IC.Codec.Derive
+
+/-!
 `import_candid`: another canister's interface, from its `.did` file, as a part of a Lean file.
 
     /-- The ledger of ICP. -/
@@ -12,9 +16,6 @@
 `IC.Import` has more about the code that this makes. `lake exe ic import ledger.did` writes the same
 code to a file, to read, or to have instead.
 -/
-import IC.Import
-import IC.Call
-import IC.Codec.Derive
 
 namespace IC.Import
 

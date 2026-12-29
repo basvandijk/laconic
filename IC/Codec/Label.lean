@@ -1,8 +1,9 @@
-/-
+import Candid.Hash
+
+/-!
 The labels of fields and alternatives. They have a file of their own because `IC.Import` needs them too: the program `ic`
 should not have to be compiled with the rest of the codec.
 -/
-import Candid.Hash
 
 namespace IC.Codec
 

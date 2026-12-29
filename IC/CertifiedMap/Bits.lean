@@ -1,7 +1,8 @@
-/-
+import IC.CertifiedMap.Trie
+
+/-!
 What the bits of labels say about their equality and order.
 -/
-import IC.CertifiedMap.Trie
 
 namespace IC.CertifiedMap.Trie
 

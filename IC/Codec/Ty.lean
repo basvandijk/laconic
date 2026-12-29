@@ -1,4 +1,7 @@
-/-
+import Candid.Wire
+import IC.Codec.Label
+
+/-!
 Candid types as programs describe them: with the names of fields, methods and types, which
 the type tables of messages do not have (`Candid.Composite` keeps only the hash of a name).
 
@@ -6,8 +9,6 @@ A `Ty` is what the `CandidType` of a Lean type says about it. Two things are mad
 the type table at the head of a message (`header`, `table`), and the text of a `.did` file
 (`IC.Codec.Did`).
 -/
-import Candid.Wire
-import IC.Codec.Label
 
 namespace IC.Codec
 

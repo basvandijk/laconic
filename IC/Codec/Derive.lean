@@ -1,4 +1,8 @@
-/-
+import Lean.Elab.Deriving.Basic
+import Lean.Elab.Deriving.Util
+import IC.Codec.Class
+
+/-!
 `deriving CandidType`.
 
 A structure becomes a `record` with a field for each of its fields, and any other inductive
@@ -8,10 +12,10 @@ field or constructor whose name is a keyword of Lean is written `«from»`, and 
 
 A constructor's value depends on its arguments:
 
-  | Stopped                             Stopped, which is Stopped : null
-  | Ok (_ : Nat)    or  | Ok : Nat → …  Ok : nat
-  | BadFee (expected_fee : Nat)         BadFee : record { expected_fee : nat }
-  | Pair (_ _ : Nat)                    Pair : record { nat; nat }
+    | Stopped                             Stopped, which is Stopped : null
+    | Ok (_ : Nat)    or  | Ok : Nat → …  Ok : nat
+    | BadFee (expected_fee : Nat)         BadFee : record { expected_fee : nat }
+    | Pair (_ _ : Nat)                    Pair : record { nat; nat }
 
 So the arguments that have names are the fields of a record, and an argument without one is
 the value itself.
@@ -19,14 +23,11 @@ the value itself.
 A field or argument that is a proof is not part of the Candid type. It is checked when a
 value is read, and one for which it does not hold does not fit the type:
 
-  structure Transfer where
-    amount : Nat
-    positive : 0 < amount
-    deriving CandidType
+    structure Transfer where
+      amount : Nat
+      positive : 0 < amount
+      deriving CandidType
 -/
-import Lean.Elab.Deriving.Basic
-import Lean.Elab.Deriving.Util
-import IC.Codec.Class
 
 namespace IC.Codec.Derive
 

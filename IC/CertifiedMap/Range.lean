@@ -1,7 +1,8 @@
-/-
+import IC.CertifiedMap.Witness
+
+/-!
 `range` gives the entries of the range, without a look at the others.
 -/
-import IC.CertifiedMap.Witness
 
 namespace IC.CertifiedMap
 

@@ -1,7 +1,8 @@
-/-
+import IC.HashTree
+
+/-!
 The tree inside a certified map.
 -/
-import IC.HashTree
 
 namespace IC.CertifiedMap
 

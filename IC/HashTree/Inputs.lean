@@ -1,8 +1,9 @@
-/-
-What is hashed for each node of a tree, and that the nodes can be read from it.
--/
 import IC.HashTree
 import IC.Sha256.Blocks
+
+/-!
+What is hashed for each node of a tree, and that the nodes can be read from it.
+-/
 
 namespace IC.HashTree
 

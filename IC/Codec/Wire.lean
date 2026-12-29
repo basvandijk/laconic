@@ -1,4 +1,8 @@
-/-
+import Std.Data.HashMap.Basic
+import IC.Principal
+import IC.Codec.Ty
+
+/-!
 The sender's side of a Candid message: its type table, and its values at the types that
 table gives them.
 
@@ -14,9 +18,6 @@ reference defines what a message means, on lists. This has to answer anybody's m
 within the instructions a canister has for one, so nothing here takes more than about
 linear time, whatever the bytes are.
 -/
-import Std.Data.HashMap.Basic
-import IC.Principal
-import IC.Codec.Ty
 
 namespace IC.Codec
 

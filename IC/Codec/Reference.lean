@@ -1,4 +1,6 @@
-/-
+import IC.Codec.Class
+
+/-!
 References to methods and to canisters as values: `func` and `service`.
 
 A reference carries no type in its value, only in the message's type table, where a sender
@@ -11,7 +13,6 @@ found out about two types is remembered until the message is read (`Memory`).
 The rules for subtypes are those of dfinity's reference implementation, `Candid.Subtype`, and a
 little of the code is from there, with changes.
 -/
-import IC.Codec.Class
 
 namespace IC.Codec
 

@@ -1,4 +1,8 @@
-/-
+import Std.Data.HashMap.Basic
+import Std.Data.HashSet.Basic
+import IC.Codec.Reference
+
+/-!
 The text of a `.did` file, from the types of a canister's methods.
 
     // The balance of an account.
@@ -13,9 +17,6 @@ The text of a `.did` file, from the types of a canister's methods.
 A Lean type with a name gets a definition with the last part of that name. The documentation
 comments of types, fields and methods become comments.
 -/
-import Std.Data.HashMap.Basic
-import Std.Data.HashSet.Basic
-import IC.Codec.Reference
 
 namespace IC.Codec
 

@@ -1,7 +1,8 @@
-/-
+import IC.HashTree
+
+/-!
 What `lookup` finds among the parts of a tree.
 -/
-import IC.HashTree
 
 namespace IC.HashTree
 

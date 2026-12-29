@@ -1,9 +1,10 @@
-/-
+import IC.Execution
+import IC.Principal
+
+/-!
 What a canister can ask of the system: the System API of the interface specification, with
 the contexts in which its functions exist as types.
 -/
-import IC.Execution
-import IC.Principal
 
 namespace IC
 
