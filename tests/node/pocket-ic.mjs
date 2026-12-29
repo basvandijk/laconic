@@ -3,7 +3,6 @@
 // The messages of the management canister are encoded by @icp-sdk/core.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -116,24 +115,6 @@ export class PocketIc {
     return this.post('/update/mock_flexible_canister_http', { subnet_id, request_id, responses: responses.map(httpReply) });
   }
   async stableMemory(canister) { return bytesOf((await this.post('/read/get_stable_memory', { canister_id: base64(canister.toUint8Array()) })).blob); }
-
-  /** Starts an HTTP gateway, as there is one between browsers and canisters. From now on time passes by
-   * itself. Gives a function that sends an HTTP request to a canister. */
-  async gateway() {
-    await this.post('/auto_progress', { artificial_delay_ms: null });
-    const { Created, Error: error } = await this.request('POST', '/http_gateway', { ip_addr: null, port: null,
-      forward_to: { PocketIcInstance: Number(this.instance.split('/')[2]) }, domains: null, https_config: null, domain_custom_provider_local_file: null });
-    if (error) throw new Error(error.message);
-    return (canister, path, { method = 'GET', headers = {}, body = '' } = {}) => new Promise((resolve, reject) => {
-      const sent = request({ host: '127.0.0.1', port: Created.port, path, method, headers: { ...headers, host: `${canister.toText()}.localhost:${Created.port}`, 'content-length': Buffer.byteLength(body) } }, response => {
-        const chunks = [];
-        response.on('data', chunk => chunks.push(chunk));
-        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }));
-      });
-      sent.on('error', reject);
-      sent.end(body);
-    });
-  }
 
   /** A call to the management canister. */
   async manage(method, argType, arg, resultType, options = {}) {

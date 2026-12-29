@@ -1,5 +1,6 @@
 # A project like that of a user, but with the library from this repository.
 name = "examples"
+testDriver = "laconic/testRunner"
 defaultTargets = ["Examples"]
 # Shared with the library. A project of your own does not need this line.
 packagesDir = "../.lake/packages"
@@ -20,3 +21,14 @@ needs = ["icrc1"]
 name = "icrc1"
 path = "icrc1.did"
 text = true
+
+# Canisters that only the tests use.
+[[lean_lib]]
+name = "Mocks"
+srcDir = "mocks"
+roots = ["OddLedger"]
+
+# The tests of the canisters, `lake test`.
+[[lean_lib]]
+name = "Tests"
+needs = ["Examples", "Mocks"]

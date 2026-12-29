@@ -467,12 +467,14 @@ own with the same names, such as `Types` or `Counter`.
   HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
   ([Http.lean](../tests/Tests/Http.lean)).
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
-  canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
-  library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
-  64-bit addresses. [wasm64.test.mjs](../tests/node/wasm64.test.mjs) has both kinds: it fills their heaps, and
-  upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
-  Lake compiles these canisters, and only if something in them has changed. The [lakefile](../lakefile.lean)
-  has a facet for that, `lake build Main.lean:canister`, which projects that use this library have too.
+  canisters do there, the examples among them. Many of these tests are in JavaScript, where DFINITY's library
+  writes and reads the messages, by the `.did` file that the canister has. In those in Lean, the library's own
+  codec does that, so they would not show a mistake that it makes in both directions. The comparison with the
+  specification would. With `WASM64=1` in the environment the canisters have 64-bit addresses.
+  [wasm64.test.mjs](../tests/node/wasm64.test.mjs) has both kinds: it fills their heaps, and upgrades from one
+  to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node. Lake compiles these
+  canisters, and only if something in them has changed. The [lakefile](../lakefile.lean) has a facet for that,
+  `lake build Main.lean:canister`, which projects that use this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
   hangs, fails or cannot be started, and how PocketIC is installed
   ([PocketIC.lean](../tests/Tests/PocketIC.lean), `lake exe pocketic` in `tests`).

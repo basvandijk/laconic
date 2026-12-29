@@ -12,15 +12,15 @@ import { startServer, PocketIc, CallError, IDL, Principal } from './pocket-ic.mj
 export { CallError, IDL, Principal };
 
 const built = new Map();
-/** A canister of the package `tests` or `examples`, which is compiled if that is needed. */
-export function canister(name, directory, options = { wasm64 }) {
+/** A canister of the tests, which is compiled if that is needed. */
+export function canister(name, options = { wasm64 }) {
   const key = options.wasm64 ? `${name}64` : name;
-  if (!built.has(key)) built.set(key, compile(name, directory, options).then(files => load(key, files)));
+  if (!built.has(key)) built.set(key, compile(name, options).then(files => load(key, files)));
   return built.get(key);
 }
 /** A canister with 32-bit addresses, and the same one with 64-bit addresses. */
 export const both = name => Promise.all([32, 64].map(async bits => {
-  const program = await canister(name, undefined, { wasm64: bits === 64 });
+  const program = await canister(name, { wasm64: bits === 64 });
   assert.equal(program.addressBits, bits);
   return program;
 }));

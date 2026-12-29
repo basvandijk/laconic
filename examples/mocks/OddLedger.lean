@@ -1,5 +1,5 @@
 import IC
-open IC
+open IC (CandidType Reserved Update fail)
 
 /-! Not quite a ledger, for `Vault` to be confused by. -/
 

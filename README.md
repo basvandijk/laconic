@@ -62,6 +62,7 @@ reference](https://basvandijk.github.io/laconic/reference.html) lists all comman
 | [Ledger.lean](examples/Ledger.lean) | an ICRC-1 token, with proofs |
 | [Vault.lean](examples/Vault.lean) | a canister that keeps other people's tokens: calls, locks, and what can go wrong |
 | [Guestbook.lean](examples/Guestbook.lean) | a web site |
+| [Tests.lean](examples/Tests.lean) | the tests of all four |
 
 ## What it is made of
 

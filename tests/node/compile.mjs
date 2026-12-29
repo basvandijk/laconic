@@ -13,10 +13,10 @@ export const wasm64 = process.env.WASM64 === '1';
 /** What Lake calls a canister: `+Calls:canister`, or `+Calls:canister64` with 64-bit addresses. */
 export const target = (name, wasm64) => `+${name}:canister${wasm64 ? '64' : ''}`;
 
-/** Compiles a canister of the package `tests` or `examples`, unless nothing in it has changed. Gives the directory of its files. */
-export async function compile(name, directory = 'tests', options = { wasm64 }) {
+/** Compiles a canister of the tests, unless nothing in it has changed. Gives the directory of its files. */
+export async function compile(name, options = { wasm64 }) {
   try {
-    const { stdout } = await promisify(execFile)('lake', ['query', '--quiet', target(name, options.wasm64)], { cwd: join(project, directory), maxBuffer: 1 << 26 });
+    const { stdout } = await promisify(execFile)('lake', ['query', '--quiet', target(name, options.wasm64)], { cwd: join(project, 'tests'), maxBuffer: 1 << 26 });
     return dirname(stdout);
-  } catch (error) { throw new Error(`${name} in ${directory} does not compile:\n${error.stdout}${error.stderr || error.message}`); }
+  } catch (error) { throw new Error(`${name} does not compile:\n${error.stdout}${error.stderr || error.message}`); }
 }

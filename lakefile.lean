@@ -30,8 +30,8 @@ lean_exe ic where
 /-! The tests and the examples are packages of their own. Otherwise a project that depends on this
 package could not import modules of its own with the names of theirs, such as `Types` or `Counter`. -/
 
-/-- `lake test` runs all tests in Lean: those of the library, of the client for PocketIC, and of canisters. With words it only runs the tests of
-canisters that have one of them in their name, or in that of their file, and with `+Tests.PocketIC.Calls` those in this file.
+/-- `lake test` runs all tests in Lean: those of the library, of the client for PocketIC, and of canisters, also of the examples. With words it only
+runs the tests of canisters that have one of them in their name, or in that of their file, and with `+Tests.PocketIC.Calls` those in this file.
 `tests/node/run.mjs` runs the tests in JavaScript too. -/
 @[test_driver]
 script tests (args) do
@@ -47,15 +47,26 @@ script tests (args) do
     if (← versions (root / folder)) != (← versions root) then
       IO.eprintln s!"`{folder}` uses another version of Lean or of a package than the library. Run `lake update` in `{folder}`"
       return 1
+  let (modules, others) := args.toArray.partition (·.startsWith "+")
+  let isIn (folder module : String) : IO Bool :=
+    let file := (module.drop 1).toString
+    (if file.endsWith ".lean" then root / folder / file else Lean.modToFilePath (root / folder) file.toName "lean").pathExists
+  for module in modules do
+    unless (← isIn "tests" module) || (← isIn "examples" module) do
+      IO.eprintln s!"There is no file for {module}, in `tests` or in `examples`"
+      return 1
   let mut statuses := #[]
   if args.isEmpty then
     -- Many tests run when Lean compiles them.
     let status ← run "tests" #["build", "Tests", "tests", "pocketic"]
     if status != 0 then return status
     for program in ["tests", "pocketic"] do statuses := statuses.push (← run "tests" #["exe", program])
-  -- Some tests let Lake compile canisters, which takes minutes on a small computer.
-  statuses := statuses.push (← run "tests" (#["test", "--", "--limit", "600"] ++ args.toArray))
-  return (statuses.find? (· != 0)).getD 0
+  for folder in ["tests", "examples"] do
+    let here ← modules.filterM fun module => isIn folder module
+    -- Some tests let Lake compile canisters, which takes minutes on a small computer.
+    if modules.isEmpty || !here.isEmpty then statuses := statuses.push (← run folder (#["test", "--", "--limit", "600"] ++ here ++ others))
+  -- 3: no test has such a name.
+  return (statuses.find? fun status => status != 0 && status != 3).getD (if statuses.contains 0 then 0 else 3)
 
 /-- What `testRunner` starts. -/
 lean_exe testProgram where

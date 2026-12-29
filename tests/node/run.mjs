@@ -16,7 +16,6 @@ const run = (program, args, directory = '.') => new Promise((resolve, reject) =>
   child.on('error', error => reject(new Error(`${program} could not be run (${error.code}). It comes with Lean: https://lean-lang.org/install`)));
   child.on('exit', status => status === 0 ? resolve() : reject(new Error(`${[program, ...args].slice(0, 2).join(' ')} failed${directory === '.' ? '' : ` in ${directory}`}`)));
 });
-const lean = directory => readdirSync(join(project, directory)).filter(file => file.endsWith('.lean')).map(file => file.slice(0, -5));
 const phase = async (name, work) => {
   const start = Date.now();
   await work();
@@ -49,17 +48,14 @@ try {
     if (versions(directory) !== versions('.')) throw new Error(`${directory} uses ${versions(directory)}, and the library ${versions('.')}. Run \`lake update\` in ${directory}`);
   process.env.POCKET_IC_BIN = await pocketIc();
   await phase('Lean', async () => {
-    // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
     await run('lake', ['build', 'IC', 'ic']);
-    for (const directory of ['tests', 'examples']) await run('lake', ['build'], directory);
+    // Many of these tests run when Lean compiles them, such as those of the errors that must be reported.
     if (!chosen.length) await run('lake', ['test']);
   });
   const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');
-  for (const [directory, names] of [['tests', lean('tests/canisters')], ['examples', lean('examples')]]) {
-    const canisters = names.filter(name => sources.includes(`'${name}'`))
-      .flatMap(name => (sources.includes(`both('${name}')`) ? [false, true] : [wasm64]).map(wasm64 => target(name, wasm64)));
-    if (canisters.length) await phase(`${canisters.length} canisters in ${directory}`, () => run('lake', ['build', ...canisters], directory));
-  }
+  const canisters = readdirSync(join(project, 'tests/canisters')).map(file => file.replace('.lean', '')).filter(name => sources.includes(`'${name}'`))
+    .flatMap(name => (sources.includes(`both('${name}')`) ? [false, true] : [wasm64]).map(wasm64 => target(name, wasm64)));
+  if (canisters.length) await phase(`${canisters.length} canisters`, () => run('lake', ['build', ...canisters], 'tests'));
   await phase('PocketIC, from JavaScript', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
 } catch (error) {
   console.error(`${error.message}`);
