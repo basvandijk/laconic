@@ -55,7 +55,7 @@ class Installed {
     for (const [name, type] of this.program.service._fields) {
       const send = async (...values) => {
         const call = await this.pic.submit(this.id, name, encode(type.argTypes, values), { sender, ...options });
-        return { result: async () => decode(type.retTypes, await this.pic.await(call)), status: () => this.pic.status(call) };
+        return { result: async () => decode(type.retTypes, await this.pic.await(call)) };
       };
       submit[name] = send;
       const isQuery = type.annotations.some(annotation => annotation.includes('query'));

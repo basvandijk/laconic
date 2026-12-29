@@ -169,7 +169,7 @@ runs, in a new message execution.
 
 This is what the library makes of the system's [properties of message
 execution](https://docs.internetcomputer.org/references/message-execution-properties/).
-[calls.test.mjs](../tests/node/calls.test.mjs) has the same numbers.
+[Calls.lean](../tests/Tests/PocketIC/Calls.lean) has the same numbers.
 
 | Property | In this library |
 | --- | --- |

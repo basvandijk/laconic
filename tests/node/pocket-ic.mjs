@@ -100,10 +100,6 @@ export class PocketIc {
     return PocketIc.#ok(await this.#call('/update/submit_ingress_message', { canister, method, arg, ...options }));
   }
   async await(call) { return bytesOf(PocketIc.#ok(await this.post('/update/await_ingress_message', call))); }
-  async status(call) {
-    const result = await this.post('/read/ingress_status', { raw_message_id: call });
-    return result === null ? null : bytesOf(PocketIc.#ok(result));
-  }
   async update(canister, method, arg = empty, options = {}) { return this.await(await this.submit(canister, method, arg, options)); }
 
   tick() { return this.post('/update/tick'); }
