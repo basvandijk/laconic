@@ -27,6 +27,12 @@ name = "tests"
 root = "Tests.Main"
 needs = ["did"]
 
+# `lake exe pocketic`: the tests of the client for PocketIC. They let Lake compile the canisters that they need.
+[[lean_exe]]
+name = "pocketic"
+root = "Tests.PocketIC"
+needs = ["did"]
+
 # The canisters that the tests in `node` use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]
 name = "Canisters"

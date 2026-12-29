@@ -1,8 +1,9 @@
 /-
 The parts of the codec one by one, against DFINITY's reference implementation: known values, long numbers, the
-text of principals, subtyping, the text of `.did` files, and maps and sets. And the units of time.
+text of principals, subtyping, the text of `.did` files, and maps and sets. And the units of time, and base64.
 -/
 import Candid.Did.Check
+import IC.Base64
 import IC.Certified
 import IC.Codec.Containers
 import IC.Codec.Did
@@ -535,5 +536,27 @@ def containers : Gen (Option String) := do
   [1, 1_000, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000]
 -- In seconds: `boundedWait` waits for five minutes, if no other time is given.
 #guard (remote .anonymous "m" : Call Unit).boundedWait.wait == .bounded 300
+
+/-! ## Base64 -/
+
+-- The examples of RFC 4648.
+#guard ["", "f", "fo", "foo", "foob", "fooba", "foobar"].map (Base64.encode ·.toUTF8) == ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+-- All characters, in the order of their values.
+#guard Base64.encode (hex! "00108310518720928b30d38f41149351559761969b71d79f8218a39259a7a29aabb2dbafc31cb3d35db7e39ebbf3dfbf") ==
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+#guard ["A", "AA", "AAA", "=", "==", "====", "A===", "AA=A", "A=AA", "AA==AAAA", "AA A", "AA-_", "AAA\n", "AAé"].all (Base64.decode? · == none)
+
+/-- Random bytes are the same after they have been written and read. -/
+def base64 : Gen (Option String) := do
+  let bytes : ByteArray := ⟨((← times (← below 20) (below 256)).map (·.toUInt8)).toArray⟩
+  let text := Base64.encode bytes
+  return if text.length == (bytes.size + 2) / 3 * 4 && Base64.decode? text == some bytes then none else some s!"{bytes} is written as {text}"
+
+/-- The time grows with the size, and not with its square: a whole stable memory can be read in this way. -/
+def largeBase64 : IO Unit := do
+  let bytes : ByteArray := ⟨(Array.range 1_000_000).map (·.toUInt8)⟩
+  let start ← IO.monoMsNow
+  unless Base64.decode? (Base64.encode bytes) == some bytes do throw (.userError "1 MB is not the same after it has been written and read")
+  unless (← IO.monoMsNow) < start + 5000 do throw (.userError s!"1 MB takes {(← IO.monoMsNow) - start} ms")
 
 end Tests.Basics

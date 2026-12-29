@@ -1,5 +1,6 @@
 import Tests.Basics
 import Tests.Certified
+import Tests.Http
 
 /-- `lake test`, or `lake test -- <seed> <rounds>` for other or more random data. -/
 def main (args : List String) : IO UInt32 := do
@@ -17,11 +18,15 @@ def main (args : List String) : IO UInt32 := do
     ("order", do Tests.Basics.repeatedly "order" seed rounds Tests.Basics.order; return ""),
     ("descriptions", do Tests.Basics.descriptions; return ""),
     ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return ""),
-    ("certified maps", do Tests.Basics.repeatedly "certified maps" seed (rounds / 4) Tests.Certified.maps; return "")]
+    ("certified maps", do Tests.Basics.repeatedly "certified maps" seed (rounds / 4) Tests.Certified.maps; return ""),
+    ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
+    ("HTTP", do Tests.Http.client; return "")]
   let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
   let mut failures := 0
   for (name, task) in running do
     match task.get with
     | .ok details => IO.println s!"ok      {name}{if details.isEmpty then "" else s!": {details}"}"
     | .error e => IO.println s!"FAILED  {name}: {e}"; failures := failures + 1
+    -- If the next one hangs, its name is the one that is missing, also in a file.
+    (← IO.getStdout).flush
   return if failures == 0 then 0 else 1

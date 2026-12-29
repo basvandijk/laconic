@@ -44,6 +44,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
 | [IC.Meta](../IC/Meta) | the commands and attributes, which only the compiler runs |
+| [IC.PocketIC](../IC/PocketIC.lean) | a client for PocketIC: a program starts it, and calls canisters there. It installs PocketIC if there is none. `import IC` does not contain this client |
 | [lasm](../lasm) | the compiler's target for the Internet Computer, and the script that installs the compiler |
 
 What only the compiler runs is in modules of its own for a reason. A canister contains the modules of which it
@@ -460,7 +461,9 @@ a project that uses it could not import modules of its own with the same names, 
   repository, for the standard ICRC-3 and for names that collide, the code that `lake exe ic import` writes,
   `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
 - *`lake test`* lets Lean compile these tests, and compares the codec with the specification, with random
-  data and with known values. `lake test -- <seed> <rounds>` takes other random data, or more of it.
+  data and with known values. `lake test -- <seed> <rounds>` takes other random data, or more of it. It also tries
+  the HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
+  ([Http.lean](../tests/Tests/Http.lean)).
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
   canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
   library, by the `.did` file that the canister has. With `WASM64=1` in the environment these canisters have
@@ -468,8 +471,12 @@ a project that uses it could not import modules of its own with the same names, 
   upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it tries in Node.
   Lake compiles these canisters, and only if something in them has changed. The [lakefile](../lakefile.lean)
   has a facet for that, `lake build Main.lean:canister`, which projects that use this library have too.
+- *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
+  hangs, fails or cannot be started, and how PocketIC is installed
+  ([PocketIC.lean](../tests/Tests/PocketIC.lean), `lake exe pocketic` in `tests`). Of the other tests, only
+  that of the guide's program uses it.
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
-  canister is built as it says, installed and upgraded.
+  canister is built as it says, installed and upgraded, and the program in its chapter on tests calls it.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
   `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.
@@ -525,9 +532,10 @@ MiB. Compressed it is a quarter of that.
 
 - *Maps in stable memory*, as in `ic-stable-structures`. There are only regions of bytes.
 - *Use.* No canister that was made with this has run on the real network. Everything is tested in PocketIC, on
-  Linux with an x86-64 processor. All tests have also passed on macOS with Apple's, but they do not run there for
-  every change. Lasm supports Linux on ARM64, macOS on x86-64 and Windows too, but nobody has tried this library
-  there. The commands for `icp` in the guide follow DFINITY's documentation and have not been run.
+  Linux with an x86-64 processor. An earlier version has also passed all tests on macOS with Apple's, but they do
+  not run there for every change. Lasm supports Linux on ARM64, macOS on x86-64 and Windows too, but nobody has
+  tried this library there. The commands for `icp` in the guide follow DFINITY's documentation and have not been
+  run.
 - *An audit.*
 
 And some limits that are known:

@@ -76,8 +76,8 @@ reference](https://basvandijk.github.io/laconic/reference.html) lists all comman
 ## Status
 
 It works, and it is new: nobody has used it for anything real. It is tested in PocketIC, on Linux with an
-x86-64 processor. All tests have also passed on macOS with Apple's, but they do not run there for every
-change. It has not been on the real network yet, and there has been no audit.
+x86-64 processor. An earlier version has also passed all tests on macOS with Apple's, but they do not run
+there for every change. It has not been on the real network yet, and there has been no audit.
 
 ## Development
 
@@ -95,7 +95,7 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-runs all tests: in about four minutes, and in less than one if nothing has changed. The first time it also
+runs all tests: in about five minutes, and in one or two if nothing has changed. The first time it also
 installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a `pocket-ic` of
 version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `node tests/node/run.mjs calls` runs those in
 `tests/node/calls.test.mjs`, and `lake test` those that need no canister. GitHub

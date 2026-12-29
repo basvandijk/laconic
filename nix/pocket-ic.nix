@@ -1,4 +1,4 @@
-# The PocketIC server, from the binaries of its GitHub release: the same version that the tests install elsewhere.
+# The PocketIC server, from the binaries of its GitHub release: the same version that `IC.PocketIC` installs elsewhere.
 { lib, stdenv, fetchurl, autoPatchelfHook, gzip }:
 
 let

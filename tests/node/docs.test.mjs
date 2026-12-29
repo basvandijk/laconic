@@ -51,7 +51,8 @@ test('they name the version of PocketIC that the tests take', () => {
 test('every chapter compiles, as a canister of its own', async () => {
   const problems = [], path = directory('chapters', {});
   copyFileSync(join(project, 'examples/icrc1.did'), join(path, 'icrc1.did'));
-  const all = ['README.md', 'docs/guide.md'].flatMap(file => chapters(read(file)).map(([title, code]) => [`${file}, ${title}`, code]));
+  // The chapter on tests has no canister, but a program. That runs below, with the first canister.
+  const all = ['README.md', 'docs/guide.md'].flatMap(file => chapters(read(file)).filter(([title]) => title !== 'Tests').map(([title, code]) => [`${file}, ${title}`, code]));
   assert.ok(all.length > 9);
   await together(all.map(([title, code], i) => async () => {
     // In a section of its own a piece of code has only the names in its own `open IC (…)`, and not those in the lists before it.
@@ -102,8 +103,16 @@ describe('canisters', { concurrency: true }, () => {
     await greeter.setGreeting('Good day');
     await greeter.upgrade();
     assert.equal(await greeter.greet('Lean'), 'Good day, Lean!');
+    // The program that calls it.
+    const path = join(output, 'greeter'), facet = `canister${wasm64 ? '64' : ''}`, lakefile = join(path, 'lakefile.toml');
+    const [[program]] = chapters(guide).filter(([title]) => title === 'Tests').map(([, code]) => code);
+    writeFileSync(join(path, 'Try.lean'), program.replaceAll('/canister/', `/${facet}/`));
+    writeFileSync(lakefile, `${readFileSync(lakefile, 'utf8')}\n${blocks(guide, 'toml').find(text => text.includes('name = "try"')).replace(':canister', `:${facet}`)}`);
+    assert.ok((await run(path, 'lake', 'exe', 'try')).split('\n').includes('Good morning, Lean!'));
+    // Lake compiles the canister again if it has changed. If the program does not fit its interface any more, that is an error.
+    writeFileSync(join(path, 'Main.lean'), main.replace('def setGreeting', 'def setWord'));
+    await assert.rejects(run(path, 'lake', 'exe', 'try'), /Try\.lean.*\n?.*setGreeting/);
     // The option in the lakefile lets Lean name a type that it does not know.
-    const path = join(output, 'greeter');
     writeFileSync(join(path, 'Main.lean'), main.replace('export_canister', 'structure User where\n  id : Principal\n\nexport_canister'));
     await assert.rejects(run(path, 'lake', 'build'), /Unknown identifier `Principal`/);
   });

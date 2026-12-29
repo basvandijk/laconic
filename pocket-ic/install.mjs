@@ -1,4 +1,5 @@
-// Installs PocketIC, the Internet Computer for tests, in Laconic's cache.
+// Installs PocketIC, the Internet Computer for tests, in Laconic's cache. IC/PocketIC.lean contains this
+// file and release.json, and runs it with Node.js, since Lean has no TLS.
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

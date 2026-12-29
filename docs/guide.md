@@ -30,9 +30,9 @@ functions, and [the design](design.md) says how it all works inside.
 - git, with which Lake (Lean's build tool) fetches this library.
 
 That is all. The first build installs the compiler, [Lasm](https://github.com/Millillion/lasm), in a cache of
-its own. Everything is tested on Linux with an x86-64 processor. All tests have also passed on macOS with
-Apple's, but they do not run there for every change. Lasm also supports Linux on ARM64, macOS on x86-64, and
-Windows.
+its own. Everything is tested on Linux with an x86-64 processor. An earlier version of this library has also
+passed all tests on macOS with Apple's, but they do not run there for every change. Lasm also supports Linux on
+ARM64, macOS on x86-64, and Windows.
 
 Nix is not needed. With Nix, `nix develop` in [the repository](https://github.com/basvandijk/laconic) gives a
 shell with these programs and those for the [tests](#tests). On NixOS some of the compiler's programs, which
@@ -389,7 +389,7 @@ state refused : Nat := 0
 
 ## Calling other canisters
 
-`import_candid` reads a `.did` file and makes Lean types and functions of it. The file has to be in the
+`import_candid` reads a `.did` file and makes Lean types and functions of it. The file is found relative to the
 directory of the Lean file. This one, the interface of a standard for tokens, is among the examples:
 [icrc1.did](../examples/icrc1.did).
 
@@ -959,8 +959,46 @@ Functions without canister code can be tested where they stand, with `#guard` an
 whole there is [PocketIC](https://github.com/dfinity/pocketic), a small Internet Computer in one program, with
 libraries for JavaScript, Python and Rust. Install `build/Main/main.wasm.gz` in it, and call its methods.
 
-The tests of this library do so from JavaScript; [examples.test.mjs](../tests/node/examples.test.mjs) tests
-the examples. To run them:
+A program in Lean can do that with [`IC.PocketIC`](../IC/PocketIC.lean). For
+[the first canister](#a-first-canister) it can be this one, in the file `Try.lean`:
+
+```lean
+import IC
+import IC.PocketIC
+open IC (PocketIC)
+
+import_candid Greeter from ".lake/build/canister/Main/main.did"
+
+def main : IO Unit := do
+  let server ← PocketIC.Server.start
+  let pic ← PocketIC.new server
+  let greeter : Greeter := ⟨← pic.createCanister⟩
+  let wasm ← IO.FS.readBinFile ".lake/build/canister/Main/main.wasm"
+  pic.installCode greeter.canister wasm
+  pic.update (greeter.setGreeting "Good morning")
+  IO.println (← pic.query (greeter.greet "Lean"))
+  server.stop
+```
+
+With these lines in `lakefile.toml`, `lake exe try` prints `Good morning, Lean!`:
+
+```toml
+[[lean_exe]]
+name = "try"
+root = "Try"
+needs = ["+Main:canister"]
+```
+
+Because of `needs`, Lake first compiles the canister into `.lake/build/canister/Main`, if it has changed. The
+program gets the canister's types and methods from its interface, with
+[`import_candid`](#calling-other-canisters). It cannot import `Main.lean`, since `export_canister` makes a `main`
+there.
+
+If there is no PocketIC, the program installs it first, in `~/.cache/laconic`. That is a download of 50 MB. It
+takes your own if a `pocket-ic` of version 16 is in the `PATH`, or if `POCKET_IC_BIN` names one.
+
+Most tests of this library use PocketIC from JavaScript; [examples.test.mjs](../tests/node/examples.test.mjs)
+tests the examples. To run them all, in a copy of [the repository](https://github.com/basvandijk/laconic):
 
 ```bash
 npm ci --prefix tests/node
@@ -970,8 +1008,7 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-The first time they install PocketIC in `~/.cache/laconic`, a download of 50 MB. They take your own if a
-`pocket-ic` of version 16 is in the `PATH`, or if `POCKET_IC_BIN` names one.
+They install PocketIC in the same way.
 
 ## Limits and costs
 

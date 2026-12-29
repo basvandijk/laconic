@@ -30,7 +30,7 @@ const versions = directory => {
   return [read('lean-toolchain').trim(), ...packages.map(({ name, rev }) => `${name} ${rev}`)].join(', ');
 };
 
-/** PocketIC, which is installed if there is none. The first number of the version stands for the interface. */
+/** PocketIC, chosen as `Server.start` in IC/PocketIC.lean does it. The first number of the version stands for the interface. */
 const pocketIc = async () => {
   const named = process.env.POCKET_IC_BIN;
   // The tests run in other folders.
@@ -60,6 +60,7 @@ try {
       .flatMap(name => (sources.includes(`both('${name}')`) ? [false, true] : [wasm64]).map(wasm64 => target(name, wasm64)));
     if (canisters.length) await phase(`${canisters.length} canisters in ${directory}`, () => run('lake', ['build', ...canisters], directory));
   }
+  if (!chosen.length) await phase('PocketIC, with the client in Lean', () => run('lake', ['exe', 'pocketic'], 'tests'));
   await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
 } catch (error) {
   console.error(`${error.message}`);

@@ -11,12 +11,21 @@ package laconic where
 that of Lean changes, `tests`, `examples` and `site/api` need a `lake update` too. -/
 require candid from git "https://github.com/dfinity/candid" @ "b1b24471614cd7bd0923281b9b45d8c8874aee5b" / "lean"
 
+/-- What `IC.PocketIC` contains: the script that installs PocketIC, and which release. -/
+input_dir pocketIC where
+  path := "pocket-ic"
+  text := true
+  filter := .fileName #["install.mjs", "release.json"]
+
 @[default_target]
-lean_lib IC
+lean_lib IC where
+  needs := #[`@/pocketIC]
 
 /-- `lake exe ic build` compiles a canister, also in projects that depend on this package. -/
 lean_exe ic where
   root := `IC.Tool
+  -- What the library needs. Otherwise Lake compiles `IC.Tool` again each time that it builds the other one of the two.
+  needs := #[`@/pocketIC]
 
 /-! The tests and the examples are packages of their own. Otherwise a project that depends on this
 package could not import modules of its own with the names of theirs, such as `Types` or `Counter`. -/
