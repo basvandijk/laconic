@@ -49,6 +49,8 @@ structure Call (α : Type) where
   wait : Wait := .unbounded
   /-- Reads the reply, or says what is wrong with it. -/
   decode : ByteArray → Except String α
+  /-- Whether the method is a query by its interface. If a canister makes the call this changes nothing, but a test sends a query then. -/
+  isQuery : Bool := false
 
 namespace Call
 
@@ -95,10 +97,11 @@ instance [CandidType α] [Remote σ] : Remote (α → σ) where
   function call := fun a => Remote.function fun rest => call fun message => rest (CandidType.encode a message)
 
 /-- A method of another canister as a function that makes calls of it. Its type is the
-method's: `remote ledger "icrc1_transfer" : TransferArg → Call (Except TransferError Nat)`. -/
-@[inline] def remote [Remote σ] (callee : Principal) (method : String) : σ :=
+method's: `remote ledger "icrc1_transfer" : TransferArg → Call (Except TransferError Nat)`.
+`isQuery` is for tests, which send a query then (see `Call.isQuery`). -/
+@[inline] def remote [Remote σ] (callee : Principal) (method : String) (isQuery : Bool := false) : σ :=
   let header := Codec.header (Remote.types σ)
-  Remote.function fun values => { callee, method, argument := values header, decode := fun _ => .ok () }
+  Remote.function fun values => { callee, method, argument := values header, decode := fun _ => .ok (), isQuery }
 
 /-- The function that makes calls of a method with the signature `σ`. -/
 class Callable (σ : Type) (φ : outParam Type) where
@@ -109,7 +112,7 @@ instance (priority := low) [CandidArgs α] : Callable α (Call α) := ⟨inferIn
 
 /-- Calls of the method that a reference refers to. -/
 def MethodRef.call [Callable σ φ] (method : MethodRef kind σ) : φ :=
-  @remote φ (Callable.remote σ) method.canister method.method
+  @remote φ (Callable.remote σ) method.canister method.method (kind matches .query | .compositeQuery)
 
 /-! ## Making calls -/
 

@@ -272,7 +272,8 @@ structure CanisterStatusResult where
 
 /-- The settings, memory and cycles of a canister. The canister itself, its controllers and those
 that `status_visibility` allows can ask for this, also in a composite query. -/
-def canisterStatus (args : CanisterStatusArgs) : Call CanisterStatusResult := call canister "canister_status" args
+def canisterStatus (args : CanisterStatusArgs) : Call CanisterStatusResult :=
+  { call canister "canister_status" args with isQuery := true }
 
 structure CanisterMetricsArgs where
   canister_id : Principal
@@ -296,7 +297,8 @@ structure CanisterMetricsResult where
   deriving CandidType, Repr, BEq, Inhabited
 
 /-- What a canister has used its cycles for. -/
-def canisterMetrics (args : CanisterMetricsArgs) : Call CanisterMetricsResult := call canister "canister_metrics" args
+def canisterMetrics (args : CanisterMetricsArgs) : Call CanisterMetricsResult :=
+  { call canister "canister_metrics" args with isQuery := true }
 
 inductive ChangeOrigin where
   | from_user (user_id : Principal)
@@ -352,7 +354,8 @@ structure CanisterInfoResult where
   deriving CandidType, Repr, BEq, Inhabited
 
 /-- The controllers of any canister, the hash of its code, and its history. -/
-def canisterInfo (args : CanisterInfoArgs) : Call CanisterInfoResult := call canister "canister_info" args
+def canisterInfo (args : CanisterInfoArgs) : Call CanisterInfoResult :=
+  { call canister "canister_info" args with isQuery := true }
 
 structure CanisterMetadataArgs where
   canister_id : Principal
@@ -388,7 +391,8 @@ structure FetchCanisterLogsResult where
   deriving CandidType, Repr, BEq, Inhabited
 
 /-- The log of a canister, for its controllers and those that `log_visibility` allows. -/
-def fetchCanisterLogs (args : FetchCanisterLogsArgs) : Call FetchCanisterLogsResult := call canister "fetch_canister_logs" args
+def fetchCanisterLogs (args : FetchCanisterLogsArgs) : Call FetchCanisterLogsResult :=
+  { call canister "fetch_canister_logs" args with isQuery := true }
 
 /-! ## Randomness -/
 
@@ -939,7 +943,7 @@ structure ListCanistersResult where
   deriving CandidType, Repr, BEq, Inhabited
 
 /-- The canisters of a subnet, for its administrators. -/
-def listCanisters : Call ListCanistersResult := call canister "list_canisters" ()
+def listCanisters : Call ListCanistersResult := { call canister "list_canisters" () with isQuery := true }
 
 /-! ## Only on a local network -/
 

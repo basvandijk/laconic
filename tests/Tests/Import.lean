@@ -1,7 +1,7 @@
 /-
 Checks of `import_candid`, of the code that `lake exe ic import` writes, and of `IC.Management`: what
-they declare for a `.did` file has the types that the file has according to the reference implementation.
-And each function of `IC.Management` calls the method that it is named after.
+they declare for a `.did` file has the types that the file has according to the reference implementation, and
+their calls know which methods are queries. And each function of `IC.Management` calls the method that it is named after.
 
 This has the commands. `Tests.Import.Management`, `Tests.Import.Examples`, `Tests.Import.Icrc3`,
 `Tests.Import.Names`, `Tests.Import.Large` and `Tests.Import.Comments` use them, and the checks run when
@@ -42,10 +42,14 @@ private def closed (interface : Candid.Did.Interface) (slot : Candid.Slot) : Clo
 /-- For the comparison Lean may look for more instances than the imported code can count on. -/
 private def withLargeTypes (scope : Scope) : Scope := { scope with opts := Meta.synthInstance.maxSize.set scope.opts 1000 }
 
-/-- Compares functions with the methods in a file. `find` has the type of the function for a method,
+/-- What a field of the call is that a function makes, such as the name of its method. -/
+private def fieldOfCall (function field : Name) : MetaM Expr := do
+  forallTelescopeReducing (← getConstInfo function).type fun args _ => withTransparency .all do whnf (← mkAppM field #[mkAppN (mkConst function) args])
+
+/-- Compares functions with the methods in a file. `find` has the name of the function for a method, and its type
 as that of a Lean function from arguments to a `Call`. Gives the numbers of methods that are the same,
 and of those that have no function. -/
-private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interface) (find : String → CommandElabM (Option Expr)) :
+private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interface) (find : String → CommandElabM (Option (Name × Expr))) :
     CommandElabM (Nat × Nat) := do
   let mut found := 0
   let mut missing := 0
@@ -54,11 +58,14 @@ private def compareMethods (file : TSyntax `str) (interface : Candid.Did.Interfa
   for (method, slot) in methods do
     let .ref j := slot | throwError "unreachable"
     let some (.func _ _ annotations) := interface.table.lookup? j | throwError "unreachable"
-    let some type ← find method | missing := missing + 1; continue
+    let some (function, type) ← find method | missing := missing + 1; continue
     let kind := if annotations.contains .query then ``MethodKind.query else if annotations.contains .compositeQuery then ``MethodKind.compositeQuery
       else if annotations.contains .oneway then ``MethodKind.oneway else ``MethodKind.update
     let actual ← liftTermElabM do evaluate (← mkAppOptM ``IC.Signature.type #[mkConst kind, ← signature type, none])
     unless same actual.closed (closed interface slot) do throwErrorAt file "the method {method} has another type"
+    let isQuery ← liftTermElabM (fieldOfCall function ``Call.isQuery)
+    unless isQuery.isConstOf (if annotations.any (· != .oneway) then ``true else ``false) do
+      throwErrorAt file "whether the method {method} is a query: the function `{function}` says{indentExpr isQuery}"
     found := found + 1
   return (found, missing)
 
@@ -83,7 +90,7 @@ elab "compare_import " name:ident file:str omitted:(num)? : command => withScope
     let some function := functions.find? fun f => f.value?.any fun value => (value.find? (· == .lit (.strVal method))).isSome | return none
     let .forallE _ self type _ := function.type | return none
     unless self.isConstOf name do throwErrorAt file "the function for {method} is one of{indentExpr self}\nand not of the canister"
-    return some type
+    return some (function.name, type)
   let expected := (omitted.map (·.getNat)).getD 0
   unless missing + without == expected do
     throwErrorAt file "{missing + without} types and methods are left out, and not {expected}"
@@ -119,10 +126,6 @@ macro_rules
   | `(check_text $name $file $[$omitted]?) => `(import_text $name $file
       compare_import $name $file $[$omitted]?)
 
-/-- The name of the method that a function calls. -/
-private def methodOf (function : ConstantInfo) : MetaM Expr := forallTelescopeReducing function.type fun args _ =>
-  withTransparency .all do whnf (← mkAppM ``Call.method #[mkAppN (mkConst function.name) args])
-
 /-- `check_functions Name "file.did" n` compares the functions in a namespace with the methods of the
 file: `rawRand` must have the type of `raw_rand`, and call it. `n` of the methods have no function. -/
 elab "check_functions " name:ident file:str omitted:num : command => do
@@ -130,9 +133,9 @@ elab "check_functions " name:ident file:str omitted:num : command => do
   let (found, missing) ← compareMethods file interface fun method => do
     let function := (IC.Import.typeName method).decapitalize
     let some info := (← getEnv).find? (name.getId ++ .mkSimple function) | return none
-    let called ← liftTermElabM (methodOf info)
+    let called ← liftTermElabM (fieldOfCall info.name ``Call.method)
     unless called == mkStrLit method do throwErrorAt file "`{function}` calls {called}, and not {mkStrLit method}"
-    return info.type
+    return some (info.name, info.type)
   unless missing == omitted.getNat do throwErrorAt file "{missing} methods have no function, and not {omitted.getNat}"
   if found == 0 then throwErrorAt file "nothing was compared"
 

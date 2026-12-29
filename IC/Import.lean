@@ -23,7 +23,7 @@ and the name `Ledger` it is
       deriving CandidType, Repr, BEq, Inhabited
 
     def Ledger.icrc1_balance_of (self : Ledger) : Account → Call Nat :=
-      remote self.canister "icrc1_balance_of"
+      remote self.canister "icrc1_balance_of" (isQuery := true)
 
 Fields, alternatives and methods keep their names, which are a part of the interface. The names of
 types are not, and become Lean's kind of names: `canister_settings` is `CanisterSettings`. A record
@@ -717,7 +717,7 @@ private def usedNames : List (String × String) :=
   ["Unit", "Bool", "Nat", "Int", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float", "String",
     "Empty", "ByteArray", "Option", "Array", "Except", "Repr", "BEq", "Inhabited"].map (fun x => (x, s!"_root_.{x}")) ++
   ["Reserved", "Principal", "MethodRef", "ServiceRef", "Args", "Call", "CandidType", "Signature", "remote"].map (fun x => (x, s!"_root_.IC.{x}")) ++
-  [("none", "_root_.Option.none"), ("inferInstance", "_root_.inferInstance")]
+  [("none", "_root_.Option.none"), ("true", "_root_.Bool.true"), ("inferInstance", "_root_.inferInstance")]
 
 namespace Printer
 variable (p : Printer)
@@ -907,12 +907,12 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let mut omitted := omitted.map fun (name, reason) => (s!"the type {name}", reason)
   let mut callable := []
   for (method, type?) in methods do
-    let some (_, type) := type? | continue
+    let some (kind, type) := type? | continue
     if let some missing := type.references.find? fun t => omitted.any (·.1 == s!"the type {t}") then
       omitted := omitted ++ [(s!"the method {method}", s!"it refers to {missing}")]
     else if !isNameable method then
       omitted := omitted ++ [(s!"the method {repr method}", "Lean cannot have this name")]
-    else callable := callable ++ [(method, type)]
+    else callable := callable ++ [(method, kind, type)]
   -- If the interface `Ledger` has a type `Ledger`, the types inside that cannot have the names of others: what Lean derives
   -- for a type `Account` calls it `Ledger.Account`. Without functions Lean may accept such names, and then they stay.
   let root := around ++ [name]
@@ -944,7 +944,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let mut functions := []
   let functionNames := functionNames (callable.map (·.1))
   let functionName (method : String) := (functionNames.lookup method).getD method
-  for (method, type) in callable do
+  for (method, kind, type) in callable do
     let type := match renamed type with
       | .function parameters result => .function parameters (.apply "Call" [result])
       | other => other
@@ -952,7 +952,8 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     -- A type or a method can have the name of the interface too. In full it does not matter what else has it.
     let self := if inFull then printer.qualified ("_root_" :: root) else printer.reference root
     let comment? := source.docs[s!"{serviceNames.getLast?.getD ""}.{hashFieldName method}"]?
-    functions := functions ++ [s!"{printer.limit [type]}{docComment "" comment?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}\n"]
+    let isQuery := if kind == ".query" || kind == ".compositeQuery" then s!" (isQuery := {printer.builtin "true"})" else ""
+    functions := functions ++ [s!"{printer.limit [type]}{docComment "" comment?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}{isQuery}\n"]
     scope := scope.after [root ++ [functionName method]]
   let namespace' := printer.identifier name
   let structure' := if service?.isNone then "" else

@@ -52,6 +52,10 @@ private def isWritten [CandidArgs α] (a : α) (value : Candid.Value) : Bool :=
 #guard isWritten (.error "no" : Except String Nat) (.variant (Candid.hashFieldName "Err") (.text "no"))
 -- The arguments of a call are in the order of the parameters.
 #guard (Candid.decode ((remote .anonymous "m" : Nat → String → Call Unit) 1 "a").argument).toOption.any (·.values == [.nat 1, .text "a"])
+-- A call knows whether its method is a query, also if the method is given by a reference.
+#guard !((remote .anonymous "m" : Nat → Call Unit) 1).isQuery && ((remote .anonymous "m" (isQuery := true) : Nat → Call Unit) 1).isQuery
+#guard ((⟨.anonymous, "m"⟩ : MethodRef .query (Nat → Nat)).call 1).isQuery && ((⟨.anonymous, "m"⟩ : MethodRef .compositeQuery (Nat → Nat)).call 1).isQuery
+#guard !((⟨.anonymous, "m"⟩ : MethodRef .update (Nat → Nat)).call 1).isQuery
 
 /-! ## Numbers -/
 

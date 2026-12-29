@@ -48,4 +48,7 @@ service : {
   // The structure for the canister has a constructor `mk`, so the function for this method cannot have that name. Nor can it be `mk'`.
   mk : (nat) -> (text) query;
   "mk'" : (text) -> (nat) query;
+  // The function for this is `Ledger.true`. After it, `true` is no longer that of Lean, and the next one needs that.
+  "true" : () -> (bool) query;
+  again : () -> (bool) composite_query;
 }
