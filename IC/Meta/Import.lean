@@ -27,7 +27,7 @@ its methods. As for other declarations, the name can have several parts. A comme
 is that of the structure. If the file has no service, there is only the namespace. The file is found
 relative to this one. Lean does not notice when it changes: in a `lean_lib` of a `lakefile.toml`,
 `needs` can name it as an `input_file`. -/
-syntax (name := importCandid) (docComment)? "import_candid " ident &" from " str : command
+syntax (name := import_candid) (docComment)? "import_candid " ident &" from " str : command
 
 /-- The same syntax with another place. -/
 private partial def relocate (info : SourceInfo) : Syntax → Syntax
@@ -36,7 +36,7 @@ private partial def relocate (info : SourceInfo) : Syntax → Syntax
   | .ident _ raw value resolved => .ident info raw value resolved
   | .missing => .missing
 
-@[command_elab importCandid] def elabImportCandid : CommandElab := fun stx => do
+@[command_elab «import_candid»] def elabImportCandid : CommandElab := fun stx => do
   let .str outer name := stx[2].getId | throwErrorAt stx[2] "`{stx[2].getId}` is not a name for a type"
   let some path := stx[4].isStrLit? | throwUnsupportedSyntax
   let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path

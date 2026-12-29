@@ -28,12 +28,13 @@ methods and hooks of the file and of the modules that it imports.
 | `@[query]`              | by users and canisters; does not change the state        | … → `Query α`          |
 | `@[update]`             | by users and canisters                                   | … → `Update α`         |
 | `@[composite_query]`    | by users; can call queries of other canisters            | … → `CompositeQuery α` |
-| `@[canister_init]`      | when the canister is installed                           | … → `Init Unit`        |
-| `@[post_upgrade]`       | when it has been upgraded, and its state has been read   | … → `Init Unit`        |
+| `@[canister_init]`      | when the canister is installed                           | … → `IC.Init Unit`     |
+| `@[post_upgrade]`       | when it has been upgraded, and its state has been read   | … → `IC.Init Unit`     |
 | `@[pre_upgrade]`        | before it is upgraded, and before its state is saved     | `PreUpgrade Unit`      |
 | `@[every d]`            | every `d`, such as `minutes 5`, with a timer             | `Async Unit`           |
-| `@[heartbeat]`          | about once a second                                      | `Async Unit`           |
-| `@[on_low_wasm_memory]` | when the heap is almost full (a setting of the canister) | `Async Unit`           |
+| `@[heartbeat]`          | one to three times a second                              | `Async Unit`           |
+| `@[on_low_wasm_memory]` | when less heap is left than `wasm_memory_threshold`      | `Async Unit`           |
+| `@[global_timer]`       | at the time that `IC.System.globalTimerSet` has set      | `Async Unit`           |
 | `@[inspect_message]`    | before a user's update call: `false` refuses it          | `Inspect Bool`         |
 
 `@[update "name"]` exports a method under another name than the last part of its Lean name.
@@ -228,6 +229,23 @@ syntax (name := composite_query) "composite_query" (ppSpace str)? (guardOption)?
 /-- Runs again and again: `@[every minutes 5]`. The time is counted from when the canister was
 installed or last upgraded. A turn is left out if the one before it is not finished. -/
 syntax (name := every) "every " term : attr
+/-- Runs when the canister is installed: `… → IC.Init Unit`. -/
+syntax (name := canister_init) "canister_init" : attr
+/-- Runs when the canister has been upgraded, and its state has been read: `… → IC.Init Unit`. -/
+syntax (name := post_upgrade) "post_upgrade" : attr
+/-- Runs before the canister is upgraded, and before its state is saved: `PreUpgrade Unit`.
+If it traps, the upgrade fails, also one to a version without the hook. -/
+syntax (name := pre_upgrade) "pre_upgrade" : attr
+/-- Runs one to three times a second: `Async Unit`. -/
+syntax (name := heartbeat) "heartbeat" : attr
+/-- Runs when less heap is left than the canister's setting `wasm_memory_threshold`: `Async Unit`.
+Without this setting it never runs. -/
+syntax (name := on_low_wasm_memory) "on_low_wasm_memory" : attr
+/-- Runs at the time that `IC.System.globalTimerSet` has set: `Async Unit`. -/
+syntax (name := global_timer) "global_timer" : attr
+/-- Runs before a user's update call: `Inspect Bool`, where `false` refuses it. One node decides, so
+this is no protection: the method has to check for itself. -/
+syntax (name := inspect_message) "inspect_message" : attr
 
 private unsafe def evaluateDurationUnsafe (stx : Syntax) : TermElabM Nat := Term.evalTerm Nat (mkConst ``Duration) stx
 @[implemented_by evaluateDurationUnsafe] private opaque evaluateDuration (stx : Syntax) : TermElabM Nat
@@ -249,9 +267,9 @@ initialize
       let kind := HookKind.every interval
       MetaM.run' <| check function "every" kind.context false (some (mkConst ``Unit))
       modifyEnv fun env => entries.addEntry env { function, what := .inr kind } }
-  registerHook `heartbeat .heartbeat false ``Unit "runs about once a second"
-  registerHook `on_low_wasm_memory .lowWasmMemory false ``Unit "runs when the canister's heap is almost full"
-  registerHook `global_timer .globalTimer false ``Unit "runs when the time that `System.globalTimerSet` set has come"
+  registerHook `heartbeat .heartbeat false ``Unit "runs one to three times a second"
+  registerHook `on_low_wasm_memory .lowWasmMemory false ``Unit "runs when less heap is left than the setting `wasm_memory_threshold`"
+  registerHook `global_timer .globalTimer false ``Unit "runs at the time that `System.globalTimerSet` has set"
   registerHook `inspect_message .inspect false ``Bool "decides whether to accept a user's update call"
 
 /-! ## References to methods -/
@@ -473,9 +491,9 @@ them a canister. It comes at the end of the canister's main file. `#candid` show
 
 `export_canister implements "standard.did"` checks that the canister has all the methods in the file, and
 that those who know them from there can call them: its interface has to be a subtype of the one in the file. -/
-syntax (name := exportCanister) "export_canister" (&" implements " str,+)? : command
+syntax (name := export_canister) "export_canister" (&" implements " str,+)? : command
 
-@[command_elab exportCanister] def elabExportCanister : CommandElab := fun stx => do
+@[command_elab «export_canister»] def elabExportCanister : CommandElab := fun stx => do
   let env ← getEnv
   if env.contains `main then
     throwError "`export_canister` defines `main`, which exists already. The entry points of a canister are its methods"
