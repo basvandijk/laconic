@@ -716,7 +716,7 @@ structure Printer where
 private def usedNames : List (String × String) :=
   ["Unit", "Bool", "Nat", "Int", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float", "String",
     "Empty", "ByteArray", "Option", "Array", "Except", "Repr", "BEq", "Inhabited"].map (fun x => (x, s!"_root_.{x}")) ++
-  ["Reserved", "Principal", "MethodRef", "ServiceRef", "Args", "Call", "CandidType", "Signature", "remote"].map (fun x => (x, s!"_root_.IC.{x}")) ++
+  ["Reserved", "Principal", "MethodRef", "ServiceRef", "Args", "Call", "CandidType", "Signature", "remote", "encodeCandid"].map (fun x => (x, s!"_root_.IC.{x}")) ++
   [("none", "_root_.Option.none"), ("true", "_root_.Bool.true"), ("inferInstance", "_root_.inferInstance")]
 
 namespace Printer
@@ -820,8 +820,12 @@ structure Output where
   omitted : List (String × String)
   /-- The types in the file, and their names in Lean, for those that are not left out. -/
   types : List (String × String)
+  /-- The Lean names of all inductive types, also of those without a name in the file, with their constructors. -/
+  variants : List (String × List String)
   /-- Does the code declare a structure with the name of the interface? Without a service that is only a namespace. -/
   hasStructure : Bool
+  /-- How many values the canister takes when it is installed. -/
+  parameters : Nat
 
 /-- The methods with the names of their functions. The structure for the canister has a field and a constructor, so the function for
 `mk` is `mk'`, or `mk''` if there is a method `mk'` too. -/
@@ -851,16 +855,23 @@ private def methodsOf (definitions : List (String × TypeExpression)) : Nat → 
 /-- The code for the description `text`. `files` has the descriptions that it imports, by the paths
 that it has for them. If the code is not for people to read, `inFull` makes it write all names of
 Lean and of this library in full, so that it does not matter what else has them. `reserved` are the
-words that cannot be names, and `around` is the namespace that the code will be in. -/
+words that cannot be names, and `around` is the namespace that the code will be in. If the canister takes
+values when it is installed, `installation?` is the name for one more function, which makes a message of them. If
+there are several, it takes them as a tuple. -/
 def generate (name : String) (text : String) (files : Candid.Did.Files := []) (inFull : Bool := false)
-    (reserved : String → Bool := keywords.contains) (around : Path := []) : Except String Output := do
+    (reserved : String → Bool := keywords.contains) (around : Path := []) (installation? : Option Path := none) : Except String Output := do
   discard <| Candid.Did.checkDescriptionIn files text
   let description ← Candid.Did.expand ((Candid.Did.rootLocation, text) :: files)
   let source := (text :: files.map (·.2)).foldl Source.scan {}
   let definitions := description.definitions
   let service? := description.service.bind fun s => methodsOf definitions (definitions.length + 1) s.service
   let (serviceNames, methods) := service?.getD ([], [])
-  let labels := (definitions.map (·.2) ++ methods.map (·.2)).flatMap recordLabels |>.filterMap (source.names[·]?)
+  let parameters := (description.service.bind (·.init)).getD []
+  let installed := if installation?.isSome then parameters else []
+  -- They are as the results of a function: several are a tuple, and the last of them cannot be one too.
+  let installing : List TypeExpression := if installed.isEmpty then [] else [.func [] installed []]
+  let labelsIn (types : List TypeExpression) := (types.flatMap recordLabels).filterMap (source.names[·]?)
+  let labels := labelsIn (definitions.map (·.2) ++ methods.map (·.2))
   -- The type of the service itself is the structure `name`. It is a type of its own only if others refer to it.
   let itself? := serviceNames.head?.filter fun itself =>
     !((definitions.filter (·.1 != itself)).map (·.2) ++ methods.map (·.2)).any fun t => (Candid.Did.typeNames t).contains itself
@@ -871,7 +882,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let components := IC.Import.components (definitions.map (·.1)) fun x => ((definitions.lookup x).map Candid.Did.typeNames).getD []
   let refersToItself (x : String) (t : TypeExpression) : Bool :=
     (Candid.Did.typeNames t).any fun y => components.any fun c => c.contains x && c.contains y
-  let last := (definitions.map (·.2) ++ methods.map (·.2)).flatMap lastNames |>.foldl (init := ({} : Std.HashSet String)) fun last name =>
+  let last := (definitions.map (·.2) ++ methods.map (·.2) ++ installing).flatMap lastNames |>.foldl (init := ({} : Std.HashSet String)) fun last name =>
     -- With what it is another name for.
     (List.range definitions.length).foldl (init := (last.insert name, name)) (fun (last, name) _ => match definitions.lookup name with
       | some (.name other) => (last.insert other, other)
@@ -886,14 +897,20 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
       | none => declare lean candid (← alternative lean alternatives)
     | .opt _ | .vec _ => declare lean candid (.abbreviation (← code (lean ++ ".Item") t))
     | t => declare lean candid (.abbreviation (← code lean t))
-  let build : M (List (String × Option (String × Code))) := do
+  let build : M (List (String × Option (String × Code)) × Option Code) := do
     -- Function types first: the name of one can be the type of a method.
     let (functions, others) := definitions.partition (·.2 matches .func ..)
     for (candid, t) in functions ++ others do
       let some lean := types[candid]? | throw "unreachable: a definition without a name"
       withReader (fun env => { env with recursive := refersToItself candid t }) (define candid lean t)
-    methods.mapM fun (name, t) => return (name, ← method (typeName name ++ "") t)
-  let (methods, state) ← build.run { source, types } |>.run state
+    let methods ← methods.mapM fun (name, t) => return (name, ← method (typeName name ++ "") t)
+    -- After the methods: types have the same names if this is left out.
+    let installed? ← match installed with
+      | [] => pure none
+      | [t] => some <$> code "Installation" t
+      | ts => (some <| .tuple ·) <$> parts "Installation" ts
+    return (methods, installed?)
+  let ((methods, installed?), state) ← build.run { source, types } |>.run state
   -- In the order of the file, with the types without a name before what they are a part of.
   let place (d : Declaration) : Nat := match d.origin? with
     | some origin => (definitions.findIdx? (·.1 == origin)).getD 0
@@ -905,18 +922,24 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let declarations := (keyed.mergeSort fun a b => a.1.1 < b.1.1 || (a.1.1 == b.1.1 && a.1.2 ≤ b.1.2)).toArray.map (·.2)
   let (groups, omitted) := arrange declarations
   let mut omitted := omitted.map fun (name, reason) => (s!"the type {name}", reason)
+  let missing? (omitted : List (String × String)) (type : Code) := type.references.find? fun t => omitted.any (·.1 == s!"the type {t}")
   let mut callable := []
   for (method, type?) in methods do
     let some (kind, type) := type? | continue
-    if let some missing := type.references.find? fun t => omitted.any (·.1 == s!"the type {t}") then
+    if let some missing := missing? omitted type then
       omitted := omitted ++ [(s!"the method {method}", s!"it refers to {missing}")]
     else if !isNameable method then
       omitted := omitted ++ [(s!"the method {repr method}", "Lean cannot have this name")]
     else callable := callable ++ [(method, kind, type)]
+  let mut installed? := installed?
+  if let some missing := installed?.bind (missing? omitted) then
+    omitted := omitted ++ [("the type of an installation", s!"it refers to {missing}")]
+    installed? := none
   -- If the interface `Ledger` has a type `Ledger`, the types inside that cannot have the names of others: what Lean derives
   -- for a type `Account` calls it `Ledger.Account`. Without functions Lean may accept such names, and then they stay.
   let root := around ++ [name]
-  let newNames := visibleNames root groups (if callable.isEmpty || !groups.flatten.any (·.name == name) then none else some name)
+  let hasFunctions := !callable.isEmpty || installed?.isSome
+  let newNames := visibleNames root groups (if hasFunctions && groups.flatten.any (·.name == name) then some name else none)
   let renamed (type : Code) : Code := type.map fun name => .declared (newNames.getD name name)
   let groups : List Group := groups.map (·.map (·.renamed newNames))
   let all := groups.flatten
@@ -939,7 +962,7 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let mut scope := printer.scope
   let mut types := []
   for g in groups do
-    types := types ++ [{ printer with scope := { scope with isVariable := labels.contains } }.group g]
+    types := types ++ [{ printer with scope := { scope with isVariable := (labels ++ labelsIn installed).contains } }.group g]
     scope := scope.after (g.flatMap fun d => printer.path d.name :: d.body.members.map fun label => printer.path d.name ++ [label])
   let mut functions := []
   let functionNames := functionNames (callable.map (·.1))
@@ -955,12 +978,18 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
     let isQuery := if kind == ".query" || kind == ".compositeQuery" then s!" (isQuery := {printer.builtin "true"})" else ""
     functions := functions ++ [s!"{printer.limit [type]}{docComment "" comment?}def {printer.identifier (functionName method)} (self : {self}) : {printer.code 0 type} :=\n  {printer.builtin "remote"} self.canister {repr method}{isQuery}\n"]
     scope := scope.after [root ++ [functionName method]]
+  if let (some path, some type) := (installation?, installed?.map renamed) then
+    let printer := { printer with scope }
+    let encode := printer.builtin "encodeCandid"
+    let value := if installed.length > 1 then s!"fun values => {encode} ({printer.builtin "Args" ["mk"]} values)" else encode
+    functions := functions ++ [s!"{printer.limit [type]}def {printer.qualified path} : {printer.code 0 (.function [type] (.builtin "ByteArray"))} :=\n  {value}\n"]
   let namespace' := printer.identifier name
   let structure' := if service?.isNone then "" else
     s!"/-- A canister with this interface. -/\nstructure {namespace'} where\n  canister : {printer.builtin "Principal"}\n  deriving {", ".intercalate (["Repr", "BEq", "Inhabited"].map (printer.builtin ·))}\n\n"
   let notes := omitted.map fun (what, reason) => s!"-- Left out: {what}. {capitalized reason}.\n"
   let text := s!"{structure'}namespace {namespace'}\n\n{"\n".intercalate (types ++ functions)}{if notes.isEmpty then "" else "\n"}{String.join notes}\nend {namespace'}\n"
-  return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name), hasStructure := service?.isSome }
+  let variants := all.filterMap fun d => match d.body with | .inductive _ => some (d.name, d.body.constructors) | _ => none
+  return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name), variants, hasStructure := service?.isSome, parameters := parameters.length }
 
 /-- Reads a description, and those that it imports. -/
 partial def readFiles (file : System.FilePath) : IO (String × Candid.Did.Files) := do

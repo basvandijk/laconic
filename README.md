@@ -44,6 +44,8 @@ its Candid interface, `main.did`.
   balances provably add up to its supply.
 - **Queries can prove their answers.** `certified state` keeps a hash tree of a variable, and `certified`
   answers with a proof that clients can check. No change stays uncertified because somebody forgot it.
+- **Tests are in Lean too.** In a test, methods are functions: `check (← counter.add 5) == 5`. `lake test` runs
+  each on a small Internet Computer of its own, where a day is over when the test says so.
 - **Nothing is left out.** All of the System API, the management canister with threshold signatures and HTTP
   requests, timers, stable memory, composite queries, best-effort calls.
 
@@ -95,10 +97,11 @@ npm ci --prefix tests/node
 node tests/node/run.mjs
 ```
 
-runs all tests: in about five minutes, and in one or two if nothing has changed. The first time it also
-installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a `pocket-ic` of
-version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `node tests/node/run.mjs calls` runs those in
-`tests/node/calls.test.mjs`, and `lake test` those that need no canister. GitHub
+runs all tests: in about ten minutes on a fast computer, and in three if nothing has changed. The first time it
+also installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a `pocket-ic` of
+version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `lake test` runs those that are written in Lean,
+`lake test -- +Tests.PocketIC.Calls` only those in `tests/Tests/PocketIC/Calls.lean`, and
+`node tests/node/run.mjs timers` those in `tests/node/timers.test.mjs`. GitHub
 [runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
 
 ```bash

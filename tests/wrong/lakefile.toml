@@ -1,0 +1,17 @@
+# Tests that are wrong on purpose, or do something odd. `Tests/PocketIC/Runner.lean` in the folder above runs them, and compares what comes of
+# each with the comment before it.
+name = "wrong"
+testDriver = "laconic/testRunner"
+packagesDir = "../../.lake/packages"
+
+[[require]]
+name = "laconic"
+path = "../.."
+
+[[lean_lib]]
+name = "Till"
+
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]
+needs = ["Till"]

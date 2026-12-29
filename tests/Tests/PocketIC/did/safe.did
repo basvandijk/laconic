@@ -1,0 +1,4 @@
+// Not the interface of any canister: it is installed with the principal of another one.
+service : (principal) -> {
+  owner : () -> (principal) query;
+}

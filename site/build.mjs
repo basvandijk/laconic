@@ -52,7 +52,8 @@ if (!process.argv.includes('--no-api')) {
   execFileSync('lake', ['--packages=../../lake-manifest.json', 'build', 'Laconic:docs'], { cwd: api, stdio: 'inherit', env: { ...process.env, DISABLE_EQUATIONS: '1' } });
   const made = join(result, 'api');
   cpSync(join(api, '.lake/build/doc'), made, { recursive: true });
-  for (const file of readdirSync(join(project, 'IC'), { recursive: true }).filter(file => file.endsWith('.lean')))
+  // `IC/Test/Main.lean` is only the `main` of a program. Lean cannot import it together with `IC.Tool`, which has one too.
+  for (const file of readdirSync(join(project, 'IC'), { recursive: true }).filter(file => file.endsWith('.lean') && file !== join('Test', 'Main.lean')))
     if (!existsSync(join(made, 'IC', file.replace(/lean$/, 'html')))) throw new Error(`IC/${file} is not in the API reference. Import it in site/api/Laconic.lean.`);
   // doc-gen4 makes a link of each path to a `.lean` file in backticks, and for a name after `##` that does not exist one to its search.
   for (const page of globSync(['*.html', 'api/{IC,Laconic}.html', 'api/IC/**/*.html'], { cwd: result }))

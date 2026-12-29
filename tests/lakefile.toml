@@ -1,5 +1,5 @@
 name = "tests"
-testDriver = "tests"
+testDriver = "laconic/testRunner"
 defaultTargets = ["Tests", "Canisters"]
 # Shared with the library. `Tests/Import/Examples.lean` reads files of Candid there.
 packagesDir = "../.lake/packages"
@@ -11,7 +11,8 @@ path = ".."
 [[lean_lib]]
 name = "Tests"
 globs = ["Tests.+"]
-needs = ["did"]
+# The tests of the documentation run Lake in other projects, which need these programs.
+needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
 
 # Descriptions that the tests import.
 [[input_dir]]
@@ -20,18 +21,18 @@ path = "Tests/did"
 text = true
 filter.extension = ["did"]
 
-# `lake test`. Its main file belongs to `Tests` too, so it needs the same: otherwise each of the two
+# `lake exe tests`: the tests of the library that need no canister. Its main file belongs to `Tests` too, so it needs the same: otherwise each of the two
 # would compile it again after the other.
 [[lean_exe]]
 name = "tests"
 root = "Tests.Main"
-needs = ["did"]
+needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
 
 # `lake exe pocketic`: the tests of the client for PocketIC. They let Lake compile the canisters that they need.
 [[lean_exe]]
 name = "pocketic"
 root = "Tests.PocketIC"
-needs = ["did"]
+needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
 
 # The canisters that the tests in `node` use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]

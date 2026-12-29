@@ -130,7 +130,7 @@ result is in `.lake/build/canister/Main`, and `lake query Main.lean:canister` pr
 `canister64` instead of `canister` makes one with [64-bit addresses](#a-lot-of-data). For a second canister Lake
 has to know its main file: add `roots = ["Main", "Ledger"]` below `name = "Main"` in `lakefile.toml`. Then
 `lake build Main.lean:canister Ledger.lean:canister` compiles both, at the same time if there is enough memory,
-and `lake build` checks `Ledger.lean` too.
+and `lake build` checks `Ledger.lean` too. Other files that these import have to be in `roots` as well.
 
 ## Deploying it
 
@@ -956,11 +956,147 @@ What a proof is about is the Lean code. The compiler, the runtime and the system
 ## Tests
 
 Functions without canister code can be tested where they stand, with `#guard` and `#eval`. For a canister as a
-whole there is [PocketIC](https://github.com/dfinity/pocketic), a small Internet Computer in one program, with
-libraries for JavaScript, Python and Rust. Install `build/Main/main.wasm.gz` in it, and call its methods.
+whole there is `lake test`. These are two tests of [the first canister](#a-first-canister), in the file
+`Tests.lean`:
 
-A program in Lean can do that with [`IC.PocketIC`](../IC/PocketIC.lean). For
-[the first canister](#a-first-canister) it can be this one, in the file `Try.lean`:
+```lean
+import IC.Test
+open IC.Test (deploy upgrade)
+
+import_canister Greeter from Main
+
+test "it greets with the word that was set last" do
+  let greeter ← deploy Greeter
+  check (← greeter.greet "Lean") == "Hello, Lean!"
+  greeter.setGreeting "Good day"
+  check (← greeter.greet "Lean") == "Good day, Lean!"
+
+test "an upgrade keeps the word" do
+  let greeter ← deploy Greeter
+  greeter.setGreeting "Good morning"
+  upgrade greeter
+  check (← greeter.greet "Lean") == "Good morning, Lean!"
+```
+
+In `lakefile.toml`, this line has to stand at the top, below the `name` of the project:
+
+```toml
+testDriver = "laconic/testRunner"
+```
+
+And the tests need a library of their own, at the end of the file:
+
+```toml
+[[lean_lib]]
+name = "Tests"
+needs = ["Main"]
+```
+
+`needs` names the library of the canister, so that Lake compiles the tests again if the canister's interface
+has changed. Now `lake test` compiles the canister, unless it is up to date, and runs the tests:
+
+```
+✓ it greets with the word that was set last (212 ms)
+✓ an upgrade keeps the word (240 ms)
+2 tests, 2 passed, 0 failed, 1103 ms
+```
+
+If `greeting` were a `transient state`, the second one would fail, and say why:
+
+```
+✗ an upgrade keeps the word (233 ms)
+  Tests.lean:16: check (← greeter.greet "Lean") == "Good morning, Lean!"
+    left:  "Hello, Lean!"
+    right: "Good morning, Lean!"
+```
+
+The canisters run in [PocketIC](https://github.com/dfinity/pocketic), a small Internet Computer in one program.
+If there is none, `lake test` installs it first, in `~/.cache/laconic`. That is a download of 50 MB. It takes
+your own if a `pocket-ic` of version 16 is in the `PATH`, or if `POCKET_IC_BIN` names one.
+
+- Each test has an Internet Computer of its own. So no test depends on what another one has done.
+- `import_canister` makes the type `Greeter` from the interface of `Main.lean`, with a function for each method,
+  and with the interface's own types, as [`import_candid`](#calling-other-canisters) does. For a canister that
+  is no part of the project it takes two files, whatever it is written in:
+  `import_canister Ledger from "icrc1.did" "icrc1.wasm.gz"`.
+- A call waits for its answer by itself, without `await`. The test fails if the call is rejected, for example
+  because the method traps. It also fails if a call on a line of its own gets an `.error` as its answer.
+  `discard <| …` drops the answer on purpose.
+- `check` ends the test if something does not hold. It shows both sides of `==`, `<` and the like, or the
+  answers in the condition, and the variables. `check x matches .ok _` compares with a pattern.
+
+### Users, errors, and web servers
+
+These tests are for two canisters from other chapters. The code of [Errors](#errors) is in the file `Bank.lean`,
+with `import IC` before it and `export_canister` after it, and that of
+[What the system can do for you](#what-the-system-can-do-for-you) is in `Shop.lean`. (For that, the library
+`Main` needs `roots = ["Main", "Bank", "Shop"]`.)
+
+```lean
+open IC.Test (TestM as expectReject outcall submit user)
+
+import_canister Bank from Bank
+import_canister Shop from Shop
+
+def alice := user "alice"
+
+test "nobody can withdraw what they do not have" do
+  let bank ← deploy Bank
+  let answer ← as alice (bank.withdraw 5)
+  check answer == .error (.InsufficientFunds (balance := 0))
+  expectReject "at most 100" (as alice (bank.strict 101))
+
+/-- Asks for the price, and is the web server that says it. -/
+def Shop.priceFrom (shop : Shop) (response : String) : TestM Float := do
+  let price ← submit shop.price
+  (← outcall).answer response
+  price.result
+
+test "the price comes from a web server" do
+  let shop ← deploy Shop
+  check (← shop.priceFrom "{\"price\": 12.5}") == 12.5
+  expectReject "that is not a price" (shop.priceFrom "{}")
+```
+
+A function for tests, such as `Shop.priceFrom`, gives a `TestM`. Since it is the web server, it cannot wait for
+the answer to `shop.price`: it only submits the call, answers the request that the canister makes, and then asks
+for the result.
+
+| | |
+| --- | --- |
+| `let news ← deploy News alice` | makes a canister and installs its code, here with the argument `alice` |
+| `upgrade news`, `upgradeTo NewNews news` | replaces the code by the same, or by that of another `import_canister`, and keeps the state |
+| `as alice (…)`, `as alice do …` | alice makes these calls. All others are from the anonymous user, and canisters are installed and controlled by the `developer` |
+| `expectReject "too long" (…)` | the call has to be rejected, with this in the text. `expectFailure` also takes an answer that is an `.error` |
+| `let sent ← submit (…)`, `sent.result` | makes a call and does not wait, so that several can be open at the same time. As alice: `as alice do submit (…)` |
+| `let request ← outcall` | the request that a canister makes to a web server. `request.answer` and `request.reject` answer it |
+| `wait (days 1)` | lets time pass, and timers run. Without it the clock stands still, but for a nanosecond in each round |
+| `let browser ← browse site`, `browser.get "/"` | a browser that shows the canister's [web pages](#web-pages) |
+| `logs news`, `cycles news` | what a canister has printed, with the messages of its traps, and how many cycles it has |
+
+[`IC.Test.Basic`](../IC/Test/Basic.lean) has all of them, and `Principal`, `seconds`, `minutes`, `hours` and
+`days` are in `IC.Test` as well. The functions of `IC.Management` that users can call are steps of a test too:
+`as developer (Management.stopCanister { canister_id := news })`.
+
+Two pieces of advice:
+
+- *Write out what you expect.* A test can import the files of a canister, except for the main one, and use what
+  is in them. But a mistake there is then in both: `check fee == 10_000` finds a wrong fee, and
+  `check fee == Ledger.fee` does not.
+- *Name the fields in a variant*, as in `.InsufficientFunds (balance := 0)`. If a field gets another name,
+  clients that know the old one cannot read it any more. Then this test does not compile, but one with
+  `.InsufficientFunds 0` would still pass.
+
+Tests can also be in several files, in the folder `Tests`. What they share is in one that the others import,
+also `import_canister`. `lake test -- upgrade` runs only the tests with this word in their name, or in the name
+of their file, and `lake test -- --help` lists the options. With `WASM64=1` in the environment the canisters have
+64-bit addresses.
+
+### A program with PocketIC
+
+Tests are made with a client for PocketIC, [`IC.PocketIC`](../IC/PocketIC.lean). In a test `(← replica)` is that
+client, for what there is no word for. A program can use it too. For the first canister it can be this one, in
+the file `Try.lean`:
 
 ```lean
 import IC
@@ -992,13 +1128,15 @@ needs = ["+Main:canister"]
 Because of `needs`, Lake first compiles the canister into `.lake/build/canister/Main`, if it has changed. The
 program gets the canister's types and methods from its interface, with
 [`import_candid`](#calling-other-canisters). It cannot import `Main.lean`, since `export_canister` makes a `main`
-there.
+there. If there is no PocketIC, it installs it like `lake test`.
 
-If there is no PocketIC, the program installs it first, in `~/.cache/laconic`. That is a download of 50 MB. It
-takes your own if a `pocket-ic` of version 16 is in the `PATH`, or if `POCKET_IC_BIN` names one.
+PocketIC also has libraries for JavaScript, Python and Rust. With them you can test the module that `lake exe ic
+build` has written, `build/Main/main.wasm.gz`.
 
-Most tests of this library use PocketIC from JavaScript; [examples.test.mjs](../tests/node/examples.test.mjs)
-tests the examples. To run them all, in a copy of [the repository](https://github.com/basvandijk/laconic):
+### The tests of this library
+
+Most of them use PocketIC from JavaScript; [examples.test.mjs](../tests/node/examples.test.mjs) tests the
+examples. To run them all, in a copy of [the repository](https://github.com/basvandijk/laconic):
 
 ```bash
 npm ci --prefix tests/node
@@ -1007,8 +1145,6 @@ npm ci --prefix tests/node
 ```bash
 node tests/node/run.mjs
 ```
-
-They install PocketIC in the same way.
 
 ## Limits and costs
 

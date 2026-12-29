@@ -45,6 +45,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Management](../IC/Management.lean) | the management canister |
 | [IC.Meta](../IC/Meta) | the commands and attributes, which only the compiler runs |
 | [IC.PocketIC](../IC/PocketIC.lean) | a client for PocketIC: a program starts it, and calls canisters there. It installs PocketIC if there is none. `import IC` does not contain this client |
+| [IC.Test](../IC/Test.lean) | tests of canisters, and the program that `lake test` runs. `import IC` does not contain them either |
 | [lasm](../lasm) | the compiler's target for the Internet Computer, and the script that installs the compiler |
 
 What only the compiler runs is in modules of its own for a reason. A canister contains the modules of which it
@@ -452,17 +453,18 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 ## Tests
 
 `node tests/node/run.mjs` runs all of them, and GitHub does so
-[for every pull request](../.github/workflows/tests.yml), on Linux. `tests` and `examples` are Lake packages of
-their own, which use the library in the folder above them. If their modules belonged to the library's package,
-a project that uses it could not import modules of its own with the same names, such as `Types` or `Counter`.
+[for every pull request](../.github/workflows/tests.yml), on Linux. Some are written in Lean, and `lake test` runs
+only those. `tests` and `examples` are Lake packages of their own, which use the library in the folder above
+them. If their modules belonged to the library's package, a project that uses it could not import modules of its
+own with the same names, such as `Types` or `Counter`.
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
   repository, for the standard ICRC-3 and for names that collide, the code that `lake exe ic import` writes,
   `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
-- *`lake test`* lets Lean compile these tests, and compares the codec with the specification, with random
-  data and with known values. `lake test -- <seed> <rounds>` takes other random data, or more of it. It also tries
-  the HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
+- *A program without canisters* compares the codec with the specification, with random data and with known
+  values. `lake exe tests <seed> <rounds>` in `tests` takes other random data, or more of it. It also tries the
+  HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
   ([Http.lean](../tests/Tests/Http.lean)).
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
   canisters do there, the examples among them. The messages are written and read by DFINITY's JavaScript
@@ -473,13 +475,41 @@ a project that uses it could not import modules of its own with the same names, 
   has a facet for that, `lake build Main.lean:canister`, which projects that use this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
   hangs, fails or cannot be started, and how PocketIC is installed
-  ([PocketIC.lean](../tests/Tests/PocketIC.lean), `lake exe pocketic` in `tests`). Of the other tests, only
-  that of the guide's program uses it.
+  ([PocketIC.lean](../tests/Tests/PocketIC.lean), `lake exe pocketic` in `tests`).
+- *`IC.Test`*, with which users write tests: what its functions do, what Lean says of slips in a test
+  ([Slips.lean](../tests/Tests/PocketIC/Slips.lean)), and what `lake test` says of more than a hundred others,
+  most of them [wrong on purpose](../tests/wrong/Tests). The comment of each says what should come of it.
+  Some end their process, take too long, or stop PocketIC, and the others in the run must not suffer from it. If
+  somebody ends a run, no program of it may stay behind ([Runner.lean](../tests/Tests/PocketIC/Runner.lean)).
 - *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
-  canister is built as it says, installed and upgraded, and the program in its chapter on tests calls it.
+  canister is built as it says, installed and upgraded, and the tests and the program in its chapter on tests
+  run.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
   `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.
+
+### How `lake test` works
+
+In a project that uses this library, `lake test` starts the program [IC.Test.Run](../IC/Test/Run.lean).
+
+It lets Lake compile the tests, and then the canisters that they use. `import_canister` needs only what Lean has
+compiled of a canister, in which `export_canister` has left the interface. So the editor shows mistakes in a test
+before there is a WebAssembly module.
+
+Then it starts PocketIC, and for each file with tests a process, which loads the compiled file and lets Lean's
+interpreter run it. So files can use the same names, and nothing has to be linked. If a test crashes or never
+ends, that ends the process of its file, and no other. The tests that ran in it at the time run again in a new
+one, one after another, to see which of them is to blame.
+
+Each test has a PocketIC instance of its own, whose clock only moves when the test says so. That it can move by
+days has a price: PocketIC forgets a message that had no round within five minutes, and an answer five minutes
+after it came. So before the clock moves, the library makes a round for messages that had none, and it keeps the
+answers that are there.
+
+A test fails if something has gone wrong that it has not looked at: a call that was rejected, an answer that is an
+`.error`, a message that was submitted and still has no answer at the end, or a panic in Lean, which otherwise only
+prints a line. A trap that no answer tells of, such as one in a timer, is a note below the test, since it can be
+what the test is about.
 
 ## Costs
 

@@ -51,7 +51,7 @@ test('they name the version of PocketIC that the tests take', () => {
 test('every chapter compiles, as a canister of its own', async () => {
   const problems = [], path = directory('chapters', {});
   copyFileSync(join(project, 'examples/icrc1.did'), join(path, 'icrc1.did'));
-  // The chapter on tests has no canister, but a program. That runs below, with the first canister.
+  // The chapter on tests has no canister, but tests, which tests/Tests/PocketIC/Docs.lean runs, and a program. That runs below, with the first canister.
   const all = ['README.md', 'docs/guide.md'].flatMap(file => chapters(read(file)).filter(([title]) => title !== 'Tests').map(([title, code]) => [`${file}, ${title}`, code]));
   assert.ok(all.length > 9);
   await together(all.map(([title, code], i) => async () => {
@@ -105,7 +105,7 @@ describe('canisters', { concurrency: true }, () => {
     assert.equal(await greeter.greet('Lean'), 'Good day, Lean!');
     // The program that calls it.
     const path = join(output, 'greeter'), facet = `canister${wasm64 ? '64' : ''}`, lakefile = join(path, 'lakefile.toml');
-    const [[program]] = chapters(guide).filter(([title]) => title === 'Tests').map(([, code]) => code);
+    const [program] = chapters(guide).filter(([title]) => title === 'Tests').flatMap(([, code]) => code).filter(code => code.includes('def main'));
     writeFileSync(join(path, 'Try.lean'), program.replaceAll('/canister/', `/${facet}/`));
     writeFileSync(lakefile, `${readFileSync(lakefile, 'utf8')}\n${blocks(guide, 'toml').find(text => text.includes('name = "try"')).replace(':canister', `:${facet}`)}`);
     assert.ok((await run(path, 'lake', 'exe', 'try')).split('\n').includes('Good morning, Lean!'));

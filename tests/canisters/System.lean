@@ -122,4 +122,28 @@ def regionOf : Nat → Region
   let (signer, info) ← callerInfo
   return args(signer, info)
 
+/-! ## A web page -/
+
+structure HttpRequest where
+  method : String
+  url : String
+  headers : Array (String × String)
+  body : ByteArray
+  deriving CandidType
+
+structure HttpResponse where
+  status_code : UInt16
+  headers : Array (String × String) := #[]
+  body : ByteArray := .empty
+  upgrade : Option Bool := none
+  deriving CandidType
+
+@[query] def http_request (_ : HttpRequest) : HttpResponse := { status_code := 426, upgrade := some true }
+
+/-- Says what has come. -/
+@[update] def http_request_update (request : HttpRequest) : Update HttpResponse := do
+  let kind := (request.headers.find? (·.1.toLower == "content-type")).map (·.2)
+  let text := s!"{request.method} {request.url} {kind} {String.fromUTF8? request.body}"
+  return { status_code := 404, headers := #[("x-seen", "yes")], body := text.toUTF8 }
+
 export_canister

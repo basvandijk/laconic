@@ -1,8 +1,10 @@
 import IC
--- What `IC` leaves out, because canisters do not need it: proofs, the client for PocketIC, and the program `ic`.
+-- What `IC` leaves out, because canisters do not need it: proofs, tests and the client for PocketIC, and the program `ic`.
 import IC.CertifiedMap.Range
 import IC.CertifiedMap.Sound
 import IC.PocketIC
+import IC.Test
+import IC.Test.Run
 import IC.Tool
 
 /-!
@@ -52,5 +54,8 @@ import IC.Tool
 
 ## Tests
 
+- [`IC.Test`](IC/Test.html): tests of canisters, which `lake test` runs.
+- [`IC.Test.Commands`](IC/Test/Commands.html): the commands [`import_canister`](##IC.Test.Internal.importCanister), [`test`](##IC.Test.Internal.Syntax.test) and [`check`](##IC.Test.Internal.Syntax.check).
+- [`IC.Test.Basic`](IC/Test/Basic.html): what a test can do, such as [`deploy`](##IC.Test.deploy), [`submit`](##IC.Test.submit) and [`wait`](##IC.Test.wait).
 - [`IC.PocketIC`](IC/PocketIC.html): a client for PocketIC, a small Internet Computer in one program. With it a program installs canisters, and calls them.
 -/

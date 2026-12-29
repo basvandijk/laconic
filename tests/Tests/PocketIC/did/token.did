@@ -1,0 +1,10 @@
+// Not the interface of any canister: it is only here to be imported.
+type Outcome = variant { ok : nat; err : text };
+type Settings = record { name : text; decimals : nat8 };
+// This has the name that the tests give to the canister.
+type Token = record { owner : principal };
+
+service : (Settings) -> {
+  mint : (principal, nat) -> (Outcome);
+  all : () -> (vec Token) query;
+}

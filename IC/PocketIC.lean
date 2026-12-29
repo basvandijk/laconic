@@ -204,8 +204,8 @@ end PocketIC
 structure PocketIC where
   server : PocketIC.Server
   id : Nat
-  /-- The subnets that it began with, in no particular order. PocketIC can add others, for canisters that get a certain id; then
-  `pic.get "/read/topology"` has them all. -/
+  /-- The subnets that it began with, in no particular order. PocketIC can add others, for canisters that get a certain id: `subnetsNow` has all
+  of them. -/
   subnets : Array PocketIC.Subnet
   /-- What to do before each request, and at least each second until its answer is there, given its path, such as `/update/tick`. If this throws,
   nobody waits for the answer any more. `delete` does not do this, but has a `limit`. -/
@@ -287,6 +287,15 @@ structure Config where
   /-- Also what the real network does not have yet. -/
   betaFeatures := false
 
+private def subnetsIn (topology : Json) : IO (Array Subnet) := do
+  let .ok (.obj subnets) := topology.getObjVal? "subnet_configs" | throw (.userError s!"no topology: {topology.compress}")
+  subnets.toArray.mapM fun (id, config) => do
+    let some id := Principal.ofText? id | throw (.userError s!"not a principal: {id}")
+    return { id, kind := (config.getObjValAs? String "subnet_kind").toOption.getD "" : Subnet }
+
+/-- The subnets that there are now, in no particular order. -/
+def subnetsNow (pic : PocketIC) : IO (Array Subnet) := do subnetsIn (← pic.get "/read/topology")
+
 /-- Makes an instance. Its clock begins at a time in May 2021. Unless somebody moves it, it moves by a nanosecond in each round. `whileWaiting` is
 that of the instance (see `PocketIC.whileWaiting`), and is also done until there is one, for the path `/instances`. -/
 def new (server : Server) (config : Config := {}) (whileWaiting : String → IO Unit := fun _ => return) : IO PocketIC := do
@@ -299,11 +308,7 @@ def new (server : Server) (config : Config := {}) (whileWaiting : String → IO 
     (if config.nns then [("nns", subnetSpec)] else []) ++ (if config.ii then [("ii", subnetSpec)] else []))]
   match answer.getObjVal? "Created" with
   | .ok created =>
-    let .ok (.obj subnets) := (← field (α := Json) created "topology").getObjVal? "subnet_configs" | throw (.userError s!"no topology: {created.compress}")
-    let subnets ← subnets.toArray.mapM fun (id, config) => do
-      let some id := Principal.ofText? id | throw (.userError s!"not a principal: {id}")
-      return { id, kind := (config.getObjValAs? String "subnet_kind").toOption.getD "" : Subnet }
-    return { server, id := ← field created "instance_id", subnets, whileWaiting }
+    return { server, id := ← field created "instance_id", subnets := ← subnetsIn (← field created "topology"), whileWaiting }
   | .error _ => throw (.userError s!"PocketIC made no instance: {answer.compress}")
 
 /-- Ends the instance. This waits for what is on its way: up to 10 seconds for a page in its gateway and, after `makeLive`, up to 30 for an HTTP

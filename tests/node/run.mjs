@@ -1,7 +1,7 @@
-// All tests.
-//   node tests/node/run.mjs              all
-//   node tests/node/run.mjs calls types  only calls.test.mjs and types.test.mjs
-//   WASM64=1 node tests/node/run.mjs     with canisters that have 64-bit addresses
+// All tests: those in Lean, which `lake test` runs, and those in JavaScript in this folder.
+//   node tests/node/run.mjs               all
+//   node tests/node/run.mjs timers types  only timers.test.mjs and types.test.mjs
+//   WASM64=1 node tests/node/run.mjs      with canisters that have 64-bit addresses
 // They need Lean (elan), Node.js 24, and the packages of `npm ci --prefix tests/node`. `nix develop` has
 // all but the packages. PocketIC is installed the first time, unless a `pocket-ic` of version 16 is in the
 // PATH, or POCKET_IC_BIN names another program.
@@ -45,14 +45,14 @@ const files = chosen.length ? chosen.map(name => `${name}.test.mjs`) : readdirSy
 try {
   for (const file of files) if (!existsSync(join(import.meta.dirname, file))) throw new Error(`tests/node/${file} does not exist`);
   if (!existsSync(join(import.meta.dirname, 'node_modules'))) throw new Error('First install the packages that the tests use: npm ci --prefix tests/node');
-  for (const directory of ['tests', 'examples'])
+  for (const directory of ['tests', 'tests/wrong', 'examples'])
     if (versions(directory) !== versions('.')) throw new Error(`${directory} uses ${versions(directory)}, and the library ${versions('.')}. Run \`lake update\` in ${directory}`);
   process.env.POCKET_IC_BIN = await pocketIc();
   await phase('Lean', async () => {
     // The tests that Lean makes when it compiles them, such as the errors that must be reported, and the canisters' types.
     await run('lake', ['build', 'IC', 'ic']);
     for (const directory of ['tests', 'examples']) await run('lake', ['build'], directory);
-    await run('lake', ['test']);
+    if (!chosen.length) await run('lake', ['test']);
   });
   const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');
   for (const [directory, names] of [['tests', lean('tests/canisters')], ['examples', lean('examples')]]) {
@@ -60,8 +60,7 @@ try {
       .flatMap(name => (sources.includes(`both('${name}')`) ? [false, true] : [wasm64]).map(wasm64 => target(name, wasm64)));
     if (canisters.length) await phase(`${canisters.length} canisters in ${directory}`, () => run('lake', ['build', ...canisters], directory));
   }
-  if (!chosen.length) await phase('PocketIC, with the client in Lean', () => run('lake', ['exe', 'pocketic'], 'tests'));
-  await phase('PocketIC', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
+  await phase('PocketIC, from JavaScript', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
 } catch (error) {
   console.error(`${error.message}`);
   process.exitCode = 1;

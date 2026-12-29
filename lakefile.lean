@@ -8,7 +8,7 @@ package laconic where
 
 /-- dfinity's reference implementation of Candid: the type language, subtyping, the parser of
 `.did` files, and the specification that IC's own codec is tested against. When this version or
-that of Lean changes, `tests`, `examples` and `site/api` need a `lake update` too. -/
+that of Lean changes, `tests`, `tests/wrong`, `examples` and `site/api` need a `lake update` too. -/
 require candid from git "https://github.com/dfinity/candid" @ "b1b24471614cd7bd0923281b9b45d8c8874aee5b" / "lean"
 
 /-- What `IC.PocketIC` contains: the script that installs PocketIC, and which release. -/
@@ -30,18 +30,45 @@ lean_exe ic where
 /-! The tests and the examples are packages of their own. Otherwise a project that depends on this
 package could not import modules of its own with the names of theirs, such as `Types` or `Counter`. -/
 
-/-- `lake test`: what can be tested without a canister. `tests/node/run.mjs` runs all tests. -/
+/-- `lake test` runs all tests in Lean: those of the library, of the client for PocketIC, and of canisters. With words it only runs the tests of
+canisters that have one of them in their name, or in that of their file, and with `+Tests.PocketIC.Calls` those in this file.
+`tests/node/run.mjs` runs the tests in JavaScript too. -/
 @[test_driver]
 script tests (args) do
   let lake ← getLake
-  let folder := (← getRootPackage).dir / "tests"
-  -- With the library's manifest it is the same version of Candid, also if nobody has updated `tests`.
-  let run (args : Array String) := do
-    (← IO.Process.spawn { cmd := lake.toString, args := #["--packages=../lake-manifest.json"] ++ args, cwd := folder }).wait
-  -- Many tests run when Lean compiles them.
-  let status ← run #["build", "Tests"]
-  if status != 0 then return status
-  run (#["test", "--"] ++ args)
+  let root := (← getRootPackage).dir
+  let run (folder : String) (args : Array String) : IO UInt32 := do (← IO.Process.spawn { cmd := lake.toString, args, cwd := root / folder }).wait
+  -- They share their packages with the library. With other versions, one Lake would undo what the other one does.
+  let versions (folder : FilePath) : IO (List String) := do
+    let manifest ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile (folder / "lake-manifest.json")))
+    let packages ← IO.ofExcept (manifest.getObjVal? "packages" >>= (·.getArr?))
+    return (← IO.FS.readFile (folder / "lean-toolchain")) :: packages.toList.filterMap (·.getObjValAs? String "rev" |>.toOption)
+  for folder in ["tests", "tests/wrong", "examples"] do
+    if (← versions (root / folder)) != (← versions root) then
+      IO.eprintln s!"`{folder}` uses another version of Lean or of a package than the library. Run `lake update` in `{folder}`"
+      return 1
+  let mut statuses := #[]
+  if args.isEmpty then
+    -- Many tests run when Lean compiles them.
+    let status ← run "tests" #["build", "Tests", "tests", "pocketic"]
+    if status != 0 then return status
+    for program in ["tests", "pocketic"] do statuses := statuses.push (← run "tests" #["exe", program])
+  -- Some tests let Lake compile canisters, which takes minutes on a small computer.
+  statuses := statuses.push (← run "tests" (#["test", "--", "--limit", "600"] ++ args.toArray))
+  return (statuses.find? (· != 0)).getD 0
+
+/-- What `testRunner` starts. -/
+lean_exe testProgram where
+  root := `IC.Test.Main
+  supportInterpreter := true
+  -- As for `ic`.
+  needs := #[`@/pocketIC]
+
+/-- `lake test` for projects that use this library: `testDriver = "laconic/testRunner"`. Lake could start the program too, but in the folder that the
+user is in. With `lake --dir=… test` that is not the one of the project, whose tests should run. -/
+script testRunner (args) do
+  let program ← runBuild testProgram.fetch
+  (← IO.Process.spawn { cmd := program.toString, args := args.toArray, cwd := (← getRootPackage).dir, env := ← getAugmentedEnv }).wait
 
 /-! ## Canisters
 
