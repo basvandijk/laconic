@@ -69,3 +69,29 @@ structure Folder.Folder where
 end
 #guard (decodeCandid Folder (encodeCandid (⟨"a", some ⟨⟨"b", none⟩, 7⟩⟩ : Folder))).toOption.any fun a => a.folder.any (·.since == 7)
 end Folder
+
+/-! ## Names of variables -/
+
+-- What the command `state` declares beside a variable must not come before what the program means.
+namespace Variables
+def initial : Nat := 5
+state count : Nat := initial
+def persistent : Nat := 6
+state other : Nat := persistent
+namespace Names
+state initial : Nat := 0
+state persistent : Nat := 0
+certified state certified : Nat := 0
+former state former : Nat
+private state «private» : Nat := 0
+state A.b : Nat := 0
+state _root_.Variables.c : Nat := 0
+-- An upgrade saves the second one of these under its name, and not the first one, whose full name begins with the namespace twice.
+state Variables.Names.d : Nat := 1
+state d : Nat := 2
+example : d.persistent = State.persistent d "Variables.Names.d" := rfl
+end Names
+@[query] def all : Query Nat := return (← count.get) + (← other.get) + (← Names.initial.get) + (← Names.A.b.get) + (← c.get)
+#guard_msgs in
+export_canister
+end Variables

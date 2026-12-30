@@ -65,6 +65,10 @@ private def requireHashTree (type : TSyntax `term) : CommandElabM Unit := runTer
   unless ok do
     throwErrorAt type "Clients have to know what stands for this variable in the hash tree, but `{t}` has no `ToHashTree` instance.\n\n{remedy}"
 
+/-- What a command has declared as `x`, or beside it. What the commands of this library declare for `count` is in the namespace `count`, where
+the name of a variable could be that of something else. So it is mentioned by its full name. -/
+def fullIdent (x : Ident) (name : Name) : Ident := mkIdentFrom x (`_root_ ++ name)
+
 @[command_elab state] def elabState : CommandElab := fun stx => do
   let modifiers : TSyntax ``Command.declModifiers := ⟨stx[0]⟩
   let kind := if stx[2].isNone then "state" else (stx[2][0].getAtomVal.trimAscii).toString
@@ -81,6 +85,7 @@ private def requireHashTree (type : TSyntax `term) : CommandElabM Unit := runTer
   let label? : Option StrLit := if stx[1].isNone then none else
     some ((stx[1][0][1].getOptional?.map (⟨·⟩)).getD (Syntax.mkStrLit (name.toString (escape := false))))
   let persistent := mkIdentFrom x (x.getId ++ `persistent)
+  let itself := fullIdent x name
   let register (value : Term) : CommandElabM Unit := do
     elabCommand (← `(/-- How upgrades treat this variable. -/ def $persistent : IC.Persistent := $value))
     modifyEnv fun env => persistentStates.addEntry env (name ++ `persistent)
@@ -90,19 +95,21 @@ private def requireHashTree (type : TSyntax `term) : CommandElabM Unit := runTer
     let type := type?.getD (← `(IC.Reserved))
     requireCandidType type "leave out the type to drop the saved value"
     elabCommand (← `($modifiers:declModifiers initialize $x : IC.FormerState $type ← IC.FormerState.new))
-    register (← `(IC.FormerState.persistent $x $saved))
+    register (← `(IC.FormerState.persistent $itself $saved))
     return
   let some type := type? | throwErrorAt x "a variable needs a type: `state {x.getId} : T := …`"
   if label?.isSome then requireHashTree type
   let (stateType, new, upgrades) : Term × Term × Term ← match label? with
-    | none => pure (← `(IC.State $type), ← `(IC.State.new), ← `(IC.State.persistent $x $saved))
-    | some label => pure (← `(IC.CertifiedState $type), ← `(IC.CertifiedState.new $label), ← `(IC.CertifiedState.persistent $x $saved))
+    | none => pure (← `(IC.State $type), ← `(IC.State.new), ← `(IC.State.persistent $itself $saved))
+    | some label => pure (← `(IC.CertifiedState $type), ← `(IC.CertifiedState.new $label), ← `(IC.CertifiedState.persistent $itself $saved))
   let some (pure, value) := value? | throwErrorAt x "a variable needs an initial value: `state {x.getId} : T := …`"
   if kind == "state" then requireCandidType type "declare it as `transient state` if it may start again at every upgrade"
   if pure then
-    let initial := mkIdentFrom x (x.getId ++ `initial)
+    -- The value may mention what the program calls `initial`.
+    let initialName := Name.mkSimple "initial value"
+    let initial := mkIdentFrom x (x.getId ++ initialName)
     elabCommand (← `(/-- The initial value of this variable. -/ def $initial : $type := $value))
-    if (← getEnv).contains (name ++ `initial) then
+    if (← getEnv).contains (name ++ initialName) then
       elabCommand (← `(section
         local instance : Nonempty $type := ⟨$initial⟩
         $modifiers:declModifiers initialize $x : $stateType ← ($new $initial)
