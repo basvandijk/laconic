@@ -47,14 +47,17 @@ def main (args : List String) : IO UInt32 := do
     ("recorded certificates", do
       Tests.Certificate.accepted; Tests.Certificate.contents; Tests.Certificate.exchanged; Tests.Certificate.smaller
       Tests.Certificate.damaged seed (rounds / 4); return ""),
-    ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
-    ("HTTP", do Tests.Http.client; return "")]
-  let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
+    ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return "")]
+  -- This one runs first, and alone. The client works in the same threads as the tests above, which would keep it waiting, and after half a minute it
+  -- gives up.
+  let alone : List (String × IO String) := [("HTTP", do Tests.Http.client; return "")]
   let mut failures := 0
-  for (name, task) in running do
-    match task.get with
-    | .ok details => IO.println s!"ok      {name}{if details.isEmpty then "" else s!": {details}"}"
-    | .error e => IO.println s!"FAILED  {name}: {e}"; failures := failures + 1
-    -- If the next one hangs, its name is the one that is missing, also in a file.
-    (← IO.getStdout).flush
+  for tests in [alone, tests] do
+    let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
+    for (name, task) in running do
+      match task.get with
+      | .ok details => IO.println s!"ok      {name}{if details.isEmpty then "" else s!": {details}"}"
+      | .error e => IO.println s!"FAILED  {name}: {e}"; failures := failures + 1
+      -- If the next one hangs, its name is the one that is missing, also in a file.
+      (← IO.getStdout).flush
   return if failures == 0 then 0 else 1
