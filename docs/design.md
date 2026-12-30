@@ -204,7 +204,7 @@ stack. There are two remedies:
   that they get gives back the stack once in 250 times: it leaves the rest in a variable, and returns to where
   this part of the method was started. There the rest goes on, in the same message execution.
 
-[loops.test.mjs](../tests/node/loops.test.mjs) runs a million rounds of 24 kinds of loops.
+[Loops.lean](../tests/Tests/PocketIC/Loops.lean) runs a million rounds of 24 kinds of loops.
 
 Code that never waits can have the same problem. If a function has instances as arguments, as those have that
 write and read a `CandidType`, Lean makes a copy of it for each type with which it sees it used, and in these

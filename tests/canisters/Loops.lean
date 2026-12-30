@@ -198,13 +198,12 @@ macro "elements% " visit:term:max r:term:max stop:term:max : term => `(do
     seen := seen.push (← ($visit i))
   return seen)
 
-def differs [ToString ρ] [ForIn Update ρ Nat] [ForIn Id ρ Nat] (kind : String) (waits : Bool) (r : ρ) : Update (Array String) := do
-  let mut found := #[]
-  for stop in [3, 100] do
-    let ours ← elements% (visit waits) r stop
-    let leans := Id.run (elements% pure r stop)
-    if ours != leans then found := found.push s!"{kind} {r}: {ours} instead of {leans}"
-  return found
+/-- What is different goes into `found`. The loops over the cases are `forM`, and not one of those that are tested: that could lose what is found. -/
+def differs [ToString ρ] [ForIn Update ρ Nat] [ForIn Id ρ Nat] (found : IO.Ref (Array String)) (waits : Bool) (kind : String) (r : ρ) :
+    Update Unit := [3, 100].forM fun stop => do
+  let ours ← elements% (visit waits) r stop
+  let leans := Id.run (elements% pure r stop)
+  if ours != leans then found.modify (·.push s!"{kind} {r}: {ours} instead of {leans}")
 
 instance : ToString Std.Legacy.Range := ⟨fun r => s!"[{r.start}:{r.stop}:{r.step}]"⟩
 instance : ToString (Std.Rco Nat) := ⟨fun r => s!"{r.lower}...{r.upper}"⟩
@@ -225,26 +224,26 @@ macro "transformed% " visit:term:max limit:term:max : term => `(do
 
 /-- What is different, which has to be nothing. -/
 @[update] def differences (waits : Bool) : Update (Array String) := do
-  let mut found := #[]
-  for start in [0:3] do
-    for stop in [0:7] do
-      for r in ([[start:stop], [start:stop:2], [start:stop:3]] : List Std.Legacy.Range) do
-        found := found ++ (← differs "range" waits r)
-      found := found ++ (← differs "range" waits (start...stop))
-      found := found ++ (← differs "range" waits (start...=stop))
+  let found ← IO.mkRef #[]
+  (List.range 3).forM fun start => do
+    (List.range 7).forM fun stop => do
+      ([[start:stop], [start:stop:2], [start:stop:3]] : List Std.Legacy.Range).forM (differs found waits "range")
+      differs found waits "range" (start...stop)
+      differs found waits "range" (start...=stop)
     let elements := (List.range 9).drop start
-    found := found ++ (← differs "list" waits elements) ++ (← differs "array" waits elements.toArray)
-  for limit in [0, 1, 20, 119, 120, 1000, 1001] do
+    differs found waits "list" elements
+    differs found waits "array" elements.toArray
+  [0, 1, 20, 119, 120, 1000, 1001].forM fun limit => do
     let ours ← ((transformed% (visit waits) limit : ExceptT String (StateT Nat Update) (Array Nat)).run.run 0)
     let leans := (transformed% pure limit : ExceptT String (StateT Nat Id) (Array Nat)).run.run 0
-    if ours.1.toOption != leans.1.toOption || ours.2 != leans.2 then found := found.push s!"ExceptT and StateT, {limit}"
+    if ours.1.toOption != leans.1.toOption || ours.2 != leans.2 then found.modify (·.push s!"ExceptT and StateT, {limit}")
     let ours ← ((transformed% (visit waits) limit : ReaderT Nat (StateT Nat (ExceptT String Update)) (Array Nat)).run 0 |>.run 0 |>.run)
     let leans := (transformed% pure limit : ReaderT Nat (StateT Nat (ExceptT String Id)) (Array Nat)).run 0 |>.run 0 |>.run
-    if ours.toOption != leans.toOption then found := found.push s!"ReaderT, StateT and ExceptT, {limit}"
+    if ours.toOption != leans.toOption then found.modify (·.push s!"ReaderT, StateT and ExceptT, {limit}")
     let ours ← (((transformed% (visit waits) limit : ExceptT String (StateT Nat (OptionT Update)) (Array Nat)).run.run 0).run)
     let leans := ((transformed% pure limit : ExceptT String (StateT Nat (OptionT Id)) (Array Nat)).run.run 0).run
-    if ours.map (·.2) != leans.map (·.2) then found := found.push s!"ExceptT, StateT and OptionT, {limit}"
-  return found
+    if ours.map (·.2) != leans.map (·.2) then found.modify (·.push s!"ExceptT, StateT and OptionT, {limit}")
+  found.get
 
 /-! ## Giving back the stack changes nothing else
 
