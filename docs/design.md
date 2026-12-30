@@ -482,12 +482,12 @@ own with the same names, such as `Types` or `Counter`.
   canisters do there, the examples among them. The library's own codec writes and reads the messages of these
   tests, so they would not show a mistake that it makes in both directions. The comparison with the
   specification would, and so would [Types.lean](../tests/Tests/PocketIC/Types.lean): there the specification
-  writes and reads the messages, and some are from DFINITY's library for JavaScript. The tests of certified
-  data, the System API and the management canister are still in JavaScript, with that library. With `WASM64=1` in
-  the environment the canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has
-  both kinds: it fills their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of
-  more than 6 GiB, it tries in Node. Lake compiles these canisters, and only if something in them has changed.
-  The [lakefile](../lakefile.lean) has a facet for that, `lake build Main.lean:canister`, which projects that use
+  writes and reads the messages, and some are from DFINITY's library for JavaScript. The tests of the System
+  API and the management canister are still in JavaScript, with that library. With `WASM64=1` in the
+  environment the canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both
+  kinds: it fills their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more
+  than 6 GiB, it tries in Node. Lake compiles these canisters, and only if something in them has changed. The
+  [lakefile](../lakefile.lean) has a facet for that, `lake build Main.lean:canister`, which projects that use
   this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
   hangs, fails or cannot be started, and how PocketIC is installed
@@ -503,7 +503,8 @@ own with the same names, such as `Types` or `Counter`.
   tests run.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
-  `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.
+  `lake test` compares the maps with simpler ones. In PocketIC the client in Lean checks the certificates, and so
+  does the one in the guide, with DFINITY's library ([Client.lean](../tests/Tests/PocketIC/Client.lean)).
 - *The client in Lean*: the signatures with the vectors of RFC 9380, with those that others have made, and with
   what has to hold for random numbers and points ([Bls12381](../tests/Tests/Bls12381)). The certificates with
   some in which all is right but one thing, and with recorded ones of the real network and of PocketIC

@@ -38,4 +38,4 @@ needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
 [[lean_lib]]
 name = "Canisters"
 srcDir = "canisters"
-roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "Unspecialized"]
+roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "CertificateClient", "Unspecialized"]

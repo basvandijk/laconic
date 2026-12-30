@@ -12,6 +12,5 @@ certified state total : Nat := 0
     trap "later"
   finally total.set n
 @[query] def proved : Query (Certified Nat) := certified total.reveal
-@[update] def getRootKey : Update ByteArray := rootKey
 
 export_canister

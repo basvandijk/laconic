@@ -51,6 +51,4 @@ transient state beating : Bool := false
   if n > 0 then await (call (← canisterSelf) "deep" (n - 1) : Call Unit)
   else for _ in [0:20] do discard <| await Management.rawRand
 
-@[update] def getRootKey : Update ByteArray := rootKey
-
 export_canister

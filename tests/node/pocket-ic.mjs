@@ -50,14 +50,13 @@ export async function startServer({ binary = process.env.POCKET_IC_BIN || 'pocke
 const subnet = { state_config: 'New', dts_flag: 'Enabled', instruction_config: 'Production', cost_schedule: 'Normal' };
 
 export class PocketIc {
-  static async create(server, { applicationSubnets = 1, nns = false, withKeys = false, config } = {}) {
+  static async create(server, { withKeys = false } = {}) {
     const pic = new PocketIc();
     pic.url = server.url;
     pic.panic = server.panic;
-    const created = await pic.request('POST', '/instances', { subnet_config_set: { nns: nns ? subnet : undefined,
-      // Canisters get the keys of the Internet Identity subnet on the others as well.
-      ii: withKeys ? subnet : undefined,
-      system: [], cloud_engine: [], verified_application: [], application: Array(applicationSubnets).fill(subnet) }, ...config });
+    // Canisters get the keys of the Internet Identity subnet on the others as well.
+    const created = await pic.request('POST', '/instances', { subnet_config_set: { ii: withKeys ? subnet : undefined,
+      system: [], cloud_engine: [], verified_application: [], application: [subnet] } });
     if (created.Error) throw new Error(created.Error.message);
     pic.instance = `/instances/${created.Created.instance_id}`;
     pic.topology = created.Created.topology;

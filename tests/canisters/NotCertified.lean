@@ -13,6 +13,5 @@ former state «house rules»
 
 @[update] def setName (name : String) : Update Unit := do names.modify (·.insert (← caller) name)
 @[query] def certificate : Query (Option ByteArray) := dataCertificate?
-@[update] def getRootKey : Update ByteArray := rootKey
 
 export_canister

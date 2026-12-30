@@ -8,7 +8,7 @@ import { generate } from '@icp-sdk/bindgen/core';
 import { compile, output } from './compile.mjs';
 import { startServer, PocketIc, CallError, IDL, Principal } from './pocket-ic.mjs';
 
-export { CallError, IDL, Principal };
+export { IDL, Principal };
 
 const built = new Map();
 /** A canister of the tests, which is compiled if that is needed. */
@@ -76,10 +76,10 @@ export async function replica(options) {
   const server = await startServer(), pic = await PocketIc.create(server, options);
   after(() => server.close());
   return Object.assign(pic, {
-    /** Makes a canister. `subnet` is the number of an application subnet. */
-    async deploy(program, { args = [], subnet = 0, ...options } = {}) {
-      const subnets = Object.entries(pic.topology.subnet_configs).filter(([, { subnet_kind }]) => subnet_kind === 'Application');
-      const id = await pic.createCanister({ effective: { SubnetId: Buffer.from(Principal.fromText(subnets[subnet][0]).toUint8Array()).toString('base64') }, ...options });
+    /** Makes a canister on the subnet for applications. */
+    async deploy(program, { args = [], ...options } = {}) {
+      const [subnet] = Object.entries(pic.topology.subnet_configs).find(([, { subnet_kind }]) => subnet_kind === 'Application');
+      const id = await pic.createCanister({ effective: { SubnetId: Buffer.from(Principal.fromText(subnet).toUint8Array()).toString('base64') }, ...options });
       await pic.install(id, program.wasm, { arg: encode(program.init, args) });
       return new Installed(pic, id, program);
     },

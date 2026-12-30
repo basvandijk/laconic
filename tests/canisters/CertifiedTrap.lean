@@ -35,6 +35,5 @@ state rung : Nat := 0
 
 @[query] def proved : Query (Certified (Nat × Nat)) := certified do return ((← moody.reveal).n, ← other.reveal)
 @[query] def timers : Query (Nat × Nat) := return (← beats.get, ← rung.get)
-@[update] def getRootKey : Update ByteArray := rootKey
 
 export_canister
