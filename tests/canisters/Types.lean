@@ -1,7 +1,7 @@
 import IC
 open IC
 
-/-! Values of all types, to and fro. The tests write and read them with DFINITY's JavaScript library. -/
+/-! Values of all types, to and fro. The tests write and read them with DFINITY's specification of Candid. -/
 
 /-- An account of a ledger. -/
 structure Account where
