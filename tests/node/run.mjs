@@ -1,7 +1,7 @@
 // All tests: those in Lean, which `lake test` runs, and those in JavaScript in this folder.
-//   node tests/node/run.mjs               all
-//   node tests/node/run.mjs timers types  only timers.test.mjs and types.test.mjs
-//   WASM64=1 node tests/node/run.mjs      with canisters that have 64-bit addresses
+//   node tests/node/run.mjs                    all
+//   node tests/node/run.mjs system management  only system.test.mjs and management.test.mjs
+//   WASM64=1 node tests/node/run.mjs           with canisters that have 64-bit addresses
 // They need Lean (elan), Node.js 24, and the packages of `npm ci --prefix tests/node`. `nix develop` has
 // all but the packages. PocketIC is installed the first time, unless a `pocket-ic` of version 16 is in the
 // PATH, or POCKET_IC_BIN names another program.
