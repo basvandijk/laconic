@@ -55,5 +55,6 @@ jobs:
         with:
           node-version: 24
 
+      # DFINITY's library for JavaScript, for the tests of the guide's client.
       - run: npm ci --prefix tests/node
-      - run: node tests/node/run.mjs
+      - run: lake test

@@ -98,6 +98,8 @@ test \"the fee\" do
     expectRun folder 0 "✓ the fee…1 test, 1 passed, 0 failed"
     -- From another folder, which has such a file too.
     expectLake (folder / "elsewhere") #["--dir=..", "test"] 0 "✓ the fee…1 test, 1 passed, 0 failed"
+    -- There a path to PocketIC is one from that folder.
+    expectLake (folder / "elsewhere") #["--dir=..", "test"] 1 "elsewhere/bin/pocket-ic does not run" (env := #[("POCKET_IC_BIN", some "bin/pocket-ic")])
 
 test "a file that is compiled again while the tests run" do
   let first := "import IC.Test

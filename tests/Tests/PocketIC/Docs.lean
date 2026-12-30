@@ -71,9 +71,8 @@ test "the documentation names the version of PocketIC that the tests take" do
   let release ← IO.ofExcept (Lean.Json.parse (← read "pocket-ic/release.json"))
   let version ← IO.ofExcept (release.getObjValAs? String "version")
   let wanted := s!"a `pocket-ic` of version {(version.splitOn ".").head!} is in the"
-  let silent ← ["README.md", "docs/guide.md", "tests/node/run.mjs"].filterM fun file => do
-    -- Lines, also those of a comment, can end anywhere.
-    return !(((← read file).replace "\n// " " ").replace "\n" " ").contains wanted
+  -- Lines can end anywhere.
+  let silent ← ["README.md", "docs/guide.md"].filterM fun file => return !((← read file).replace "\n" " ").contains wanted
   check silent == []
 
 /-! ## Code -/

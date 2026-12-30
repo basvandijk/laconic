@@ -30,22 +30,35 @@ lean_exe ic where
 /-! The tests and the examples are packages of their own. Otherwise a project that depends on this
 package could not import modules of its own with the names of theirs, such as `Types` or `Counter`. -/
 
-/-- `lake test` runs all tests in Lean: those of the library, of the client for PocketIC, and of canisters, also of the examples. With words it only
-runs the tests of canisters that have one of them in their name, or in that of their file, and with `+Tests.PocketIC.Calls` those in this file.
-`tests/node/run.mjs` runs the tests in JavaScript too. -/
+/-- `POCKET_IC_BIN` for a program that starts in another folder, where a path from this one would lead to another place. -/
+def pocketICBin : IO (Array (String × Option String)) := do
+  let (place, program?) := (← IO.currentDir, (← IO.getEnv "POCKET_IC_BIN").filter (·.contains '/'))
+  return program?.toArray.map fun (program : String) => ("POCKET_IC_BIN", some (place / program).toString)
+
+/-- `lake test` runs all tests: those of the library, of the client for PocketIC, and of canisters, also of the examples. `lake test -- upgrade` runs
+only the tests of canisters with this word in the name of the test or of its file, and `lake test -- +Tests.PocketIC.Calls` only those in this file. -/
 @[test_driver]
 script tests (args) do
   let lake ← getLake
   let root := (← getRootPackage).dir
-  let run (folder : String) (args : Array String) : IO UInt32 := do (← IO.Process.spawn { cmd := lake.toString, args, cwd := root / folder }).wait
+  let run (folder : String) (args : Array String) : IO (String × UInt32) := do
+    let child ← IO.Process.spawn { cmd := lake.toString, args, cwd := root / folder, env := ← pocketICBin }
+    return (s!"`lake {" ".intercalate (args.toList.takeWhile (· != "--"))}` in `{folder}`", ← child.wait)
+  if args.contains "--help" || args.contains "-h" then
+    IO.println "Without a word or a module this runs all tests of the library, and otherwise only those of canisters, in `tests` and in `examples`.\n\
+      Each of these may take 600 seconds here.\n"
+    return (← run "tests" #["test", "--", "--help"]).2
   -- They share their packages with the library. With other versions, one Lake would undo what the other one does.
-  let versions (folder : FilePath) : IO (List String) := do
+  let versions (folder : FilePath) : IO String := do
     let manifest ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile (folder / "lake-manifest.json")))
     let packages ← IO.ofExcept (manifest.getObjVal? "packages" >>= (·.getArr?))
-    return (← IO.FS.readFile (folder / "lean-toolchain")) :: packages.toList.filterMap (·.getObjValAs? String "rev" |>.toOption)
+    let revisions := packages.toList.filterMap fun entry => (do
+      return s!"{← entry.getObjValAs? String "name"} {← entry.getObjValAs? String "rev"}" : Except String String).toOption
+    return ", ".intercalate ((← IO.FS.readFile (folder / "lean-toolchain")).trimAscii.toString :: revisions)
   for folder in ["tests", "tests/wrong", "examples"] do
-    if (← versions (root / folder)) != (← versions root) then
-      IO.eprintln s!"`{folder}` uses another version of Lean or of a package than the library. Run `lake update` in `{folder}`"
+    let (there, here) := (← versions (root / folder), ← versions root)
+    if there != here then
+      IO.eprintln s!"`{folder}` uses {there}, and the library {here}. Run `lake update` in `{folder}`"
       return 1
   let (modules, others) := args.toArray.partition (·.startsWith "+")
   let isIn (folder module : String) : IO Bool :=
@@ -55,18 +68,30 @@ script tests (args) do
     unless (← isIn "tests" module) || (← isIn "examples" module) do
       IO.eprintln s!"There is no file for {module}, in `tests` or in `examples`"
       return 1
-  let mut statuses := #[]
-  if args.isEmpty then
+  let rec isAll : List String → Bool
+    | "--jobs" :: n :: args | "--limit" :: n :: args => n.isNat && isAll args
+    | args => args.isEmpty
+  let mut results := #[]
+  if isAll args then
+    -- Only some of the last tests need them. Without this check those would fail after minutes. This file is the last one that npm writes.
+    unless ← (root / "tests" / "node" / "node_modules" / ".package-lock.json").pathExists do
+      IO.eprintln "First install the packages that tests use: npm ci --prefix tests/node"
+      return 1
     -- Many tests run when Lean compiles them.
-    let status ← run "tests" #["build", "Tests", "tests", "pocketic"]
+    let (_, status) ← run "tests" #["build", "Tests", "tests", "pocketic"]
     if status != 0 then return status
-    for program in ["tests", "pocketic"] do statuses := statuses.push (← run "tests" #["exe", program])
+    for program in ["tests", "pocketic"] do results := results.push (← run "tests" #["exe", program])
   for folder in ["tests", "examples"] do
     let here ← modules.filterM fun module => isIn folder module
     -- Some tests let Lake compile canisters, which takes minutes on a small computer.
-    if modules.isEmpty || !here.isEmpty then statuses := statuses.push (← run folder (#["test", "--", "--limit", "600"] ++ here ++ others))
+    if modules.isEmpty || !here.isEmpty then results := results.push (← run folder (#["test", "--", "--limit", "600"] ++ here ++ others))
   -- 3: no test has such a name.
-  return (statuses.find? fun status => status != 0 && status != 3).getD (if statuses.contains 0 then 0 else 3)
+  let failed := results.filter fun (_, status) => status != 0 && status != 3
+  -- What ran last can have said that nothing failed.
+  if let some (_, status) := failed[0]? then
+    IO.eprintln s!"Failed: {", ".intercalate (failed.map (·.1)).toList}"
+    return status
+  return if results.any (·.2 == 0) then 0 else 3
 
 /-- What `testRunner` starts. -/
 lean_exe testProgram where
@@ -79,7 +104,8 @@ lean_exe testProgram where
 user is in. With `lake --dir=… test` that is not the one of the project, whose tests should run. -/
 script testRunner (args) do
   let program ← runBuild testProgram.fetch
-  (← IO.Process.spawn { cmd := program.toString, args := args.toArray, cwd := (← getRootPackage).dir, env := ← getAugmentedEnv }).wait
+  let env := (← getAugmentedEnv) ++ (← pocketICBin)
+  (← IO.Process.spawn { cmd := program.toString, args := args.toArray, cwd := (← getRootPackage).dir, env }).wait
 
 /-! ## Canisters
 

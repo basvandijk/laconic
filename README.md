@@ -88,22 +88,24 @@ there for every change. It has not been on the real network yet, and there has b
 nix develop
 ```
 
-gives a shell with the tools. Without Nix, install elan and Node.js. Then
+gives a shell with the tools. Without Nix, install elan and Node.js. A few tests run the guide's code for web
+pages, with DFINITY's library for JavaScript. This installs it, once:
 
 ```bash
 npm ci --prefix tests/node
 ```
 
+This runs all tests, in about ten minutes on a fast computer, or in three if nothing has changed:
+
 ```bash
-node tests/node/run.mjs
+lake test
 ```
 
-runs all tests: in about ten minutes on a fast computer, and in three if nothing has changed. The first time it
-also installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a `pocket-ic` of
-version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `lake test` runs those that are written in Lean,
-`lake test -- +Tests.PocketIC.Calls` only those in `tests/Tests/PocketIC/Calls.lean`, and
-`node tests/node/run.mjs management` those in `tests/node/management.test.mjs`. GitHub
-[runs all tests](.github/workflows/tests.yml) for every pull request, on Linux, without Nix.
+The first time it also installs [PocketIC](https://github.com/dfinity/pocketic) in `~/.cache/laconic`, unless a
+`pocket-ic` of version 16 is in the `PATH`, or `POCKET_IC_BIN` names one. `lake test -- +Tests.PocketIC.Calls`
+runs only the tests in `tests/Tests/PocketIC/Calls.lean`, and `lake test -- upgrade` only those with this word in
+their name, or in the name of their file. GitHub [runs all tests](.github/workflows/tests.yml) for every pull
+request, on Linux, without Nix.
 
 ```bash
 node site/build.mjs

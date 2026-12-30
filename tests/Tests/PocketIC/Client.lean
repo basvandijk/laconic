@@ -41,7 +41,7 @@ def ask (client : Script) (name : String) (arguments : Array Json) (proof? : Opt
   return value
 
 def startClient : TestM Script := do
-  unless ← System.FilePath.pathExists "node/node_modules" do fail "First install the packages that this test uses: npm ci --prefix tests/node"
+  unless ← System.FilePath.pathExists "node/node_modules/.package-lock.json" do fail "First install the packages that this test uses: npm ci --prefix tests/node"
   Script.start "node/client.mjs"
 
 /-- PocketIC's clock starts in 2021, and DFINITY's library compares certificates with the clock of this computer: they can be five minutes old.

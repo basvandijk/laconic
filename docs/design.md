@@ -480,11 +480,10 @@ are, and `build-info.json` has the hash that the system shows as the canister's 
 
 ## Tests
 
-`node tests/node/run.mjs` runs all of them, and GitHub does so
-[for every pull request](../.github/workflows/tests.yml), on Linux. Most are written in Lean, and `lake test` runs
-only those. `tests` and `examples` are Lake packages of their own, which use the library in the folder above
-them. If their modules belonged to the library's package, a project that uses it could not import modules of its
-own with the same names, such as `Types` or `Counter`.
+`lake test` runs all of them, and GitHub does so [for every pull request](../.github/workflows/tests.yml), on
+Linux. `tests` and `examples` are Lake packages of their own, which use the library in the folder above them. If
+their modules belonged to the library's package, a project that uses it could not import modules of its own with
+the same names, such as `Types` or `Counter`.
 
 - *When Lean compiles the tests*: code that must be accepted, code that must be refused and what is said about
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
@@ -498,11 +497,10 @@ own with the same names, such as `Types` or `Counter`.
   canisters do there, the examples among them. The library's own codec writes and reads the messages of these
   tests, so they would not show a mistake that it makes in both directions. The comparison with the
   specification would, and so would [Types.lean](../tests/Tests/PocketIC/Types.lean): there the specification
-  writes and reads the messages, and some are from DFINITY's library for JavaScript. The tests of the
-  management canister are still in JavaScript, with that library. With `WASM64=1` in the environment the
-  canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both kinds: it fills
-  their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it
-  tries in Node. Lake compiles these canisters, and only if something in them has changed. The
+  writes and reads the messages, and some are from DFINITY's library for JavaScript. With `WASM64=1` in the
+  environment the canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both
+  kinds: it fills their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more
+  than 6 GiB, it tries in Node. Lake compiles these canisters, and only if something in them has changed. The
   [lakefile](../lakefile.lean) has a facet for that, `lake build Main.lean:canister`, which projects that use
   this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
@@ -528,7 +526,8 @@ own with the same names, such as `Types` or `Counter`.
   ([Ecdsa.lean](../tests/Tests/Ecdsa.lean), [Bip340.lean](../tests/Tests/Bip340.lean),
   [Ed25519.lean](../tests/Tests/Ed25519.lean)): the tests try what has to hold for random numbers and points, the
   examples of the standards, and signatures from others, such as those of
-  [Wycheproof](https://github.com/C2SP/wycheproof), which collects attacks and known mistakes of programs.
+  [Wycheproof](https://github.com/C2SP/wycheproof), which collects attacks and known mistakes of programs. The
+  threshold keys of PocketIC sign as well ([Management.lean](../tests/Tests/PocketIC/Management.lean)).
 
 ### How `lake test` works
 

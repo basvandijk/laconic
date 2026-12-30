@@ -87,8 +87,8 @@ state answers : Nat := 0
 
 /-! ## Keys -/
 
-@[update] def signEcdsa (name : String) (message_hash : ByteArray) : Update (ByteArray × ByteArray) := do
-  let key_id := { curve := .secp256k1, name }
+@[update] def signEcdsa (curve : EcdsaCurve) (name : String) (message_hash : ByteArray) : Update (ByteArray × ByteArray) := do
+  let key_id := { curve, name }
   let derivation_path := #["a".toUTF8]
   let { signature } ← await (signWithEcdsa { message_hash, derivation_path, key_id })
   let { public_key, .. } ← await (ecdsaPublicKey { derivation_path, key_id })

@@ -1269,16 +1269,17 @@ build` has written, `build/Main/main.wasm.gz`.
 
 ### The tests of this library
 
-[Tests.lean](../examples/Tests.lean) tests the examples: a ledger, a vault that keeps tokens on it, and a web
-site. The tests of the management canister still use PocketIC from JavaScript, and a few others run code for web
-pages. To run them all, in a copy of [the repository](https://github.com/basvandijk/laconic):
+[Tests.lean](../examples/Tests.lean) tests the examples: a counter, a ledger, a vault that keeps tokens on it,
+and a web site. The tests of the library itself are in [`tests`](../tests/Tests). A few of them run the code for
+web pages in this guide, with DFINITY's library for JavaScript, which `npm` installs. To run all tests, in a
+copy of [the repository](https://github.com/basvandijk/laconic):
 
 ```bash
 npm ci --prefix tests/node
 ```
 
 ```bash
-node tests/node/run.mjs
+lake test
 ```
 
 ## Limits and costs
