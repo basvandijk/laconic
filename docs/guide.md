@@ -268,8 +268,9 @@ type Party = record { guests : nat };
 
 The proof in `Party` is not in the interface. It is checked when a message is read: a call with no guests, or
 with nine, is refused before `tablesFor` runs, and the function can rely on what it proves. For a type that is
-not a structure or an inductive type of its own there is `CandidType.via`, which represents it by another type
-and may refuse values. [Ledger.lean](../examples/Ledger.lean) uses it for subaccounts of 32 bytes.
+not a structure or an inductive type of its own there is `CandidType.via`, which represents it by another type.
+It may refuse values, and then it says which ones it takes, as [Ledger.lean](../examples/Ledger.lean) does for
+subaccounts of 32 bytes.
 
 A structure that `extends` another one has it as a field, and not its fields: `structure Member extends Profile`
 becomes a record with the field `toProfile`. With `extends profile : Profile` that field is called `profile`. If

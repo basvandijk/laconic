@@ -400,13 +400,6 @@ def Entry.kind : Entry → String
   | .service _ => "service"
   | .future .. => "a type of a later version of Candid"
 
-def primitiveName : Primitive → String
-  | .null => "null" | .bool => "bool" | .nat => "nat" | .int => "int"
-  | .nat8 => "nat8" | .nat16 => "nat16" | .nat32 => "nat32" | .nat64 => "nat64"
-  | .int8 => "int8" | .int16 => "int16" | .int32 => "int32" | .int64 => "int64"
-  | .float32 => "float32" | .float64 => "float64"
-  | .text => "text" | .reserved => "reserved" | .empty => "empty" | .principal => "principal"
-
 def Label.toString : Label → String
   | .name text => text
   | .id n => s!"{n}"

@@ -39,6 +39,26 @@ class CandidType (α : Type) where
   Candid type accepts `null`: an `opt`, `null` or `reserved`. -/
   default? : Option α := none
 
+/-- Which values a conversion takes: all of them, if `total` holds, or only some, which a text describes. That is a function, since only a `stable state`
+needs it, and messages and a `state` do not: they must not fail because of the text, or wait for it. -/
+inductive Candid.Takes (total : Prop) where
+  | all (h : total)
+  | only (condition : Unit → String)
+
+instance : Coe String (Candid.Takes total) := ⟨fun text => .only fun _ => text⟩
+
+/-- Sees that a conversion takes every value. If this is not to be seen, the text says what the conversion seems to do instead. -/
+macro "unconditional " doubt:str : tactic => do
+  let message := s!"This conversion seems {doubt.getString}. If it does, say which ones it takes, as in `.via (condition := \"32 bytes\") …`: \
+    a `stable state` remembers that, so that a later version cannot demand something else of the values that are there. \
+    If it does not, prove that: `.via (condition := .all (by …)) …`."
+  `(tactic| first
+    | exact .all fun _ => ⟨_, rfl⟩
+    | exact .all fun _ => rfl
+    | (refine .all fun a => ?_; cases a <;> (try dsimp only) <;> (repeat' split) <;> first | exact ⟨_, rfl⟩ | rfl)
+    | (refine .all ?_; first | (simp; done) | grind)
+    | fail $(Lean.quote message))
+
 /-- A value of any type, which the receiver ignores. -/
 inductive Reserved where
   | mk
@@ -49,8 +69,13 @@ namespace CandidType
 instance : Inhabited (CandidType α) := ⟨⟨default, fun _ bs => bs, default, none⟩⟩
 
 /-- Represents `β` by the type `α`. `ofRepr` may refuse a value of `α` that stands for none
-of `β`, with the reason. A message with such a value cannot be read, also if it is in an `opt`. -/
-@[reducible] def via [CandidType α] (repr : β → α) (ofRepr : α → Except String β) : CandidType β where
+of `β`, with the reason. A message with such a value cannot be read, also if it is in an `opt`. Then the `condition` has to
+say which values it takes, as in `.via (condition := "32 bytes") …`.
+
+An upgrade cannot see that these functions have become others, and what is in a `stable state` would mean something else then. So represent `β` by another
+type, such as a structure with one field, and write a clause `from (old : …) => …` for the values that there are. -/
+@[reducible] def via [CandidType α] (repr : β → α) (ofRepr : α → Except String β)
+    (condition : Takes (∀ a, ∃ b, ofRepr a = .ok b) := by unconditional "to refuse some values") : CandidType β where
   type := typeOfRepr
   encode := write
   decode := read
@@ -58,7 +83,9 @@ of `β`, with the reason. A message with such a value cannot be read, also if it
 where
   /-- This and the functions to write and to read are made once for each such type. If they were inlined, they would become parts
   of the code for each type that has this one inside, and that code could double with each level of types. -/
-  @[reducible, noinline] typeOfRepr : Ty := type α
+  @[reducible, noinline] typeOfRepr : Ty := match condition with
+    | .all _ => type α
+    | .only condition => .where (fun _ => condition ()) (fun _ => missing.isSome) (type α)
   @[noinline, specialize] write (b : @& β) (bs : ByteArray) : ByteArray := encode (repr b) bs
   @[noinline, specialize] read (input : @& Input) (wire : @& _root_.Candid.Slot) (stall pos fuel : Nat) : Result β :=
     (decode (α := α)).filterMap ofRepr input wire stall pos fuel

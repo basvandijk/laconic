@@ -16,7 +16,7 @@ structure Subaccount where
   bytes : ByteArray
   size_eq : bytes.size = 32
 
-instance : CandidType Subaccount := .via (·.bytes) fun bytes =>
+instance : CandidType Subaccount := .via (condition := "32 bytes") (·.bytes) fun bytes =>
   if h : bytes.size = 32 then .ok ⟨bytes, h⟩ else .error s!"a subaccount has 32 bytes, not {bytes.size}"
 
 structure Account where

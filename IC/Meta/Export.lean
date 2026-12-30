@@ -355,7 +355,8 @@ private def didText (interface : Interface) : CommandElabM String := do
   let rec visit (t : Ty) (fuel : Nat) : CommandElabM Unit := do
     match fuel, t with
     | 0, _ => return
-    | fuel + 1, .named name _ body _ =>
+    | fuel + 1, .where _ _ t | fuel + 1, .withDefault _ t | fuel + 1, .parent _ t => visit t fuel
+    | fuel + 1, .named name _ _ body _ =>
       let type := name.toName
       if (← docs.get).contains name then return
       let find (n : Name) : CommandElabM String := return (← liftCoreM (findDocString? env n)).getD ""

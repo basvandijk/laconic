@@ -213,7 +213,7 @@ def describe (types : List Ty) (kind : MethodKind) : String :=
 /-- Types that are easily described as others. -/
 def corners : List Ty := [
   -- Names in Lean that end alike, and one that is a type of Candid.
-  .named "A.T" [] fun _ => .prim .nat, .named "B.T" [] fun _ => .prim .text, .named "text" [] fun _ => .prim .nat,
+  .named "A.T" [] none fun _ => .prim .nat, .named "B.T" [] none fun _ => .prim .text, .named "text" [] none fun _ => .prim .nat,
   -- Labels that cannot be left out, since they do not count up from 0.
   .record [(.id 1, .prim .nat), (.id 0, .prim .text)], .record [(.id 1, .prim .nat), (.id 2, .prim .text)],
   -- Two methods that differ only in their kind, and one whose name needs quotes.
@@ -234,6 +234,178 @@ def descriptions : IO Unit := do
 
 -- These words need quotes as names. The specification's parser takes `query` without them, but DFINITY's parser in Rust does not.
 #guard (Candid.Text.keywords ++ ["query", "oneway", "composite_query"]).all (!Did.isName ·)
+
+-- Conditions and default values make no difference to the text.
+namespace Free
+structure Box (α : Type) where
+  content : α
+  deriving CandidType
+inductive Status where
+  | active
+  | closed
+  deriving CandidType
+structure Dated where
+  day : Nat
+  status : Status
+  deriving CandidType
+structure Order extends Dated where
+  box : Box UInt8
+  bytes : Array UInt8
+  others : Array Dated
+  deriving CandidType
+end Free
+namespace Checked
+structure Digit where
+  n : UInt8
+instance : CandidType Digit := .via (condition := "a digit") (·.n) fun n => if n < 10 then .ok ⟨n⟩ else .error "too large"
+structure Box (α : Type) where
+  content : α
+  deriving CandidType
+inductive Status where
+  | active
+  | closed (proof : 1 < 2)
+  deriving CandidType
+structure Dated where
+  day : Nat := 1
+  status : Status := .active
+  deriving CandidType
+structure Order extends Dated where
+  box : Box Digit := ⟨⟨1⟩⟩
+  bytes : Array Digit := #[]
+  others : Array Dated
+  day := 2
+  status := .closed (by decide)
+  short : bytes.size < 10
+  deriving CandidType
+end Checked
+/-- The description of a method with this type, where each name in it has a comment. -/
+def commented (type : Ty) : String :=
+  Interface.toDid { init := [], methods := [{ name := "f", kind := .query, parameters := [(none, type)], results := [], doc? := none }] }
+    fun name => (name.splitOn ".").getLast?
+#guard commented (CandidType.type Checked.Order) == commented (CandidType.type Free.Order)
+-- What is the same to Candid also has one entry in the table of a message.
+structure Upto (most : Nat) where
+  n : Nat
+  small : n ≤ most
+  deriving CandidType
+#guard (internAll [CandidType.type (Upto 10), CandidType.type (Upto 20)]).1.entries.size == 1
+structure Limited (α : Type) (most : Nat) where
+  first : α
+  second : Upto most
+  deriving CandidType
+#guard (internAll [CandidType.type (Limited (Upto 10) 10), CandidType.type (Limited (Upto 10) 20)]).1.entries.size == 2
+#guard (internAll [CandidType.type (Checked.Box Checked.Digit), CandidType.type (Checked.Box UInt8)]).1.entries.size == 1
+
+-- Two types can have the same name and the same parameters that are types, and still differ.
+def Content : Bool → Type
+  | true => Nat
+  | false => String
+instance : CandidType (Content true) := inferInstanceAs (CandidType Nat)
+instance : CandidType (Content false) := inferInstanceAs (CandidType String)
+structure Versioned (isNew : Bool) [CandidType (Content isNew)] where
+  content : Content isNew
+  deriving CandidType
+def versions : Versioned true × Versioned false := (⟨(5 : Nat)⟩, ⟨("five" : String)⟩)
+#guard match decodeCandid (Versioned true × Versioned false) (encodeCandid versions) with
+  | .ok (new, old) => let ((n : Nat), (text : String)) := (new.content, old.content); n == 5 && text == "five"
+  | .error _ => false
+-- And so can types that have such types as parameters.
+structure Twice (α : Type) where
+  first : α
+  second : α
+  deriving CandidType
+def twice : Twice (Versioned true) × Twice (Versioned false) := (⟨versions.1, versions.1⟩, ⟨versions.2, versions.2⟩)
+#guard match decodeCandid (Twice (Versioned true) × Twice (Versioned false)) (encodeCandid twice) with
+  | .ok (new, old) => let ((n : Nat), (text : String)) := (new.second.content, old.second.content); n == 5 && text == "five"
+  | .error _ => false
+-- The text that tells types apart does not get twice as long with each level.
+#guard
+  let length (α : Type) [CandidType α] := ((CandidType.type α).key (all := true)).length
+  length (Twice (Twice (Twice (Twice (Twice Nat))))) < 2 * length (Twice (Twice (Twice (Twice Nat))))
+def methods : MethodRef .query (Versioned true → Nat) × MethodRef .query (Versioned false → Nat) := (⟨.anonymous, "new"⟩, ⟨.anonymous, "old"⟩)
+#guard match decodeCandid (MethodRef .query (Versioned true → Nat) × MethodRef .query (Versioned false → Nat)) (encodeCandid methods) with
+  | .ok (new, old) => new.method == "new" && old.method == "old"
+  | .error _ => false
+-- The type of such a parameter can be another parameter.
+structure Marked (α : Type) (mark : α) where
+  n : Nat
+  deriving CandidType
+#guard (CandidType.type (Marked Nat 5)).key (all := true) != (CandidType.type (Marked Nat 6)).key (all := true)
+-- An instance can be such a parameter too.
+class Contents where
+  type : Type
+  instance_ : CandidType type
+instance [Contents] : CandidType Contents.type := Contents.instance_
+structure Package [Contents] where
+  content : Contents.type
+  deriving CandidType
+@[reducible] def ofNumbers : Contents := ⟨Nat, inferInstance⟩
+@[reducible] def ofIntegers : Contents := ⟨Int, inferInstance⟩
+def packages : @Package ofNumbers × @Package ofIntegers := (@Package.mk ofNumbers (5 : Nat), @Package.mk ofIntegers (-1 : Int))
+#guard match decodeCandid (@Package ofNumbers × @Package ofIntegers) (encodeCandid packages) with
+  | .ok (a, b) => (show Nat from @Package.content ofNumbers a) == 5 && (show Int from @Package.content ofIntegers b) == -1
+  | .error _ => false
+-- Parameters of all kinds, and constants that a condition mentions: also those for whose values there is no text, because their type has no Candid type, or
+-- cannot have one.
+structure Applied (F : Type → Type) [CandidType (F Nat)] where
+  content : F Nat
+  deriving CandidType
+#guard (decodeCandid (Applied Option) (encodeCandid (⟨some 3⟩ : Applied Option))).toOption.map (·.content) == some (some 3)
+-- A type like this can be in another one twice, once as an argument, with other parameters that are not types.
+structure Change (α : Type) (F : Type → Type) [CandidType (F Nat)] where
+  before : α
+  after : Applied F
+  deriving CandidType
+abbrev Plain (α : Type) : Type := α
+def changes : Change (Applied Plain) Option × Change (Applied Plain) Plain := (⟨⟨(1 : Nat)⟩, ⟨none⟩⟩, ⟨⟨(1 : Nat)⟩, ⟨(2 : Nat)⟩⟩)
+#guard match decodeCandid (Change (Applied Plain) Option × Change (Applied Plain) Plain) (encodeCandid changes) with
+  | .ok (a, b) => a.after.content == none && (show Nat from b.after.content) == 2
+  | .error _ => false
+/-- A type and what belongs to it. -/
+structure Universe where
+  type : Type
+  instance_ : CandidType type
+  most : Nat
+instance (u : Universe) : CandidType u.type := u.instance_
+def inNumbers : Universe := { type := Nat, instance_ := inferInstance, most := 3 }
+structure Several (u : Universe) (f : Nat → Nat) where
+  all : Array u.type
+  few : f all.size ≤ u.most
+  same : all.size ≤ inNumbers.most
+  deriving CandidType
+def two : Several inNumbers id := ⟨(#[1, 2] : Array Nat), by decide, by decide⟩
+#guard (decodeCandid (Several inNumbers id) (encodeCandid two)).toOption.map (encodeCandid ·) == some (encodeCandid two)
+structure Opaque where
+  n : Nat
+noncomputable instance : Repr Opaque := ⟨fun _ _ => Classical.choice ⟨.nil⟩⟩
+noncomputable instance : CandidType Opaque := Classical.choice ⟨.via (·.n) fun n => .ok ⟨n⟩⟩
+def Opaque.value (o : Opaque) : Nat := o.n
+def hidden : Opaque := ⟨5⟩
+structure Shown where
+  n : Nat
+  small : n < hidden.n ∧ n < hidden.value
+  deriving CandidType
+#guard (decodeCandid Shown (encodeCandid (⟨4, by decide⟩ : Shown))).toOption.map (·.n) == some 4
+
+/--
+info: type Versioned = record {
+  content : nat;
+};
+type Basics_Versioned = record {
+  content : text;
+};
+service : ("type" : record { Versioned; Basics_Versioned; Versioned }) -> {
+  // What it does.
+  // And how */ // so.
+  "the method" : ("type" : record {
+      Versioned;
+      Basics_Versioned;
+      Versioned
+    }) -> (record { Versioned; Basics_Versioned; Versioned }) query;
+}
+-/
+#guard_msgs in
+#eval IO.println (describe [CandidType.type (Versioned true × Versioned false × Versioned true)] .query)
 
 /-! ## Tuples -/
 
@@ -309,7 +481,7 @@ private structure Even where
   half : Nat
   deriving BEq
 
-private instance : CandidType Even := .via (fun e => 2 * e.half) fun n => if n % 2 == 0 then .ok ⟨n / 2⟩ else .error s!"{n} is odd"
+private instance : CandidType Even := .via (condition := "even") (fun e => 2 * e.half) fun n => if n % 2 == 0 then .ok ⟨n / 2⟩ else .error s!"{n} is odd"
 
 private structure Interval where
   first : Nat
@@ -356,6 +528,22 @@ private inductive Said where
 #guard isRead Possible Said.yes
 #guard refused Possible Said.no == "0.no: 2 < 1 does not hold"
 
+/-- Conditions on arguments without a name. In Candid they are the fields `_0_` and `_1_`. -/
+private inductive Unnamed where
+  | edge (_ : Nat) (small : ‹Nat› < 5) (_ : Nat) (even : ‹Nat› % 2 = 0)
+  | node (_ : Nat) (small : ‹Nat› ≤ 7)
+  deriving CandidType
+
+private inductive Unlimited where
+  | edge (_ _ : Nat)
+  | node (_ : Nat)
+  deriving CandidType
+
+#guard isRead Unnamed (Unlimited.edge 4 6) && isRead Unnamed (Unlimited.node 7)
+#guard refused Unnamed (Unlimited.edge 5 6) == "0.edge: _0_ < 5 does not hold"
+#guard refused Unnamed (Unlimited.edge 4 5) == "0.edge: _1_ % 2 = 0 does not hold"
+#guard refused Unnamed (Unlimited.node 8) == "0.node: _0_ ≤ 7 does not hold"
+
 /-- More fields than one function reads, and proofs, of which the last needs the one before it. -/
 private structure Checked where
   (a b c d e f g h i j k l m n o p q : Nat)
@@ -380,6 +568,18 @@ private structure Shorter where
 #guard refused Checked ({ b := 1, q := 10 } : Unchecked) == "0: q < limits[b] does not hold"
 -- What does not fit the Candid type comes first.
 #guard refused Checked ({} : Shorter) == "0: limits is missing"
+
+/-- A condition that mentions a constant. Whoever sends a wrong value gets to see the condition, but not the value of the constant. -/
+private def passphrase : String := "correct horse"
+private structure Login where
+  text : String
+  right : text = passphrase
+  deriving CandidType
+private structure Attempt where
+  text : String
+  deriving CandidType
+#guard refused Login ({ text := "correct horse" } : Attempt) == "accepted"
+#guard refused Login ({ text := "a" } : Attempt) == "0: text = passphrase does not hold"
 
 /-! ## How many values a message may have -/
 
