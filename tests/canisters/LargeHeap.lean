@@ -58,4 +58,14 @@ address is the result, if the message is there. -/
   let copy ← System.stableRead 0 (64 * 1024 * 1024)
   return if copy.extract 0 chunk.size == message i then some (address copy) else none
 
+open Stable in
+/-- Looks for a key in a tree that has only the key "alice". It has `size` bytes: those of "alice", and then zeros. -/
+@[update] def findsKey (size : Nat) : Update Bool := do
+  unless ← (region 0).grow 1 do fail "no stable memory"
+  (region 0).write 0 "alice".toUTF8
+  let .ok _ ← treeOpenStore | fail "no store"
+  let some tree ← treeCreate | fail "no tree"
+  discard <| treeInsert tree "alice".toUTF8 .empty
+  treeContains tree (← System.stableRead pageSize.toUInt64 size.toUInt64)
+
 export_canister

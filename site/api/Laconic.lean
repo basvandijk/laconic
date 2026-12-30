@@ -21,11 +21,12 @@ import IC.Tool
 ## Commands and attributes
 
 - [`state`](##IC.StateCommand.state), `transient state`, `former state` and `certified state` declare variables.
+- [`stable state`](##IC.StateCommand.stableState) declares maps, sets and arrays that stay in stable memory.
 - [`@[update]`](##IC.Export.update), [`@[query]`](##IC.Export.query) and [`@[composite_query]`](##IC.Export.composite_query) make functions methods.
 - [`@[every …]`](##IC.Export.every), [`@[canister_init]`](##IC.Export.canister_init), [`@[pre_upgrade]`](##IC.Export.pre_upgrade), [`@[post_upgrade]`](##IC.Export.post_upgrade), [`@[heartbeat]`](##IC.Export.heartbeat), [`@[on_low_wasm_memory]`](##IC.Export.on_low_wasm_memory), [`@[global_timer]`](##IC.Export.global_timer) and [`@[inspect_message]`](##IC.Export.inspect_message) make functions hooks, which the system calls. [`IC.Meta.Export`](IC/Meta/Export.html) says when.
 - [`export_canister`](##IC.Export.export_canister) comes at the end of a canister's main file, and [`#candid`](##IC.Export.candid) shows its interface.
 - [`import_candid`](##IC.Import.import_candid) declares functions for the methods in a `.did` file.
-- `deriving CandidType` ([`IC.Candid.Derive`](IC/Candid/Derive.html)) is for the types in messages and in the state.
+- `deriving CandidType` ([`IC.Candid.Derive`](IC/Candid/Derive.html)) is for the types in messages and in the state, and `deriving StableKey` ([`IC.StableKey.Derive`](IC/StableKey/Derive.html)) for those of keys in stable memory.
 - [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
 
 ## Canisters
@@ -35,7 +36,8 @@ import IC.Tool
 - [`IC.State`](IC/State.html): variables that keep their values between messages and in upgrades.
 - [`IC.Api`](IC/Api.html): what a canister can ask of the system, such as who calls, the time, and its cycles.
 - [`IC.Timer`](IC/Timer.html): code that runs later, or again and again.
-- [`IC.Stable`](IC/Stable.html): stable memory.
+- [`IC.StableMap`](IC/StableMap.html), [`IC.StableSet`](IC/StableSet.html) and [`IC.StableArray`](IC/StableArray.html): maps, sets and arrays that an upgrade leaves where they are. [`IC.StableKey.Class`](IC/StableKey/Class.html) says which types their keys can have, and in which order they are.
+- [`IC.Stable`](IC/Stable.html): stable memory as regions of bytes.
 
 ## Other canisters
 

@@ -34,7 +34,8 @@ variable that the new one does not have. There are two more kinds of variables f
 Saving and reading take instructions, of which an upgrade has 300 billion, and room in the heap.
 If the old version cannot save its variables, an upgrade can skip its `pre_upgrade` hook, but only
 to a version that drops them all.
-Data that is too large for that belongs in a `Region` of stable memory.
+Data that is too large for that belongs in a `stable state` (`IC.StableMap`), which an upgrade
+leaves where it is.
 -/
 
 namespace IC
@@ -85,7 +86,8 @@ end State
 /-- A variable of an earlier version of the canister, which `former state` declares. -/
 structure FormerState (α : Type) where
   private mk ::
-  private ref : IO.Ref (Option α)
+  /-- The value, and the name under which it was saved. -/
+  private ref : IO.Ref (Option (String × α))
 
 namespace FormerState
 
@@ -95,10 +97,13 @@ instance : Nonempty (FormerState α) := ⟨⟨Classical.choice inferInstance⟩�
 def new : BaseIO (FormerState α) := return ⟨← IO.mkRef none⟩
 
 /-- The value it had, if the version before the last upgrade had the variable. -/
-def get? (x : FormerState α) : Read (Option α) := x.ref.get
+def get? (x : FormerState α) : Read (Option α) := return (← x.ref.get).map (·.2)
 
 /-- Forgets the value, which else stays in the heap until the next upgrade. -/
 def clear (x : FormerState α) : Write Unit := x.ref.set none
+
+/-- The value, with the name under which it was saved. From then on it is forgotten. -/
+def take? (x : FormerState α) : Write (Option (String × α)) := x.ref.modifyGet (·, none)
 
 end FormerState
 
@@ -150,7 +155,7 @@ def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) 
   save := none
   header _ := .empty
   load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
-    | .ok a => .ok (x.ref.set (some a))
+    | .ok a => .ok (x.ref.set (some (name, a)))
     | .error e => .error (toString e)
 
 /-- A variable of an earlier version whose value is not needed any more. -/

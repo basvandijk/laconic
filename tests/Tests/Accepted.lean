@@ -133,6 +133,7 @@ structure Percent where
 instance : CandidType Percent := .via (·.n) fun n =>
   let most := 100
   if n < most then .ok ⟨n⟩ else .ok ⟨most⟩
+instance : StableKey Percent := .via (·.n) (fun | 0 => some ⟨0⟩ | n + 1 => some ⟨n + 1⟩) (h := fun ⟨n⟩ => by cases n <;> rfl)
 #guard (CandidType.type (α := Answer × Price × Percent)).toDid == "record { bool; Money; nat }"
 end Conversion
 

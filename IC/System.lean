@@ -80,7 +80,7 @@ Sizes are in bytes, except those of `stableSize` and `stableGrow`, which are in 
 64 KiB. `stableGrow` answers with the size before it, or with `2^64 - 1` if there is not so much stable
 memory. If the canister does not have the cycles to pay for it, the message traps.
 
-`state` and `Region` divide stable memory in a way of their own (`IC.Stable`). A canister that
+`state`, `stable state` and `Region` divide stable memory in a way of their own (`IC.Stable`). A canister that
 writes to it with these functions cannot use them. -/
 
 @[extern "lasm_ic0_stable_size"] opaque stableSize : BaseIO UInt64
@@ -98,7 +98,7 @@ def regionsMagic : ByteArray := "MGR\x01".toUTF8
 def stableGrow (newPages : UInt64) : BaseIO UInt64 := do
   if (← stableSize) != 0 then if (← stableRead 0 4) == regionsMagic then
     trap "stable memory is divided into regions, and a new page behind them would be overwritten when one of them grows. So a canister with a \
-      `state` or regions cannot use `stableGrow`. Use a `region`, which can grow by itself"
+      `state`, a `stable state` or regions cannot use `stableGrow`. Use a `region`, which can grow by itself"
   stableGrowUnchecked newPages
 
 /-! ## Certified data and the root key -/

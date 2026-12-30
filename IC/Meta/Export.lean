@@ -4,6 +4,7 @@ import IC.Timer
 import IC.Candid.Did
 import IC.Candid.Derive
 import IC.Import
+import IC.Meta.StableState
 import IC.Meta.State
 
 /-!
@@ -163,7 +164,9 @@ def check (function : Name) (attr : String) (context : Name) (parameters : Bool)
       if (← isType x) then throwError "`@[{attr}]`: the parameter `{shown}` is a type, so a message cannot have it"
       if decl.type.hasFVar then throwError "`@[{attr}]`: the type of the parameter `{shown}` depends on another one"
       if (← synthInstance? (← mkAppM ``CandidType #[decl.type])).isNone then
-        throwError "`@[{attr}]`: the parameter `{shown}` has the type{indentExpr decl.type}\nwhich has no Candid type. `deriving CandidType` gives it one"
+        let remedy := if ← StateCommand.mentionsStructure decl.type then "Nobody can send what is in stable memory. The method can use the \
+          `stable state` itself, by its name" else "`deriving CandidType` gives it one"
+        throwError "`@[{attr}]`: the parameter `{shown}` has the type{indentExpr decl.type}\nwhich has no Candid type. {remedy}"
     if τ.hasFVar then throwError "`@[{attr}]`: the type of the result depends on a parameter"
     let some α ← valueOf? context τ | do
       let monads := match context with
@@ -181,7 +184,9 @@ def check (function : Name) (attr : String) (context : Name) (parameters : Bool)
       unless ← isDefEq α expected do throwError "`@[{attr}]`: the code must give `{expected}`, and not{indentExpr α}"
     | none =>
       if (← synthInstance? (← mkAppM ``CandidArgs #[α])).isNone then
-        throwError "`@[{attr}]`: the result has the type{indentExpr α}\nwhich has no Candid type. `deriving CandidType` gives it one"
+        let remedy := if ← StateCommand.mentionsStructure α then "`toArray` gives what is in it"
+          else "`deriving CandidType` gives it one"
+        throwError "`@[{attr}]`: the result has the type{indentExpr α}\nwhich has no Candid type. {remedy}"
 
 private def lastPart : Name → String
   | .str _ s => s
@@ -438,8 +443,10 @@ private def userOf? (functions : List Name) (env : Environment) : Option Name :=
       unless (`IC).isPrefixOf name do if let some info := data.constants.find? refers then return some info.name
   return none
 
-/-- The name of a definition as its author knows it. Lean makes others from one, such as `loop._unary` and `loop._unsafe_rec`. -/
+/-- The name of a definition as its author knows it. Lean makes others from one, such as `loop._unary` and `loop._unsafe_rec`, and the
+clause `from state` of a `stable state x` makes `x.«in the heap»`. -/
 private def authorsName (env : Environment) : Name → Name
+  | .str x "in the heap" => authorsName env x
   | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
   | name => privateToUserName name.eraseMacroScopes
 
@@ -532,12 +539,22 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
       let value ← steps.pop.foldrM (init := steps[steps.size - 1]) fun x rest => `($x >>= fun _ => $rest)
       define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $value))
   let variables := StateCommand.persistentStates.getState env
-  let mut names : Std.HashMap String Name := {}
-  for (saved, declaration) in variables do
-    if let some other := names[saved]? then
-      throwError "the variables {shownBoth env (other.modifyBase .getPrefix) (declaration.modifyBase .getPrefix)} have the same name, \"{saved}\", under which an upgrade finds one of them. Give one of them another name"
-    names := names.insert saved declaration
-  let persistent : Array Term := variables.map (mkCIdent ·.2)
+  let structures := StateCommand.stableStates.getState env
+  for (all, kind, remedy) in [(variables, "variables", "Give one of them another name"),
+      (structures, "maps, sets or arrays", "`stable \"other\" state` gives one of them another")] do
+    let mut names : Std.HashMap String Name := {}
+    for (saved, declaration) in all do
+      if let some other := names[saved]? then
+        -- `x` for `x.persistent`. If a macro declares it, that ends with Lean's marks.
+        let owner (name : Name) : Name := name.modifyBase .getPrefix
+        throwError "the {kind} {shownBoth env (owner other) (owner declaration)} have the same name, \"{saved}\", under which an upgrade finds one of \
+          them. {remedy}"
+      names := names.insert saved declaration
+  let persistent : Array Term := variables.map (mkCIdent ·.2) ++
+    (← (structures.filter fun (name, _) => !variables.any (·.1 == name)).mapM fun (_, declared) => `(IC.Stable.wasInHeap ($(mkCIdent declared) ())))
+  let stable : Term ← `([$(← structures.mapM fun (_, declared) => `($(mkCIdent declared) ())),*])
+  let start ← if structures.isEmpty then pure #[] else pure #[← `(IC.Stable.start $stable)]
+  let finish ← if structures.isEmpty then pure #[] else pure #[← `(IC.Stable.finish $stable)]
   let intervals ← all.filterMapM fun e => do
     let .inr (.every interval) := e.what | return none
     let code ← body e ``Context.task
@@ -545,10 +562,12 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   let certify : Array Term ← if certifier == .variables then pure #[← `((CertifiedState.certify : Init Unit))] else pure #[]
   -- What an earlier version has certified would stay, and one could go on to prove it.
   let forget : Array Term ← if certifier == .nothing then pure #[← `((System.certifiedDataSet .empty : Init Unit))] else pure #[]
+  let startAgain : Array Term := if structures.isEmpty then #[mkCIdent ``Stable.startWithout] else start
   let note ← if persistent.isEmpty then pure #[] else pure #[← `(IC.SavedState.note [$persistent,*])]
-  sequence .init (note ++ certify) intervals
+  sequence .init (note ++ start ++ certify) intervals
   sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
-  sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) (intervals ++ #[mkCIdent ``Upgrade.printRemarks])
+  sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ startAgain ++ certify ++ forget)
+    (finish ++ intervals ++ #[mkCIdent ``Upgrade.printRemarks])
   sequence .heartbeat #[] #[]
   sequence .lowWasmMemory #[] #[]
   sequence .globalTimer (if user?.isSome then #[mkCIdent ``Timer.runDue] else #[]) #[]

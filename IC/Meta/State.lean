@@ -1,5 +1,7 @@
 import Lean
 import IC.Certified
+import IC.StableArray
+import IC.StableSet
 
 /-!
 The commands `state`, `transient state` and `former state` (`IC.State`), and `certified state` (`IC.Certified`).
@@ -92,6 +94,25 @@ def newName (modifiers : TSyntax ``Command.declModifiers) (x : Ident) (part : Na
     if part.isAnonymous then throw e
     throwError "{e.toMessageData}, and the declaration of `{x.getId}` needs this name as well. Give one of the two another name"
 
+/-- The types of the structures in stable memory. -/
+def structures : List Name := [``StableMap, ``StableSet, ``StableArray]
+
+/-- Is one of them a part of the type, also behind an abbreviation? -/
+def mentionsStructure (type : Expr) : MetaM Bool := do
+  let unfolded ← Meta.transform type (pre := fun e => return .continue (← Meta.whnfR e))
+  return (unfolded.find? fun e => structures.any e.isConstOf).isSome
+
+/-- Maps, sets and arrays in stable memory are no values. -/
+private def refuseStructure (x : Ident) (type : TSyntax `term) (former : String := "") (isCertified := false) : CommandElabM Unit :=
+  runTermElabM fun _ => do
+  -- If something else is wrong with the type, that is said where it is used, and once.
+  let t? ← withoutModifyingState <| withTheReader Term.Context ({ · with ignoreTCFailures := true }) do
+    try some <$> Term.withoutErrToSorry do Meta.whnf (← instantiateMVars (← Term.elabType type)) catch _ => return none
+  let some t := t? | return
+  if structures.any t.isAppOf then
+    if isCertified then throwErrorAt type "A `{t}` is in stable memory, and cannot be certified. A `CertifiedMap`, which is in the heap, can"
+    throwErrorAt type "A `{t}` is in stable memory, and has no initial value: `{former}stable state {x.getId} : {t}`"
+
 @[command_elab state] def elabState : CommandElab := fun stx => do
   let modifiers : TSyntax ``Command.declModifiers := ⟨stx[0]⟩
   let isFormer := !stx[2].isNone && stx[2][0].isOfKind ``former
@@ -119,11 +140,13 @@ def newName (modifiers : TSyntax ``Command.declModifiers) (x : Ident) (part : Na
     if label?.isSome then throwErrorAt stx[1] "a former variable cannot be certified"
     -- Without a type nothing is declared as `x`, only beside it.
     let some type := type? | return ← register (← `(IC.FormerState.dropped $saved))
+    refuseStructure x type "former "
     requireCandidType type "leave out the type to drop the saved value"
     elabCommand (← `($modifiers:declModifiers initialize $x : IC.FormerState $type ← IC.FormerState.new))
     if (← getEnv).contains declared then register (← `(IC.FormerState.persistent $itself $saved))
     return
   let some type := type? | throwErrorAt x "a variable needs a type: `state {x.getId} : T := …`"
+  refuseStructure x type (isCertified := label?.isSome)
   if label?.isSome then requireHashTree type
   let (stateType, new, upgrades) : Term × Term × Term ← match label? with
     | none => pure (← `(IC.State $type), ← `(IC.State.new), ← `(IC.State.persistent $itself $saved))

@@ -3,9 +3,9 @@ import IC.Execution
 /-!
 Stable memory: up to 500 GiB of bytes that stay when the canister is upgraded.
 
-It is divided into regions, which grow independently of each other. The CDK keeps the
-canister's `state` in one of them during an upgrade (`IC.State`). The others are for data
-that is too large for the heap, or for an upgrade to copy.
+It is divided into regions, which grow independently of each other. The CDK keeps `stable state`
+in one of them (`IC.StableMap`), and in another one the canister's `state` during an upgrade
+(`IC.State`). The others are the canister's own.
 
 The division is that of the `MemoryManager` of the Rust library `ic-stable-structures`, so a
 region is what that calls a memory, and a canister can be upgraded from Rust to Lean and
@@ -19,7 +19,7 @@ keep the data in them. (The library's collections in the regions have layouts of
 
 namespace IC
 
-/-- A part of stable memory: `region 0` to `region 253`. -/
+/-- A part of stable memory: `region 0` to `region 252`. Two more, 253 and 254, belong to the library. -/
 structure Region where
   private mk ::
   private id : UInt8
@@ -27,12 +27,17 @@ structure Region where
 
 /-- The region with this number. The same number is the same region in every version of the
 canister. -/
-def region (n : Nat) (_ : n < 254 := by decide) : Region := ⟨n.toUInt8⟩
+def region (n : Nat) (_free : n < 253 := by first
+  | decide
+  | fail "a program has the regions 0 to 252: the library keeps its own data in 253 and 254") : Region := ⟨n.toUInt8⟩
 
 namespace Stable
 
 /-- The region in which the canister's state is during an upgrade. -/
 def stateRegion : Region := ⟨254⟩
+
+/-- The region of what is in `stable state`. -/
+def storeRegion : Region := ⟨253⟩
 
 def pageSize : Nat := 65536
 /-- All pages that the system has for a canister: 500 GiB. -/
@@ -154,6 +159,12 @@ def grow (r : Region) (pages : Nat) : Write Bool := do
     buckets := old.buckets.modify id (needed.fold (fun i _ bs => bs.push (old.allocated + i))) }
   return true
 
+/-- Where the region is in stable memory: the number of pages in a bucket, and then the numbers of its buckets, with two bytes each.
+Who has this need not ask again before each access, as `read` and `write` do. Only `grow` adds others. -/
+def table (r : Region) : Read ByteArray := do
+  let l ← layout
+  return l.buckets[r.id.toNat]!.foldl (fun bytes bucket => numberBytes bucket 2 bytes) (numberBytes l.bucketPages 2)
+
 /-- Runs `f` for the pieces of stable memory that the bytes from `offset` are in, giving it the
 address of each, its position in the whole, and its size. -/
 private partial def forPieces (l : Layout) (r : Region) (offset size : Nat) (f : (address position size : Nat) → BaseIO Unit) :
@@ -200,12 +211,34 @@ def claim (r : Region) (start : ByteArray) (what : String) : Write Unit := do
   let contents ← r.read 0 16
   if contents.extract 0 start.size == start then return
   unless contents.extract 0 6 == "unused".toUTF8 do
-    fail s!"Laconic keeps {what} in region {r.id} of stable memory (`IC.Stable.stateRegion`), which is the memory with the `MemoryId` {r.id} in Rust. It has \
+    let name := if r = storeRegion then "storeRegion" else "stateRegion"
+    fail s!"Laconic keeps {what} in region {r.id} of stable memory (`IC.Stable.{name}`), which is the memory with the `MemoryId` {r.id} in Rust. It has \
       other contents. Before this upgrade, another version of the canister has to copy them to another region, and then to write the text `unused` \
       to the start of this one"
   let l ← layout
   write (sizesAt + 8 * r.id.toNat) (numberBytes 0 8)
   known.set <| some { l with sizes := l.sizes.set! r.id.toNat 0 }
+
+/-- How the store of the `stable state` begins (`IC.StableTree.Store`). -/
+def storeMagic : ByteArray := "LCPG".toUTF8
+
+/-- Has any version had a `stable state`? -/
+def hasStore : Read Bool := do
+  unless ← canHaveRegions do return false
+  return (← storeRegion.size) != 0
+
+/-- Has the version of the canister that runs, or the one before, a `stable state`? Their directory (`IC.StableMap.Directory`) has an entry for
+each. It is a tree whose first page is the second one of the store, with the number of the entries in its bytes 8 to 15. -/
+def hasStructures : Read Bool := do
+  unless ← hasStore do return false
+  if (← storeRegion.read 0 4) != storeMagic then return false
+  return (← storeRegion.read (pageSize + 8) 8) != ⟨.replicate 8 0⟩
+
+/-- The start of a version without any `stable state`. It does not contain the code to read one. -/
+def startWithout : Init Unit := do
+  if ← hasStructures then
+    fail "the old version has a `stable state`, and the new one has none. Declare `former stable \"name\" state old : T` for each, with the name and \
+      the type T that it had. Then a `@[post_upgrade]` function can copy the entries. Without the type they are dropped"
 
 end Stable
 

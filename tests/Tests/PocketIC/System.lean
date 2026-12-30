@@ -148,14 +148,14 @@ test "regions of stable memory grow and keep what is in them" do
   check (← c.regionSize 0) == pageSize
   -- Across the end of a bucket, whose successor lies behind the bucket of region 1.
   c.writeRegion 0 (bucket - 50) (bytes 100 3)
-  c.writeRegion 253 (3 * bucket - 7) (bytes 1000 4)
+  c.writeRegion 252 (3 * bucket - 7) (bytes 1000 4)
   check (← c.growRegion 1 200)
   check (← c.regionSize 1) == 201 * pageSize
   let checkAll : TestM Unit := do
     check (← c.readRegion 0 10 100) == bytes 100 1
     check (← c.readRegion 1 0 100) == bytes 100 2
     check (← c.readRegion 0 (bucket - 50) 100) == bytes 100 3
-    check (← c.readRegion 253 (3 * bucket - 7) 1000) == bytes 1000 4
+    check (← c.readRegion 252 (3 * bucket - 7) 1000) == bytes 1000 4
     check (← c.readRegion 1 (201 * pageSize - 5) 5) == ⟨.replicate 5 0⟩
     expectFailure "beyond the end" (c.readRegion 1 (201 * pageSize - 5) 6)
   checkAll

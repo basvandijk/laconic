@@ -104,6 +104,47 @@ IC0(object, stable_write, (uint64_t offset, borrowed data, uint64_t start, uint6
     if (start > length || size > length - start) lasm_ic_fail("a write to stable memory from outside the array");
     ic0_stable64_write(offset, lean_sarray_cptr(data) + start, size); return lean_box(0);
 })
+/* For the trees of IC/StableTree: numbers, whose lowest byte is the first one, and bytes that no array has to be made for. An array could be in
+ * a part of the heap that the message has not touched, and would have to pay for. */
+IC0(uint16_t, stable_get16, (uint64_t offset), {
+    /* The system reads eight bytes faster than two. All bytes of a block of 64 KiB are there if one of them is. */
+    uint64_t n = 0, room = 65536 - (offset & 65535);
+    ic0_stable64_read(&n, offset, room < 8 ? room : 8);
+    return (uint16_t)n;
+})
+IC0(object, stable_set16, (uint64_t offset, uint16_t n), UNIT(ic0_stable64_write(offset, &n, 2)))
+IC0(uint64_t, stable_get64, (uint64_t offset), { uint64_t n; ic0_stable64_read(&n, offset, 8); return n; })
+IC0(object, stable_set64, (uint64_t offset, uint64_t n), UNIT(ic0_stable64_write(offset, &n, 8)))
+/* Copies bytes to another place, which may overlap the first one. */
+IC0(object, stable_move, (uint64_t source, uint64_t target, uint64_t size), {
+    uint8_t buffer[1024];
+    for (uint64_t done = 0, n; done < size; done += n) {
+        n = size - done < sizeof buffer ? size - done : sizeof buffer;
+        uint64_t at = target < source ? done : size - done - n;
+        ic0_stable64_read(buffer, source + at, n);
+        ic0_stable64_write(target + at, buffer, n);
+    }
+    return lean_box(0);
+})
+/* Compares the key of a cell with another one: 0 if it is below that, 1 if it is the same, 2 if it is above. The two bytes at `slot` say where the
+ * cell begins, from `page` on. It begins with the size of the key (2 bytes) and two other bytes. All of it is in this block of 64 KiB. */
+IC0(uint8_t, stable_compare_key, (uint64_t page, uint64_t slot, borrowed key), {
+    uint8_t buffer[64];
+    const uint8_t *other = lean_sarray_cptr(key);
+    uint64_t cell = page + lasm_ic0_stable_get16(slot);
+    /* Mostly the first bytes decide. */
+    uint32_t room = 65536 - (uint32_t)(cell & 65535), have = room < 24 ? room : 24;
+    ic0_stable64_read(buffer, cell, have);
+    size_t size = lean_sarray_size(key);
+    uint32_t own = buffer[0] | buffer[1] << 8, both = own < size ? own : (uint32_t)size, done = have - 4;
+    int difference = memcmp(buffer + 4, other, both < done ? both : done);
+    for (; !difference && done < both; done += have) {
+        have = both - done < sizeof buffer ? both - done : sizeof buffer;
+        ic0_stable64_read(buffer, cell + 4 + done, have);
+        difference = memcmp(buffer, other + done, have);
+    }
+    return difference ? (difference < 0 ? 0 : 2) : own < size ? 0 : own == size ? 1 : 2;
+})
 
 /* Certified data and the root key. */
 IC0(object, root_key, (void), COPY_BYTES(root_key))
