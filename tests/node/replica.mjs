@@ -16,22 +16,20 @@ export function canister(name) {
   if (!built.has(name)) built.set(name, compile(name).then(files => load(name, files)));
   return built.get(name);
 }
-/** The canister in a directory with the files of a build: { name, wasm, did, service, init }. */
+/** The canister in a directory with the files of a build: { name, wasm, did, service }. */
 async function load(name, files) {
   const javascript = join(output, 'javascript', name);
   await generate({ didFile: join(files, 'main.did'), outDir: javascript, output: { force: true, actor: { disabled: true }, declarations: { flat: true } } });
-  const { idlFactory, init } = await import(pathToFileURL(join(javascript, 'main.did.js')));
-  return { name, wasm: readFileSync(join(files, 'main.wasm')), did: readFileSync(join(files, 'main.did'), 'utf8'),
-    service: idlFactory({ IDL }), init: init({ IDL }) };
+  const { idlFactory } = await import(pathToFileURL(join(javascript, 'main.did.js')));
+  return { name, wasm: readFileSync(join(files, 'main.wasm')), did: readFileSync(join(files, 'main.did'), 'utf8'), service: idlFactory({ IDL }) };
 }
 
 const encode = (types, values) => new Uint8Array(IDL.encode(types, values));
 const decode = (types, bytes) => { const values = IDL.decode(types, bytes); return values.length > 1 ? values : values[0]; };
 
 /** A canister that has been installed. It has its methods as functions:
- *   await counter.add(5n)              calls the method, a query as a query
- *   await counter.as(alice).add(5n)    calls it as another user
- *   await counter.submit.add(5n)       sends an update call; `result()` of what this gives waits for its result */
+ *   await counter.add(5n)          calls the method, a query as a query
+ *   await counter.submit.add(5n)   sends an update call; `result()` of what this gives waits for its result */
 class Installed {
   constructor(pic, id, program) {
     Object.assign(this, { pic, id });
@@ -39,26 +37,22 @@ class Installed {
   }
   use(program) {
     this.program = program;
-    Object.assign(this, this.as(Principal.anonymous()));
-  }
-  as(sender, options = {}) {
-    const methods = {}, submit = {};
-    for (const [name, type] of this.program.service._fields) {
+    this.submit = {};
+    for (const [name, type] of program.service._fields) {
       const send = async (...values) => {
-        const call = await this.pic.submit(this.id, name, encode(type.argTypes, values), { sender, ...options });
+        const call = await this.pic.submit(this.id, name, encode(type.argTypes, values));
         return { result: async () => decode(type.retTypes, await this.pic.await(call)) };
       };
-      submit[name] = send;
+      this.submit[name] = send;
       const isQuery = type.annotations.some(annotation => annotation.includes('query'));
-      methods[name] = isQuery ? async (...values) => decode(type.retTypes, await this.pic.query(this.id, name, encode(type.argTypes, values), { sender }))
+      this[name] = isQuery ? async (...values) => decode(type.retTypes, await this.pic.query(this.id, name, encode(type.argTypes, values)))
         : async (...values) => (await send(...values)).result();
     }
-    return { ...methods, submit };
   }
   /** Replaces the program, and keeps the state. */
-  async upgrade(program = this.program, { args = [] } = {}) {
+  async upgrade(program = this.program) {
     for (let rounds = 0; ; rounds++) {
-      try { await this.pic.upgrade(this.id, program.wasm, { arg: encode(program.init, args) }); break; }
+      try { await this.pic.upgrade(this.id, program.wasm, { arg: encode([], []) }); break; }
       catch (error) {
         // After an installation with many instructions the canister has to wait for some rounds.
         if (error.errorCode !== 'CanisterInstallCodeRateLimited' || rounds === 1000) throw error;
@@ -67,7 +61,6 @@ class Installed {
     }
     this.use(program);
   }
-  logs() { return this.pic.logs(this.id); }
   cycles() { return this.pic.cycles(this.id); }
 }
 
@@ -77,13 +70,12 @@ export async function replica(options) {
   after(() => server.close());
   return Object.assign(pic, {
     /** Makes a canister on the subnet for applications. */
-    async deploy(program, { args = [], ...options } = {}) {
+    async deploy(program) {
       const [subnet] = Object.entries(pic.topology.subnet_configs).find(([, { subnet_kind }]) => subnet_kind === 'Application');
-      const id = await pic.createCanister({ effective: { SubnetId: Buffer.from(Principal.fromText(subnet).toUint8Array()).toString('base64') }, ...options });
-      await pic.install(id, program.wasm, { arg: encode(program.init, args) });
+      const id = await pic.createCanister({ SubnetId: Buffer.from(Principal.fromText(subnet).toUint8Array()).toString('base64') });
+      await pic.install(id, program.wasm, { arg: encode([], []) });
       return new Installed(pic, id, program);
     },
-    async ticks(n) { for (let i = 0; i < n; i++) await pic.tick(); },
     /** The request over HTTP that a canister is waiting for: any, or the one for `url`. */
     async outcall(url) {
       for (let i = 0; i < 20; i++) {

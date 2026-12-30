@@ -86,8 +86,8 @@ export class PocketIc {
   }
   post(path, body = {}) { return this.request('POST', this.instance + path, body); }
 
-  #call(path, { canister, method, arg, sender = Principal.anonymous(), effective = { CanisterId: base64(canister.toUint8Array()) }, senderInfo }) {
-    return this.post(path, { sender_info: senderInfo && { info: base64(senderInfo.info), signer: base64(senderInfo.signer.toUint8Array()) }, sender: base64(sender.toUint8Array()), canister_id: base64(canister.toUint8Array()), method, payload: base64(arg), effective_principal: effective });
+  #call(path, { canister, method, arg, effective = { CanisterId: base64(canister.toUint8Array()) } }) {
+    return this.post(path, { sender: base64(Principal.anonymous().toUint8Array()), canister_id: base64(canister.toUint8Array()), method, payload: base64(arg), effective_principal: effective });
   }
   static #ok(result) { if (result.Err) throw new CallError(result.Err); return result.Ok; }
   async query(canister, method, arg = empty, options = {}) {
@@ -100,8 +100,6 @@ export class PocketIc {
   async update(canister, method, arg = empty, options = {}) { return this.await(await this.submit(canister, method, arg, options)); }
 
   tick() { return this.post('/update/tick'); }
-  async time() { return BigInt((await this.request('GET', this.instance + '/read/get_time')).nanos_since_epoch); }
-  async advance(ns) { return this.post('/update/set_time', { nanos_since_epoch: await this.time() + BigInt(ns) }); }
   async cycles(canister) { return BigInt((await this.post('/read/get_cycles', { canister_id: base64(canister.toUint8Array()) })).cycles); }
   /** The HTTP requests that canisters have made and that nobody has answered yet. */
   httpRequests() { return this.request('GET', this.instance + '/read/get_canister_http'); }
@@ -112,16 +110,15 @@ export class PocketIc {
   answerFlexibleHttpRequest({ subnet_id, request_id }, responses) {
     return this.post('/update/mock_flexible_canister_http', { subnet_id, request_id, responses: responses.map(httpReply) });
   }
-  async stableMemory(canister) { return bytesOf((await this.post('/read/get_stable_memory', { canister_id: base64(canister.toUint8Array()) })).blob); }
 
   /** A call to the management canister. */
   async manage(method, argType, arg, resultType, options = {}) {
     const reply = await this.update(management, method, new Uint8Array(IDL.encode([argType], [arg])), { effective: 'None', ...options });
     return resultType ? IDL.decode([resultType], reply)[0] : undefined;
   }
-  async createCanister({ cycles = 1_000_000_000_000_000n, settings, effective } = {}) {
-    const { canister_id } = await this.manage('provisional_create_canister_with_cycles', IDL.Record({ settings: IDL.Opt(Settings), amount: IDL.Opt(IDL.Nat), specified_id: IDL.Opt(IDL.Principal) }),
-      { settings: settings ? [{ ...noSettings, ...settings }] : [], amount: [cycles], specified_id: [] }, IDL.Record({ canister_id: IDL.Principal }), effective ? { effective } : {});
+  async createCanister(effective) {
+    const { canister_id } = await this.manage('provisional_create_canister_with_cycles', IDL.Record({ amount: IDL.Opt(IDL.Nat) }), { amount: [1_000_000_000_000_000n] },
+      IDL.Record({ canister_id: IDL.Principal }), { effective });
     return canister_id;
   }
   async install(canister, wasm, { arg = empty, mode = { install: null } } = {}) {
@@ -130,19 +127,9 @@ export class PocketIc {
       { effective: { CanisterId: base64(canister.toUint8Array()) } });
   }
   upgrade(canister, wasm, { arg } = {}) { return this.install(canister, wasm, { arg, mode: { upgrade: [] } }); }
-  async logs(canister) {
-    const reply = await this.query(management, 'fetch_canister_logs', new Uint8Array(IDL.encode([IDL.Record({ canister_id: IDL.Principal })], [{ canister_id: canister }])),
-      { effective: { CanisterId: base64(canister.toUint8Array()) } });
-    const { canister_log_records } = IDL.decode([IDL.Record({ canister_log_records: IDL.Vec(IDL.Record({ idx: IDL.Nat64, timestamp_nanos: IDL.Nat64, content: IDL.Vec(IDL.Nat8) })) })], reply)[0];
-    return canister_log_records.map(record => Buffer.from(record.content).toString('utf8'));
-  }
 }
 const httpReply = ({ status = 200, headers = [], body = '' }) =>
   ({ CanisterHttpReply: { status, headers: headers.map(([name, value]) => ({ name, value })), body: base64(Buffer.from(body)) } });
 const empty = new Uint8Array();
-const Settings = IDL.Record({ controllers: IDL.Opt(IDL.Vec(IDL.Principal)), freezing_threshold: IDL.Opt(IDL.Nat),
-  wasm_memory_limit: IDL.Opt(IDL.Nat), wasm_memory_threshold: IDL.Opt(IDL.Nat),
-  environment_variables: IDL.Opt(IDL.Vec(IDL.Record({ name: IDL.Text, value: IDL.Text }))) });
-const noSettings = { controllers: [], freezing_threshold: [], wasm_memory_limit: [], wasm_memory_threshold: [], environment_variables: [] };
 const InstallCode = IDL.Record({ mode: IDL.Variant({ install: IDL.Null, reinstall: IDL.Null, upgrade: IDL.Opt(IDL.Record({})) }),
   canister_id: IDL.Principal, wasm_module: IDL.Vec(IDL.Nat8), arg: IDL.Vec(IDL.Nat8), sender_canister_version: IDL.Opt(IDL.Nat64) });

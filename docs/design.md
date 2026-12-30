@@ -482,11 +482,11 @@ own with the same names, such as `Types` or `Counter`.
   canisters do there, the examples among them. The library's own codec writes and reads the messages of these
   tests, so they would not show a mistake that it makes in both directions. The comparison with the
   specification would, and so would [Types.lean](../tests/Tests/PocketIC/Types.lean): there the specification
-  writes and reads the messages, and some are from DFINITY's library for JavaScript. The tests of the System
-  API and the management canister are still in JavaScript, with that library. With `WASM64=1` in the
-  environment the canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both
-  kinds: it fills their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more
-  than 6 GiB, it tries in Node. Lake compiles these canisters, and only if something in them has changed. The
+  writes and reads the messages, and some are from DFINITY's library for JavaScript. The tests of the
+  management canister are still in JavaScript, with that library. With `WASM64=1` in the environment the
+  canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both kinds: it fills
+  their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB, it
+  tries in Node. Lake compiles these canisters, and only if something in them has changed. The
   [lakefile](../lakefile.lean) has a facet for that, `lake build Main.lean:canister`, which projects that use
   this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that
