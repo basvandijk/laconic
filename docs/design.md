@@ -483,9 +483,10 @@ own with the same names, such as `Types` or `Counter`.
   most of them [wrong on purpose](../tests/wrong/Tests). The comment of each says what should come of it.
   Some end their process, take too long, or stop PocketIC, and the others in the run must not suffer from it. If
   somebody ends a run, no program of it may stay behind ([Runner.lean](../tests/Tests/PocketIC/Runner.lean)).
-- *The documentation*: every piece of Lean code in the guide and the README is compiled. The guide's first
-  canister is built as it says, installed and upgraded, and the tests and the program in its chapter on tests
-  run.
+- *The documentation* ([Docs.lean](../tests/Tests/PocketIC/Docs.lean)): every piece of Lean code in the guide
+  and the README is compiled, and every example in the comments of `IC.Test` and of the client. The guide's
+  first canister is built as it says, installed and upgraded, and the tests and the program in its chapter on
+  tests run.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
   `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.

@@ -25,7 +25,7 @@ export const both = name => Promise.all([32, 64].map(async bits => {
   return program;
 }));
 /** The canister in a directory with the files of a build: { name, wasm, addressBits, did, service, init }. */
-export async function load(name, files) {
+async function load(name, files) {
   const javascript = join(output, 'javascript', name);
   await generate({ didFile: join(files, 'main.did'), outDir: javascript, output: { force: true, actor: { disabled: true }, declarations: { flat: true } } });
   const { idlFactory, init } = await import(pathToFileURL(join(javascript, 'main.did.js')));
