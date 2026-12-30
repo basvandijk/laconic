@@ -41,6 +41,8 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Timer](../IC/Timer.lean) | timers |
 | [IC.CertifiedMap](../IC/CertifiedMap.lean), [IC.HashTree](../IC/HashTree.lean), [IC.Sha256](../IC/Sha256.lean), [IC.Certified](../IC/Certified.lean) | certified data: maps with a hash tree, and answers with a proof |
 | [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
+| [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
+| [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
 | [IC.Codec](../IC/Codec) | Candid: `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -426,8 +428,22 @@ the shortest way, as the replica and the usual libraries write it. The signature
 curve BLS12-381, for which [IC.Bls12381](../IC/Bls12381.lean) calculates with Lean's own large numbers. So no
 library in C has to be linked, and tests can use it, which Lean's interpreter runs: a certificate takes 17 ms
 there, and 34 with a delegation, which has a signature of its own. (In a canister it takes 0.9 billion
-instructions, or 1.7.) This code only checks, and sees nothing that is secret. To sign, it would have to take
-the same time for every key.
+instructions, or 1.7.)
+
+**The signatures of canisters**, which they make with threshold keys, can be checked too. There are ECDSA
+signatures over the curve secp256k1, which Bitcoin and Ethereum use, and the Schnorr signatures of BIP 340 over
+the same curve, which Bitcoin uses ([IC.Secp256k1](../IC/Secp256k1.lean)), ECDSA signatures over the curve
+secp256r1 ([IC.Secp256r1](../IC/Secp256r1.lean)), and those of Ed25519 ([IC.Ed25519](../IC/Ed25519.lean)).
+
+Programs differ about which signatures are right. From an ECDSA signature anybody can make a second one, with
+`n - s` in place of the number `s`. Canisters get the one with the smaller number. Over secp256k1 this library
+accepts only that one, as is usual there, and over secp256r1 both. For Ed25519 the rules are those of
+[ZIP 215](https://zips.z.cash/zip-0215), which leave nothing open. The replica follows them too. A check takes 3
+to 4 ms in Lean's interpreter, and 90 to 130 million instructions in a canister.
+
+These curves and that of the subnets share [their arithmetic](../IC/Curve): all of them calculate with numbers
+modulo a prime, and all but that of Ed25519 have the same formulas for points. This code only checks, and sees
+nothing that is secret. To sign, it would have to take the same time for every key.
 
 ## What has to be trusted
 
@@ -442,11 +458,11 @@ A theorem says what a Lean function computes. That the canister computes the sam
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
 - *This library.* Its codec, the compression function of SHA-256, the CBOR of witnesses, and that
-  `HashTree.lookup` finds what the specification says, are tested, not proved correct. So is the client that
-  checks certificates and the signatures in them. What the functions of
-  the System API do is described nowhere in Lean. In four places the code that runs is not the definition but
-  another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a
-  message's types.
+  `HashTree.lookup` finds what the specification says, are tested, not proved correct. So are the client that
+  checks certificates, and everything that checks signatures. What the functions of the System API do is
+  described nowhere in Lean. In four places the code that runs is not the definition but another
+  (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's
+  types.
 - *The Internet Computer.* An update is run by all nodes of a subnet, of which more than two thirds have to be
   honest. The answer to a query comes from one node, and only a [proof](#certified-data) that the client checks
   makes it as good as that of an update, except that it can be five minutes old, if nobody finds two texts with
@@ -505,11 +521,14 @@ own with the same names, such as `Types` or `Counter`.
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
   `lake test` compares the maps with simpler ones. In PocketIC the client in Lean checks the certificates, and so
   does the one in the guide, with DFINITY's library ([Client.lean](../tests/Tests/PocketIC/Client.lean)).
-- *The client in Lean*: the signatures with the vectors of RFC 9380, with those that others have made, and with
-  what has to hold for random numbers and points ([Bls12381](../tests/Tests/Bls12381)). The certificates with
-  some in which all is right but one thing, and with recorded ones of the real network and of PocketIC
-  ([Certificate.lean](../tests/Tests/Certificate.lean)). These may not be accepted if one of their bits is
-  changed, which is tried with 500 bits of each.
+- *Certificates*: some in which all is right but one thing, and recorded ones of the real network and of
+  PocketIC ([Certificate.lean](../tests/Tests/Certificate.lean)). These may not be accepted if one of their bits
+  is changed, which is tried with 500 bits of each.
+- *Signatures* of subnets ([Bls12381](../tests/Tests/Bls12381)) and of canisters
+  ([Ecdsa.lean](../tests/Tests/Ecdsa.lean), [Bip340.lean](../tests/Tests/Bip340.lean),
+  [Ed25519.lean](../tests/Tests/Ed25519.lean)): the tests try what has to hold for random numbers and points, the
+  examples of the standards, and signatures from others, such as those of
+  [Wycheproof](https://github.com/C2SP/wycheproof), which collects attacks and known mistakes of programs.
 
 ### How `lake test` works
 

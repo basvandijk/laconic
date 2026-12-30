@@ -1,9 +1,13 @@
 import IC
--- What `IC` leaves out, because canisters do not need it: proofs, the part of clients, tests and the client for PocketIC, and the program `ic`.
+-- What `IC` leaves out, because most canisters do not need it: proofs, the part of clients, what checks signatures, tests and the client for PocketIC, and
+-- the program `ic`.
 import IC.Agent.Certificate
 import IC.CertifiedMap.Range
 import IC.CertifiedMap.Sound
+import IC.Ed25519
 import IC.PocketIC
+import IC.Secp256k1
+import IC.Secp256r1
 import IC.Test
 import IC.Test.Certified
 import IC.Test.Run
@@ -12,7 +16,7 @@ import IC.Tool
 /-!
 # API reference
 
-`import IC` gives a canister everything that is listed here, except for the proofs and what is for clients and tests. [`IC.Tool`](IC/Tool.html) is the program `lake exe ic`, and the other modules are what these are made of. [The search of the reference](search.html) finds single functions.
+`import IC` gives a canister everything that is listed here, except for the proofs, what checks signatures, and what is for clients and tests. [`IC.Tool`](IC/Tool.html) is the program `lake exe ic`, and the other modules are what these are made of. [The search of the reference](search.html) finds single functions.
 
 ## Commands and attributes
 
@@ -39,6 +43,7 @@ import IC.Tool
 - [`IC.Call`](IC/Call.html): calls to other canisters.
 - [`IC.Meta.Import`](IC/Meta/Import.html): functions for the methods in a `.did` file.
 - [`IC.Management`](IC/Management.html): the management canister, which makes canisters, sends HTTP requests, signs, and more.
+- [`IC.Secp256k1`](IC/Secp256k1.html), [`IC.Secp256r1`](IC/Secp256r1.html) and [`IC.Ed25519`](IC/Ed25519.html): checks of the signatures that canisters make in this way.
 
 ## Candid
 

@@ -20,6 +20,22 @@ ic-verify-bls-signature, https://github.com/dfinity/verify-bls-signatures
   Licensed under the Apache License, Version 2.0.
   Its tests have four signatures in Tests/Bls12381/Signature.lean.
 
+The Internet Computer, https://github.com/dfinity/ic
+  Copyright 2021 DFINITY Foundation
+  Licensed under the Apache License, Version 2.0.
+  The tests of its package ic-secp256k1 have the signature for "abc" in
+  Tests/Ecdsa.lean.
+
+Zcash, https://github.com/zcash/zcash
+  Copyright (c) 2016-2023 The Zcash developers
+  Licensed under the MIT License, https://opensource.org/license/mit.
+  Its tests for ZIP 215 have the points of small order in Tests/Ed25519.lean.
+
+Wycheproof, https://github.com/C2SP/wycheproof
+  Licensed under the Apache License, Version 2.0.
+  Tests/signatures/wycheproof.py has made the other tables in
+  Tests/signatures from its files, all but bip340.csv.
+
 RFC 8949, "Concise Binary Object Representation (CBOR)",
 https://www.rfc-editor.org/rfc/rfc8949
   Copyright (c) 2020 IETF Trust and the persons identified as authors of the
@@ -48,3 +64,17 @@ RFC 9380, "Hashing to Elliptic Curves", https://www.rfc-editor.org/rfc/rfc9380
   Subject to the IETF Trust's Legal Provisions Relating to IETF Documents
   (https://trustee.ietf.org/license-info).
   Its Appendices E.2, J.9 and K.1 have the data in Tests/Bls12381/Rfc9380.lean.
+
+RFC 8032, "Edwards-Curve Digital Signature Algorithm (EdDSA)",
+https://www.rfc-editor.org/rfc/rfc8032
+  Copyright (c) 2017 IETF Trust and the persons identified as the document
+  authors. All rights reserved.
+  Subject to the IETF Trust's Legal Provisions Relating to IETF Documents
+  (https://trustee.ietf.org/license-info).
+  Its Section 7.1 has the signature for "abc" in Tests/Ed25519.lean.
+
+BIP 340, "Schnorr Signatures for secp256k1",
+https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki
+  By Pieter Wuille, Jonas Nick and Tim Ruffing.
+  Its test vectors are Tests/signatures/bip340.csv. They are under the
+  BSD-2-Clause License, the MIT License or CC0 1.0, whichever one chooses.

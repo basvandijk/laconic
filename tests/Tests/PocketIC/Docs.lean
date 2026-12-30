@@ -262,24 +262,25 @@ test "a canister without a library" do
 
 test "the tests in the guide" do
   let guide ← chapter "Tests"
-  let [first, more, proof] := (blocks guide "lean").filter (·.contains "import_canister") | fail "these are not the tests in the guide"
+  let [first, more, proof, signature] := (blocks guide "lean").filter (·.contains "import_canister") | fail "these are not the tests in the guide"
   let driver :: library :: _ := blocks guide "toml" | fail "there is no lakefile"
   let main := (blocks (← chapter "A first canister") "lean").head!
   let bank := s!"import IC\n{(blocks (← chapter "Errors") "lean").head!}\nexport_canister\n"
   let shop := (blocks (← chapter "What the system can do for you") "lean").head!
   let names := s!"import IC\n{(blocks (← chapter "Certified answers") "lean").head!}\nexport_canister\n"
+  let notary ← having "signWithSchnorr" (blocks guide "lean")
   -- The library `Main` is the last thing in the lakefile.
-  let lakefile := ((← guideLakefile).replace "\npackagesDir" s!"\n{driver}packagesDir") ++ "roots = [\"Main\", \"Bank\", \"Shop\", \"Names\"]\n\n" ++ library
+  let lakefile := ((← guideLakefile).replace "\npackagesDir" s!"\n{driver}packagesDir") ++ "roots = [\"Main\", \"Bank\", \"Shop\", \"Names\", \"Notary\"]\n\n" ++ library
   let files := [("lakefile.toml", lakefile), ("Main.lean", main), ("Bank.lean", bank), ("Shop.lean", shop), ("Names.lean", names),
-    ("Tests.lean", s!"{first}\n{more}")]
+    ("Notary.lean", notary), ("Tests.lean", s!"{first}\n{more}")]
   withProject files fun folder => do
     IO.FS.createDir (folder / "Tests")
-    IO.FS.writeFile (folder / "Tests" / "Names.lean") proof
+    for (name, text) in [("Names.lean", proof), ("Notary.lean", signature)] do IO.FS.writeFile (folder / "Tests" / name) text
     let (status, printed) ← lake folder #["test"]
     unless status == 0 do fail printed
-    check mentions printed "5 tests, 5 passed, 0 failed"
+    check mentions printed "6 tests, 6 passed, 0 failed"
     let passes :: fails :: _ := blocks guide "" | fail "the guide does not show what is printed"
-    IO.FS.removeFile (folder / "Tests" / "Names.lean")
+    IO.FS.removeDirAll (folder / "Tests")
     IO.FS.writeFile (folder / "Tests.lean") first
     -- Tests run at the same time, so any of them can be the first to end.
     let lines (report : String) := ((withoutTimes report).trimAscii.toString.splitOn "\n").mergeSort

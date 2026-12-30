@@ -19,6 +19,20 @@ where @[specialize] go : Nat → α → α
   | 0, a => a
   | k + 1, a => let a := double a; go k (if n.testBit k then add a else a)
 
+/-- `m` times `a`, and `n` times `b` added to it. It doubles only as often as for one of the two. -/
+@[specialize] def sumOfMultiples (zero : α) (double : α → α) (add : α → α → α) (m : Nat) (a : α) (n : Nat) (b : α) : α :=
+  let both := add a b
+  go both (max m.log2 n.log2 + 1) zero
+where @[specialize] go (both : α) : Nat → α → α
+  | 0, sum => sum
+  | k + 1, sum =>
+    let sum := double sum
+    go both k (match m.testBit k, n.testBit k with
+      | true, true => add sum both
+      | true, false => add sum a
+      | false, true => add sum b
+      | false, false => sum)
+
 /-! ## Fields -/
 
 /-- What the fields of the curves have in common.
@@ -55,10 +69,17 @@ def pow (a : Residue p) (n : Nat) : Residue p := ⟨Nat.powMod a.toNat n p⟩
 /-- `n` itself, but only if it is less than `p`. -/
 def ofNat? (n : Nat) : Option (Residue p) := if n < p then some ⟨n⟩ else none
 
-/-- A square root, if there is one. For this `p` has to be 3 modulo 4. -/
+/-- A square root, if there is one. For this `p` has to be 3 modulo 4, or 5 modulo 8. -/
 def sqrt? (a : Residue p) : Option (Residue p) :=
-  let b := a.pow ((p + 1) / 4)
-  if (b.int * b.int - a.int) % p == 0 then some b else none
+  let isRoot (b : Residue p) : Bool := (b.int * b.int - a.int) % p == 0
+  if p % 4 == 3 then
+    let b := a.pow ((p + 1) / 4)
+    if isRoot b then some b else none
+  else
+    -- If `a` has a root, then this is one of `a` or of `-a`. In the second case it still has to be multiplied by a root of -1.
+    let b := a.pow ((p + 3) / 8)
+    let c : Residue p := ⟨b.int * Nat.powMod 2 ((p - 1) / 4) p % p⟩
+    if isRoot b then some b else if isRoot c then some c else none
 
 @[always_inline] instance : Field (Residue p) where
   ofNat n := ⟨n⟩
@@ -79,5 +100,8 @@ end Residue
 
 /-- The number that the bytes from `start` to `stop` are, the highest first. -/
 def number (bytes : ByteArray) (start stop : Nat) : Nat := bytes.foldl (fun n byte => n <<< 8 ||| byte.toNat) 0 start stop
+
+/-- The same with the lowest byte first. -/
+def numberLowFirst (bytes : ByteArray) (start stop : Nat) : Nat := (bytes.extract start stop).data.foldr (fun byte n => n <<< 8 ||| byte.toNat) 0
 
 end IC.Curve

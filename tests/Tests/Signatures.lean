@@ -1,5 +1,6 @@
 /-
-What the tests of signatures have in common: random elements of fields and curves, the laws that hold for them, and signatures with one bit changed.
+What the tests of signatures have in common: random elements of fields and curves, the laws that hold for them, vectors in files, and signatures with one
+bit changed.
 -/
 import IC.Curve.Point
 import IC.Principal
@@ -71,24 +72,34 @@ def group [Add P] [Neg P] [BEq P] (zero : P) (double : P → P) (mul : Nat → P
   unless double P == P + P && double zero == zero && zero + zero == zero && -zero == zero do return "a double"
   unless mul 0 P == zero && mul 1 P == P && mul 3 P == P + P + P && mul (m + n) P == mul m P + mul n P && mul n (mul m P) == mul (m * n) P do
     return "a multiple"
+  unless sumOfMultiples zero double (· + ·) m P n Q == mul m P + mul n Q && sumOfMultiples zero double (· + ·) n P m P == mul (m + n) P do
+    return "a sum of multiples"
   unless mul order P == zero do return "the number of points of the curve"
   return none
 
-def isOnCurve [Curve F] (P : Point F) : Bool := P.y * P.y * P.z == P.x * P.x * P.x + Curve.timesB 1 * P.z * P.z * P.z
+private def timesA [Curve F] (x : F) : F := match (Curve.a : Option F) with | some a => a * x | none => 0
 
-/-- What holds for the points of a curve `y² = x³ + b`. -/
+def isOnCurve [Curve F] (P : Point F) : Bool :=
+  P.y * P.y * P.z == P.x * P.x * P.x + timesA P.x * P.z * P.z + Curve.timesB 1 * P.z * P.z * P.z
+
+/-- What holds for the points of a curve `y² = x³ + a * x + b`. -/
 def curve (F : Type) [Curve F] [Random F] [Inhabited F] (order : Nat) : Gen (Option String) := do
   if let some wrong ← group (.infinity : Point F) .double .mul order anyPoint then return wrong
   let P : Point F ← anyPoint
   let Q : Point F ← anyPoint
   unless isOnCurve P && isOnCurve (P + Q) && isOnCurve P.double && isOnCurve (.infinity : Point F) do return "points of the curve"
   let some (x, y) := (P + Q).affine? | return "a point without coordinates"
-  unless P + Q == ⟨x, y, 1⟩ && y * y == x * x * x + Curve.timesB 1 && (Point.infinity : Point F).affine?.isNone do return "the coordinates of a point"
+  unless P + Q == ⟨x, y, 1⟩ && y * y == x * x * x + timesA x + Curve.timesB 1 && (Point.infinity : Point F).affine?.isNone do return "the coordinates of a point"
   if let some P := (Point.ofX? 0 false : Option (Point F)) then unless P.affine?.any (·.1 == 0) do return "the coordinates of a point with x = 0"
   if P + Q == ⟨x + 1, y, 1⟩ || P + Q == ⟨x, y + 1, 1⟩ then return "points that are equal, although one of their coordinates is not"
   unless Curve.sign y != Curve.sign (-y) do return "the sign of y, which should differ from that of -y"
   unless Point.ofX? x (Curve.sign y) == some (P + Q) && Point.ofX? x (!Curve.sign y) == some (-(P + Q)) do return "the points with the same x"
   return none
+
+/-- A point in 33 bytes. -/
+def compress [Curve (Residue p)] (P : Point (Residue p)) : ByteArray :=
+  let (x, y) := P.affine?.get!
+  ⟨#[if y.toNat % 2 == 0 then 2 else 3]⟩ ++ numberBytes x.toNat 32
 
 /-! ## Signatures -/
 
@@ -109,5 +120,16 @@ def damaged (verify : (publicKey message signature : ByteArray) → Bool) (publi
     (others signature).map (fun (change, signature) => (s!"the signature, {change}", publicKey, message, signature))
   if let some (change, _) := firstWrong wrong fun (_, key, message, signature) => !verify key message signature then
     throw (.userError s!"{change}: this should be refused")
+
+/-- Bytes from their hexadecimal digits. -/
+def unhex (text : String) : ByteArray :=
+  let digit (c : Char) : Nat := if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
+  let rec bytes : List Char → List UInt8
+    | a :: b :: rest => (16 * digit a + digit b).toUInt8 :: bytes rest
+    | _ => []
+  ⟨(bytes text.toList).toArray⟩
+
+/-- The lines of a file in `signatures` with their columns, but without the first line, which has the names of these. -/
+def table (file : String) : IO (List (List String)) := return ((← IO.FS.lines s!"Tests/signatures/{file}").toList.drop 1).map (·.splitOn ",")
 
 end Tests.Signatures

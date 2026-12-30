@@ -1,9 +1,19 @@
 import Tests.Basics
+import Tests.Bip340
 import Tests.Bls12381.Field
 import Tests.Bls12381.Hash
 import Tests.Certificate
 import Tests.Certified
+import Tests.Ecdsa
+import Tests.Ed25519
 import Tests.Http
+
+private def ecdsa {p : Nat} [IC.Curve (IC.Curve.Residue p)] (c : Tests.Ecdsa.Ecdsa p) (seed rounds : Nat) : IO Unit := do
+  Tests.Ecdsa.damagedSignature c
+  Tests.Basics.repeatedly "the field" seed (rounds / 10) (Tests.Ecdsa.field c)
+  Tests.Basics.repeatedly "the curve" seed (rounds / 10) (Tests.Ecdsa.curve c)
+  Tests.Basics.repeatedly "encodings" seed (rounds / 10) (Tests.Ecdsa.encodings c)
+  Tests.Basics.repeatedly "signatures" seed (rounds / 40) (Tests.Ecdsa.signing c)
 
 /-- `lake exe tests`, which `lake test` runs too, or `lake exe tests <seed> <rounds>` for other or more random data. -/
 def main (args : List String) : IO UInt32 := do
@@ -37,6 +47,17 @@ def main (args : List String) : IO UInt32 := do
       Tests.Basics.repeatedly "pairings" seed (rounds / 200) Tests.Bls12381.pairings
       Tests.Basics.repeatedly "signatures" seed (rounds / 40) Tests.Bls12381.signing
       Tests.Bls12381.damagedSignatures; return ""),
+    ("ECDSA, secp256k1", do ecdsa Tests.Ecdsa.k1 seed rounds; Tests.Ecdsa.wycheproof Tests.Ecdsa.k1 "secp256k1.csv" (cases := 252) (valid := 167); return ""),
+    ("ECDSA, secp256r1", do ecdsa Tests.Ecdsa.r1 seed rounds; Tests.Ecdsa.wycheproof Tests.Ecdsa.r1 "secp256r1.csv" (cases := 262) (valid := 173); return ""),
+    ("BIP 340", do
+      Tests.Bip340.vectors; Tests.Bip340.damagedSignature
+      Tests.Basics.repeatedly "signatures" seed (rounds / 40) Tests.Bip340.signing; return ""),
+    ("Ed25519, the curve", do
+      Tests.Basics.repeatedly "the field" seed (rounds / 10) Tests.Ed25519.field
+      Tests.Basics.repeatedly "the curve" seed (rounds / 10) Tests.Ed25519.curve; return ""),
+    ("Ed25519", do
+      Tests.Ed25519.wycheproof; Tests.Ed25519.zip215; Tests.Ed25519.damagedSignature
+      Tests.Basics.repeatedly "signatures" seed (rounds / 40) Tests.Ed25519.signing; return ""),
     ("CBOR", do Tests.Basics.repeatedly "CBOR" seed (rounds / 8) Tests.Cbor.values; return ""),
     ("hash trees", do
       Tests.Basics.repeatedly "numbers" seed rounds Tests.HashTree.numbers

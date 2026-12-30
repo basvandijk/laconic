@@ -569,6 +569,8 @@ export_canister
 The functions send the cycles that a request costs. What is left of them comes back. `Lean.Data.Json` is
 Lean's own; `deriving Lean.FromJson, Lean.ToJson` works as well.
 
+[Signatures](#signatures) has a canister that signs, and a test that checks what it has signed.
+
 The Bitcoin methods of the management canister are deprecated. In their place there are the Bitcoin canisters,
 `ghsi2-tqaaa-aaaan-aaaca-cai` and `g4xu7-jiaaa-aaaan-aaaaq-cai` for the test network: use `import_candid` with
 their interface.
@@ -1166,6 +1168,63 @@ well, if nothing has changed in between.
 
 A client of your own in Lean needs the key and the time of the test:
 `certifiedName answer.certificate answer.witness (← rootKey) names alice (← time)`.
+
+### Signatures
+
+A canister can sign with a key that nobody else has. Not even the nodes have it: each of them has a part, and
+they sign together. This canister makes such signatures, of the kind Ed25519, which Solana and many others use.
+Its file is `Notary.lean`, so `roots` needs `"Notary"` as well:
+
+```lean
+import IC
+open IC (Update await)
+open IC.Management (SchnorrKeyId schnorrPublicKey signWithSchnorr)
+
+def key : SchnorrKeyId := { algorithm := .ed25519, name := "key_1" }
+
+@[update] def publicKey : Update ByteArray :=
+  return (← await (schnorrPublicKey { key_id := key })).public_key
+
+@[update] def sign (text : String) : Update ByteArray :=
+  return (← await (signWithSchnorr { message := text.toUTF8, key_id := key })).signature
+
+export_canister
+```
+
+Here everybody can have a text signed. Each signature costs the canister 26 billion cycles, so look at who calls
+before you sign.
+
+A test can check the signatures, as everybody can. This one is in `Tests/Notary.lean`:
+
+```lean
+import IC.Ed25519
+import IC.Test
+open IC.Test (deploy)
+
+import_canister Notary from Notary
+
+test "everybody can check what the canister has signed" (replica := { ii := true }) do
+  let notary ← deploy Notary
+  let (key, signature) := (← notary.publicKey, ← notary.sign "Hello")
+  check IC.Ed25519.verify key "Hello".toUTF8 signature
+```
+
+`(replica := { ii := true })` adds the subnet that has such keys. As on the real network, they are called
+`key_1`.
+
+For the other kinds of signatures there are these functions:
+
+- `IC.Secp256k1.verifyEcdsa key hash signature` checks those of `signWithEcdsa`, which Bitcoin and Ethereum
+  take. They are for a hash of 32 bytes and not for the message itself, for example for `IC.sha256 message`.
+  Calculate the hash yourself: whoever may choose it can make a signature for it without the secret key.
+- `IC.Secp256r1.verifyEcdsa key hash signature` does so for the curve `.secp256r1`. Passkeys use this curve too,
+  but their keys and signatures come in other forms, and have to be converted first.
+- `IC.Secp256k1.verifySchnorr key message signature` checks those of `signWithSchnorr` with `.bip340secp256k1`,
+  which Bitcoin takes as well.
+
+`import IC.Secp256k1` and `import IC.Secp256r1` give them. A canister can call these functions too. Each check
+takes 90 to 130 million instructions there, and more for a long message: with Ed25519 1.2 billion for each
+megabyte, and with BIP 340 less than 0.1 billion.
 
 ### A program with PocketIC
 
