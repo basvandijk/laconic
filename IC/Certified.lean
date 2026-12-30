@@ -245,7 +245,8 @@ def run [ToHashTree σ] (x : CertifiedState σ) (transition : StateT σ (Except 
 /-- How upgrades treat it. The certified data is set when all variables have been read. -/
 def persistent [CandidType α] (x : CertifiedState α) (name : String) : Persistent where
   name
-  save := some do return encodeCandid (← x.ref.get)
+  save := some do return Persistent.message (← x.ref.get)
+  header := Persistent.headerFor α
   load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
     | .ok a => .ok do x.ref.set a; x.enter
     | .error e => .error (toString e)

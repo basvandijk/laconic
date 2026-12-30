@@ -443,6 +443,14 @@ private def authorsName (env : Environment) : Name → Name
   | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
   | name => privateToUserName name.eraseMacroScopes
 
+/-- Two variables that have the same name for an upgrade or for clients. If their names in the program are the same too, they are private, and
+in different modules, or a macro has declared both. -/
+private def shownBoth (env : Environment) (a b : Name) : MessageData :=
+  let shown (x : Name) : MessageData :=
+    let module := (env.getModuleIdxFor? x).elim env.mainModule (env.header.moduleNames[·.toNat]!)
+    if authorsName env a == authorsName env b then m!"`{authorsName env x}` of the module `{module}`" else m!"`{authorsName env x}`"
+  m!"{shown a} and {shown b}"
+
 /-- What sets the certified data of a canister. -/
 private inductive Certifier where
   | nothing
@@ -457,7 +465,7 @@ private def certifier (env : Environment) : CommandElabM Certifier := do
   let mut names : Std.HashMap String Name := {}
   for (label, name) in variables do
     if let some other := names[label]? then
-      throwError "the certified variables `{authorsName env other}` and `{authorsName env name}` have the same label, \"{label}\". `certified \"other\" state` gives one of them another"
+      throwError "the certified variables {shownBoth env other name} have the same label, \"{label}\". `certified \"other\" state` gives one of them another"
     names := names.insert label name
   let code? := userOf? [``setCertifiedData, ``System.certifiedDataSet] env
   if let (some (_, x), some name) := (variables[0]?, code?) then
@@ -523,7 +531,13 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
     if h : 0 < steps.size then
       let value ← steps.pop.foldrM (init := steps[steps.size - 1]) fun x rest => `($x >>= fun _ => $rest)
       define (.mkSimple kind.symbol) kind.symbol (← `(IC.AsyncM.runAlone (c := $(mkCIdent kind.context)) $value))
-  let persistent := (StateCommand.persistentStates.getState env).map (mkCIdent · : Name → Term)
+  let variables := StateCommand.persistentStates.getState env
+  let mut names : Std.HashMap String Name := {}
+  for (saved, declaration) in variables do
+    if let some other := names[saved]? then
+      throwError "the variables {shownBoth env (other.modifyBase .getPrefix) (declaration.modifyBase .getPrefix)} have the same name, \"{saved}\", under which an upgrade finds one of them. Give one of them another name"
+    names := names.insert saved declaration
+  let persistent : Array Term := variables.map (mkCIdent ·.2)
   let intervals ← all.filterMapM fun e => do
     let .inr (.every interval) := e.what | return none
     let code ← body e ``Context.task
@@ -534,7 +548,7 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   let note ← if persistent.isEmpty then pure #[] else pure #[← `(IC.SavedState.note [$persistent,*])]
   sequence .init (note ++ certify) intervals
   sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
-  sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) intervals
+  sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ certify ++ forget) (intervals ++ #[mkCIdent ``Upgrade.printRemarks])
   sequence .heartbeat #[] #[]
   sequence .lowWasmMemory #[] #[]
   sequence .globalTimer (if user?.isSome then #[mkCIdent ``Timer.runDue] else #[]) #[]

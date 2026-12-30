@@ -179,7 +179,9 @@ test "the regions are those of ic-stable-structures" do
   let number (start size : Nat) := (read start size).data.foldr (fun byte rest => byte.toNat + 256 * rest) 0
   -- As its MemoryManager reads them: header, sizes of the memories in pages, and whose bucket is which.
   check read 0 4 == "MGR\x01".toUTF8
-  check (number 4 2, number 6 2) == (4, 128)
-  check (List.range 3).map (fun i => number (40 + 8 * i) 8) == [129, 129, 0]
-  check read (40 + 8 * 255) 5 == hex! "01000001ff"
-  for (n, seed) in [(0, 5), (2, 6), (3, 7)] do check read (pageSize + n * bucket) 100 == bytes 100 seed
+  check (number 4 2, number 6 2) == (5, 128)
+  check [0, 1, 2, 254].map (fun i => number (40 + 8 * i) 8) == [129, 129, 0, 1]
+  check read (40 + 8 * 255) 6 == hex! "fe01000001ff"
+  -- The first bucket is for the canister's `state`. It has had the names of its variables since the installation.
+  check read pageSize 8 == "icstate\x02".toUTF8
+  for (n, seed) in [(1, 5), (3, 6), (4, 7)] do check read (pageSize + n * bucket) 100 == bytes 100 seed

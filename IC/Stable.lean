@@ -13,8 +13,7 @@ keep the data in them. (The library's collections in the regions have layouts of
 
 - Page 0: "MGR", version 1, the number of allocated buckets (2 bytes), the pages of a
   bucket (2 bytes), 32 reserved bytes, the pages of each of 255 regions (8 bytes each),
-  and which region has which of 32768 buckets (1 byte each). The first reserved byte is 1
-  if the canister has a `state`.
+  and which region has which of 32768 buckets (1 byte each).
 - From page 1: the buckets.
 -/
 
@@ -32,9 +31,14 @@ def region (n : Nat) (_ : n < 254 := by decide) : Region := ⟨n.toUInt8⟩
 
 namespace Stable
 
+/-- The region in which the canister's state is during an upgrade. -/
+def stateRegion : Region := ⟨254⟩
+
 def pageSize : Nat := 65536
+/-- All pages that the system has for a canister: 500 GiB. -/
+private def maxPages : Nat := 500 * 16384
 private def regions : Nat := 255
-private def maxBuckets : Nat := 32768
+private def bucketNumbers : Nat := 32768
 private def sizesAt : Nat := 40
 private def bucketsAt : Nat := sizesAt + 8 * regions
 
@@ -52,15 +56,25 @@ private structure Layout where
 /-- How many parts of size `n` it takes to hold `m`. -/
 private def partsFor (m n : Nat) : Nat := (m + n - 1) / n
 
+/-- How many buckets there can be: page 0 has room for so many, and the system does not have more pages. -/
+private def Layout.maxBuckets (l : Layout) : Nat := min bucketNumbers ((maxPages - 1) / l.bucketPages)
+
+/-- So many buckets are only for `stateRegion`: 4 GiB, as much as a heap with 32-bit addresses has, but never more than a quarter of all. No region
+ever gives a bucket back. So if the others could take all of them, there could come a time when no upgrade can save the `state` any more. -/
+private def Layout.bucketsForState (l : Layout) : Nat := min (partsFor 65536 l.bucketPages) (l.maxBuckets / 4)
+
 private def number (bytes : ByteArray) (start size : Nat) : Nat :=
   size.fold (fun i _ n => n + bytes[start + i]!.toNat * 256 ^ i) 0
 
-private def numberBytes (n size : Nat) : ByteArray :=
-  size.fold (fun i _ bytes => bytes.push (n / 256 ^ i).toUInt8) .empty
+/-- Adds a number with `size` bytes, the lowest one first. -/
+private def numberBytes (n size : Nat) (bytes : ByteArray := .empty) : ByteArray :=
+  match size with
+  | 0 => bytes
+  | size + 1 => numberBytes (n / 256) size (bytes.push n.toUInt8)
 
 private def Layout.read? : BaseIO (Option Layout) := do
   let page ← System.stableRead 0 pageSize.toUInt64
-  if page.extract 0 4 != "MGR\x01".toUTF8 then return none
+  if page.extract 0 4 != System.regionsMagic then return none
   let allocated := number page 4 2
   let mut buckets : Array (Array Nat) := .replicate regions #[]
   for i in [0:allocated] do
@@ -74,8 +88,8 @@ private def write (offset : Nat) (data : ByteArray) : BaseIO Unit :=
 
 /-- Writes page 0 when there are no regions yet. -/
 private def begin (l : Layout) : BaseIO Unit := do
-  write 0 ("MGR\x01".toUTF8 ++ numberBytes 0 2 ++ numberBytes l.bucketPages 2)
-  write bucketsAt ⟨.replicate maxBuckets 255⟩
+  write 0 (System.regionsMagic ++ numberBytes 0 2 ++ numberBytes l.bucketPages 2)
+  write bucketsAt ⟨.replicate bucketNumbers 255⟩
 
 /-- What is known of page 0, which only this module writes. -/
 private initialize known : IO.Ref (Option Layout) ← IO.mkRef none
@@ -107,23 +121,28 @@ open Stable
 /-- The size of the region in bytes, which is a multiple of 64 KiB. -/
 def size (r : Region) : Read Nat := return (← layout).sizes[r.id.toNat]! * pageSize
 
-/-- Makes the region larger by `pages` of 64 KiB, which are filled with zeros. The answer is
-`false`, and nothing has changed, if there is not so much stable memory, or the canister does
-not have the cycles to pay for it. -/
+/-- Makes the region larger by `pages` of 64 KiB. The answer is `false`, and nothing has changed, if
+there is not so much stable memory: all regions together can have 252 GiB, and an upgrade has 4 GiB more
+for the `state`. (If Rust has made the regions, with buckets of another size than 8 MiB, it can be another
+part of the system's 500 GiB.)
+
+The new pages have zeros, unless a version in Rust has used stable memory in another way before it had regions.
+Then the regions take the pages that are there already, with what is in them, as the `MemoryManager` does.
+
+If the canister does not have the cycles to pay for it, the message traps. So all that it did is
+undone, and `try … catch` does not catch this. -/
 def grow (r : Region) (pages : Nat) : Write Bool := do
   let old ← layout
   let id := r.id.toNat
   let size := old.sizes[id]! + pages
   let needed := partsFor size old.bucketPages - old.buckets[id]!.size
   let allocated := old.allocated + needed
-  if allocated > maxBuckets then return false
+  let kept := if r = stateRegion then 0 else old.bucketsForState - old.buckets[stateRegion.id.toNat]!.size
+  if needed > 0 && allocated + kept > old.maxBuckets then return false
   let real ← System.stableSize
-  -- If there is a `state`, page 0 is there from the installation on. As long as no region has a bucket, the pages behind it
-  -- are the canister's own, and a bucket would overwrite them.
-  if old.allocated == 0 && real > 1 then fail otherContents
   let realNeeded := 1 + allocated * old.bucketPages
   if real.toNat < realNeeded then
-    if (← System.stableGrow (realNeeded.toUInt64 - real)) == 0xFFFFFFFFFFFFFFFF then return false
+    if (← System.stableGrowUnchecked (realNeeded.toUInt64 - real)) == 0xFFFFFFFFFFFFFFFF then return false
   if real == 0 then begin old
   if needed > 0 then
     write (bucketsAt + old.allocated) ⟨.replicate needed r.id⟩
@@ -160,7 +179,8 @@ def read (r : Region) (offset size : Nat) : Read ByteArray := do
     result.modify fun bytes => if bytes.isEmpty then piece else bytes ++ piece
   result.get
 
-/-- Writes `data` at `offset`. The region grows if it has to, and this throws if it cannot. -/
+/-- Writes `data` at `offset`. The region grows if it has to, as with `grow`, and this throws if there
+is not enough stable memory. -/
 def write (r : Region) (offset : Nat) (data : ByteArray) : Write Unit := do
   let missing := partsFor (offset + data.size) pageSize - (← r.size) / pageSize
   if missing > 0 then
@@ -172,21 +192,20 @@ end Region
 
 namespace Stable
 
-/-- The region in which the canister's state is during an upgrade. -/
-def stateRegion : Region := ⟨254⟩
-
-/-- Has the version of the canister that runs, or the one before, a state? Page 0 says so, in the first of its reserved
-bytes, which the `MemoryManager` does not use. -/
-def hasState : Read Bool := do
-  if (← System.stableSize) == 0 || !(← canHaveRegions) then return false
-  return (← System.stableRead 8 1)[0]! == 1
-
-def setHasState (yes : Bool) : Write Unit := do
+/-- Sees to it that a region of the library is empty, or begins with `start`. An earlier version of the canister may have something else there,
+since in Rust all regions are free for programs. When that is not needed any more, that version cannot make the region empty, since none ever
+gets smaller. So it writes `unused` to the start. The pages that the region gets after this have their old bytes, and not zeros. -/
+def claim (r : Region) (start : ByteArray) (what : String) : Write Unit := do
+  if (← r.size) == 0 then return
+  let contents ← r.read 0 16
+  if contents.extract 0 start.size == start then return
+  unless contents.extract 0 6 == "unused".toUTF8 do
+    fail s!"Laconic keeps {what} in region {r.id} of stable memory (`IC.Stable.stateRegion`), which is the memory with the `MemoryId` {r.id} in Rust. It has \
+      other contents. Before this upgrade, another version of the canister has to copy them to another region, and then to write the text `unused` \
+      to the start of this one"
   let l ← layout
-  if (← System.stableSize) == 0 then
-    if (← System.stableGrow 1) == 0xFFFFFFFFFFFFFFFF then fail "there is no stable memory for the state"
-    begin l
-  write 8 ⟨#[if yes then 1 else 0]⟩
+  write (sizesAt + 8 * r.id.toNat) (numberBytes 0 8)
+  known.set <| some { l with sizes := l.sizes.set! r.id.toNat 0 }
 
 end Stable
 
