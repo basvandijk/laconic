@@ -7,6 +7,7 @@ import Tests.Certified
 import Tests.Ecdsa
 import Tests.Ed25519
 import Tests.Http
+import Tests.Keys
 import Tests.Stored
 import Tests.Types
 
@@ -73,6 +74,10 @@ def main (args : List String) : IO UInt32 := do
       Tests.Certificate.accepted; Tests.Certificate.contents; Tests.Certificate.exchanged; Tests.Certificate.smaller
       Tests.Certificate.damaged seed (rounds / 4); return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
+    ("stable keys", do Tests.Keys.run seed rounds; return ""),
+    ("stable keys of an earlier version", do
+      let (accepted, needless) ← Tests.Keys.changes seed (rounds / 20)
+      return s!"{accepted.length} changes accepted, {needless.length} refused for which no key was found that could not stay"),
     ("stable values", do
       Tests.Stored.numbers; Tests.Basics.repeatedly "texts of types" seed rounds Tests.Stored.texts
       return toString (repr (← Tests.Stored.differential seed (rounds / 4)))),
