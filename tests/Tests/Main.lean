@@ -7,6 +7,8 @@ import Tests.Certified
 import Tests.Ecdsa
 import Tests.Ed25519
 import Tests.Http
+import Tests.Stored
+import Tests.Types
 
 private def ecdsa {p : Nat} [IC.Curve (IC.Curve.Residue p)] (c : Tests.Ecdsa.Ecdsa p) (seed rounds : Nat) : IO Unit := do
   Tests.Ecdsa.damagedSignature c
@@ -15,7 +17,8 @@ private def ecdsa {p : Nat} [IC.Curve (IC.Curve.Residue p)] (c : Tests.Ecdsa.Ecd
   Tests.Basics.repeatedly "encodings" seed (rounds / 10) (Tests.Ecdsa.encodings c)
   Tests.Basics.repeatedly "signatures" seed (rounds / 40) (Tests.Ecdsa.signing c)
 
-/-- `lake exe tests`, which `lake test` runs too, or `lake exe tests <seed> <rounds>` for other or more random data. -/
+/-- `lake exe tests`, which `lake test` runs too, or `lake exe tests <seed> <rounds>` for other or more random data. With a text behind that, only
+the tests whose names have it in them. -/
 def main (args : List String) : IO UInt32 := do
   let seed := (args[0]?.bind (·.toNat?)).getD 1
   let rounds := (args[1]?.bind (·.toNat?)).getD 2000
@@ -30,6 +33,7 @@ def main (args : List String) : IO UInt32 := do
     ("subtypes", do Tests.Basics.repeatedly "subtypes" seed (10 * rounds) Tests.Basics.subtypes; return ""),
     ("order", do Tests.Basics.repeatedly "order" seed rounds Tests.Basics.order; return ""),
     ("descriptions", do Tests.Basics.descriptions; return ""),
+    ("type tables", do Tests.Basics.repeatedly "type tables" seed rounds Tests.Types.tables; return ""),
     ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return ""),
     ("certified maps", do Tests.Basics.repeatedly "certified maps" seed (rounds / 4) Tests.Certified.maps; return ""),
     ("signatures of subnets, the fields", do
@@ -68,12 +72,20 @@ def main (args : List String) : IO UInt32 := do
     ("recorded certificates", do
       Tests.Certificate.accepted; Tests.Certificate.contents; Tests.Certificate.exchanged; Tests.Certificate.smaller
       Tests.Certificate.damaged seed (rounds / 4); return ""),
-    ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return "")]
+    ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
+    ("stable values", do
+      Tests.Stored.numbers; Tests.Basics.repeatedly "texts of types" seed rounds Tests.Stored.texts
+      return toString (repr (← Tests.Stored.differential seed (rounds / 4)))),
+    ("stable values, histories", do return toString (repr (← Tests.Stored.histories seed rounds)))]
   -- This one runs first, and alone. The client works in the same threads as the tests above, which would keep it waiting, and after half a minute it
   -- gives up.
   let alone : List (String × IO String) := [("HTTP", do Tests.Http.client; return "")]
+  let wanted := [alone, tests].map (·.filter fun (name, _) => args[2]?.all fun (part : String) => name.contains part)
+  if wanted.all (·.isEmpty) then
+    IO.eprintln "no test has this text in its name"
+    return 1
   let mut failures := 0
-  for tests in [alone, tests] do
+  for tests in wanted do
     let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
     for (name, task) in running do
       match task.get with
