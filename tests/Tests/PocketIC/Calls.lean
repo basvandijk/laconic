@@ -191,6 +191,7 @@ test "large messages" (replica := two) do
   let (a, b, c) ← three
   check (← a.echoed b.canister 2_000_000)
   check (← a.echoed c.canister 1_900_000)
+  check (← a.doubled b.canister 200_000)
 
 test "long loops take neither stack nor memory" (replica := two) do
   let (a, b, _) ← three

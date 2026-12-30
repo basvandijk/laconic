@@ -224,6 +224,9 @@ initialize kept : IO.Ref (Option (Future Nat)) ← IO.mkRef none
 @[update] def echoed (other : Principal) (size : Nat) : Update Bool := do
   let data : ByteArray := ⟨(Array.range size).map (·.toUInt8)⟩
   return (← await (Other.echo other data)) == data
+@[update] def doubled (other : Principal) (size : Nat) : Update Bool := do
+  let n := 1 <<< (8 * size) - 1
+  return (← await (Other.double other n)) == 2 * n
 
 /-- An argument of any size, which is no message. -/
 @[update] def sized (other : Principal) (size : Nat) : Update String := do
