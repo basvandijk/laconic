@@ -130,13 +130,13 @@ private partial def prune (tree : IC.HashTree) : Gen IC.HashTree := do
 
 /-- Whether a label of this range could be in a part that is left out. It would lie between the label before that part and the one after it. So it is the first
 of the range, or the one that comes next after the label before the part, which has a zero more. (If that is the label after the part, there is no
-room for another one, but the library does not look so closely.) -/
+room for another one, but the library only sees that if the label after the part is the first of the range.) -/
 private def canHide (parts : List IC.HashTree) (first last : ByteArray) : Bool := parts.zipIdx.any fun (part, i) =>
   let less (a b : ByteArray) := compare a b == .lt
   let labels (parts : List IC.HashTree) := parts.filterMap fun | .labeled label _ => some label | _ => none
   let (before, after) := ((labels (parts.take i)).getLast?, (labels (parts.drop i)).head?)
   part matches .pruned _ && ((before.all (less · first) && after.all (less first ·)) ||
-    (before.map (·.push 0)).any fun next => !less next first && !less last next && !after.any (less · next))
+    (before.map (·.push 0)).any fun next => !less next first && !less last next && after.all fun label => !less label next && less first label)
 
 /-- What a tree says after some of its parts were left out has to be true, by the tree with all of them. -/
 def trees : Gen (Option String) := do
