@@ -24,6 +24,6 @@ lakefile needs two things:
     needs = ["Main"]
 
 `IC.Test.Basic` has the words that tests are written with, and `IC.Test.Commands` the commands `import_canister`, `test` and `check`.
-`IC.Test.Interface` is for calls whose values have no Lean types. `IC.Test.Run` is the program that runs the tests, and `lake test -- --help` says what it
-can do.
+`IC.Test.Interface` is for calls whose values have no Lean types. `IC.Test.Certified`, which a test has to import besides this module, checks answers with
+a proof. `IC.Test.Run` is the program that runs the tests, and `lake test -- --help` says what it can do.
 -/

@@ -2,6 +2,7 @@
 What the library for tests does, where the tests of canisters do not show it already. What it says of tests that are wrong is in `Runner` and `Slips`.
 -/
 import IC.Test
+import IC.Test.Certified
 open IC IC.Test
 open IC.Test.Internal (Answer)
 
@@ -110,6 +111,31 @@ test "`attempt` gives the response, and `try` catches the same" do
   -- But neither catches a failure of the test.
   for wrong in [discard <| attempt (α := Unit) (fail "wrong"), try fail "wrong" catch _ => pure ()] do
     expectFailure "wrong" wrong
+
+def parse (text : String) : Except String Nat := if let some n := text.toNat? then .ok n else .error s!"{text} is no number"
+
+test "functions whose errors are texts are steps too" do
+  let five ← parse "5"
+  check five == 5
+  check (← parse "6") == 6
+  check (← try parse "six" catch _ => pure 0) == 0
+  parse "7"
+  let wrong : List (TestM Unit) := [discard <| parse "seven", parse "seven", do parse "seven", do check (← parse "seven") == 7]
+  for act in wrong do expectFailure "seven is no number" act
+  expectFailure "eight is no number" (parse "eight")
+
+test "`verify` refuses a tree that is not made as `HashTree.fork` asks for" do
+  let c ← deploy Sys ("x", none)
+  let certified (tree : HashTree) : TestM HashTree := do
+    c.certify tree.rootHash
+    tick
+    let some certificate ← c.certificate | fail "there is no certificate"
+    verify c certificate tree.toCbor
+  let label (name : String) (tree : HashTree) : HashTree := .labeled name.toUTF8 tree
+  let (a, b) := (label "a" (.leaf "1".toUTF8), label "b" (.leaf "2".toUTF8))
+  for tree in [.fork a b, a, label "c" (.fork a b), .fork a (.pruned b.digest), .empty] do check (← certified tree).toCbor == tree.toCbor
+  for tree in [.fork a .empty, .fork .empty b, label "c" (.fork a .empty), .fork a (label "b" (.fork .empty b)), .fork (.fork a .empty) b] do
+    expectFailure "one side of a fork" (certified tree)
 
 test "comparisons" do
   let (one, two) := (1, 2)

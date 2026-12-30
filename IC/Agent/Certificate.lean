@@ -11,7 +11,7 @@ client checks an answer that a canister has certified, and reads what is in it:
       answer.witness key canister now
     let name ← tree.text? ["names", user]
 
-`import IC` does not contain this module.
+`import IC` does not contain this module. In tests, `IC.Test.verify` does the first two of these steps, with `import IC.Test.Certified`.
 -/
 
 namespace IC

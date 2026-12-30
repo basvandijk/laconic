@@ -156,6 +156,8 @@ instance [Answer α] : CoeOut (Call α) (TestM Unit) := ⟨fun call => do
 /-- The same for other steps, such as a function of the test's own. `discard <| …` drops an error on purpose. -/
 instance [Answer α] : CoeOut (TestM α) (TestM Unit) := ⟨fun act => do
   if let some error := Answer.error? (← act) then fail s!"this gives an error, and the test does not look at it: {error}"⟩
+/-- And for a function whose errors are texts. -/
+instance [Answer α] : CoeOut (Except String α) (TestM Unit) := ⟨fun result => (liftM result : TestM α)⟩
 
 /-- A message that `submit` has sent. -/
 structure Sent (α : Type) where
@@ -621,6 +623,9 @@ def expectReject [Shown α] (parts : String) (act : TestM α) : TestM PocketIC.R
   checkParts parts
   match ← act.outcome with
   | .error (.rejected _ _ response) => expectText parts (toString response); return response
+  | .error (.other e) =>
+    if mentions (toString e) parts then fail s!"no call was rejected, but this has failed: {e}\n  `expectFailure` is for all kinds of failures"
+    throw (.other e)
   | .error e => throw e
   | .ok a => fail s!"the call should be rejected, with the text: {parts}{((Shown.text? a).map ("\n  the answer is: " ++ ·)).getD ""}"
 

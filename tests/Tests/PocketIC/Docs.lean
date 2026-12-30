@@ -262,18 +262,24 @@ test "a canister without a library" do
 
 test "the tests in the guide" do
   let guide ← chapter "Tests"
-  let [first, more] := (blocks guide "lean").filter (·.contains "import_canister") | fail "these are not the tests in the guide"
+  let [first, more, proof] := (blocks guide "lean").filter (·.contains "import_canister") | fail "these are not the tests in the guide"
   let driver :: library :: _ := blocks guide "toml" | fail "there is no lakefile"
   let main := (blocks (← chapter "A first canister") "lean").head!
   let bank := s!"import IC\n{(blocks (← chapter "Errors") "lean").head!}\nexport_canister\n"
   let shop := (blocks (← chapter "What the system can do for you") "lean").head!
+  let names := s!"import IC\n{(blocks (← chapter "Certified answers") "lean").head!}\nexport_canister\n"
   -- The library `Main` is the last thing in the lakefile.
-  let lakefile := ((← guideLakefile).replace "\npackagesDir" s!"\n{driver}packagesDir") ++ "roots = [\"Main\", \"Bank\", \"Shop\"]\n\n" ++ library
-  withProject [("lakefile.toml", lakefile), ("Main.lean", main), ("Bank.lean", bank), ("Shop.lean", shop), ("Tests.lean", s!"{first}\n{more}")] fun folder => do
+  let lakefile := ((← guideLakefile).replace "\npackagesDir" s!"\n{driver}packagesDir") ++ "roots = [\"Main\", \"Bank\", \"Shop\", \"Names\"]\n\n" ++ library
+  let files := [("lakefile.toml", lakefile), ("Main.lean", main), ("Bank.lean", bank), ("Shop.lean", shop), ("Names.lean", names),
+    ("Tests.lean", s!"{first}\n{more}")]
+  withProject files fun folder => do
+    IO.FS.createDir (folder / "Tests")
+    IO.FS.writeFile (folder / "Tests" / "Names.lean") proof
     let (status, printed) ← lake folder #["test"]
     unless status == 0 do fail printed
-    check mentions printed "4 tests, 4 passed, 0 failed"
+    check mentions printed "5 tests, 5 passed, 0 failed"
     let passes :: fails :: _ := blocks guide "" | fail "the guide does not show what is printed"
+    IO.FS.removeFile (folder / "Tests" / "Names.lean")
     IO.FS.writeFile (folder / "Tests.lean") first
     -- Tests run at the same time, so any of them can be the first to end.
     let lines (report : String) := ((withoutTimes report).trimAscii.toString.splitOn "\n").mergeSort
@@ -328,6 +334,7 @@ def interfaces := [
   ("Counter", "service : { add : (nat) -> (nat); get : () -> (nat) query; reset : () -> () }"),
   ("Guestbook", "service : {}"),
   ("Ledger", "service : { icrc1_transfer : (record { to : principal; amount : nat }) -> (variant { Ok : nat; Err : variant { InsufficientFunds } }) }"),
+  ("Names", "service : { nameOf : (principal) -> (record { value : opt text; certificate : blob; witness : blob }) query }"),
   ("NewCounter", "service : {}"),
   ("Shop", "service : { price : () -> (text) }"),
   ("Token", "service : (text, nat8) -> {}"),
@@ -347,9 +354,9 @@ variable (answer : Answer) (rootKey : IC.Bls12381.PublicKey) (canister user : Pr
 
 /-- What the examples of `IC.Test` take for granted. -/
 def forTests : String :=
-  "import IC.Test\nopen IC.Test\nset_option linter.unusedVariables false\n" ++
+  "import IC.Test\nimport IC.Test.Certified\nopen IC.Test\nset_option linter.unusedVariables false\n" ++
   String.join (interfaces.map fun (name, _) => s!"import_canister {name} from \"{name}.did\" \"{name}.wasm\"\n") ++
-  "variable (alice to : Principal) (browser : Browser) (counter : Counter) (guestbook : Guestbook) (ledger : Ledger) (shop : Shop) (vault : Vault)\n"
+  "variable (alice to : Principal) (browser : Browser) (counter : Counter) (guestbook : Guestbook) (ledger : Ledger) (names : Names) (shop : Shop) (vault : Vault)\n"
 
 test "the examples in the comments of the clients and of `IC.Test`" do
   let codeIn (file : String) : IO (List String) :=
@@ -365,4 +372,5 @@ test "the examples in the comments of the clients and of `IC.Test`" do
     ("IC.Agent.Certificate", ← pieces forCertificates "Except String Unit" ["IC/Agent/Certificate.lean"]),
     -- These are parts of one file.
     ("IC.Test", "\n".intercalate (← codeIn "IC/Test.lean")),
-    ("the other modules", ← pieces forTests "TestM Unit" ["IC/Test/Basic.lean", "IC/Test/Commands.lean", "IC/Test/Interface.lean", "IC/Test/Monad.lean"])]
+    ("the other modules", ← pieces forTests "TestM Unit" ["IC/Test/Basic.lean", "IC/Test/Certified.lean", "IC/Test/Commands.lean",
+      "IC/Test/Interface.lean", "IC/Test/Monad.lean"])]

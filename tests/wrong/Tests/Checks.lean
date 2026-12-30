@@ -177,6 +177,11 @@ test "another failure than the expected one" do
   let till ← deploy Till
   expectFailure "there are only" till.reset
 
+/-- ✗ no call was rejected, but this has failed: there are only 0
+`expectFailure` is for all kinds of failures -/
+test "a failure that is no rejection" do
+  expectReject "there are only" (IO.ofExcept (.error "there are only 0" : Except String Nat))
+
 /-- ✗ this needs a part of the text, or it accepts any failure. If any will do, write `check (← attempt (…)) matches .error _` -/
 test "any failure" do
   let till ← deploy Till
@@ -219,14 +224,14 @@ test "an early return" do
   if (← till.get) == 0 then return
   check (← till.get) == 77
 
-/-- ✓ (never came to the check in line 227, -/
+/-- ✓ (never came to the check in line 232, -/
 test "a loop over nothing" do
   let till ← deploy Till
   check (← till.get) == 0
   for n in ([] : List Nat) do
     check (← till.add n) == 77
 
-/-- ✓ (never came to the checks in lines 233, 234, -/
+/-- ✓ (never came to the checks in lines 238, 239, -/
 test "a condition that does not hold" do
   check 1 == 1
   if 1 + 1 == 3 then

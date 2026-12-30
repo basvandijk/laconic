@@ -214,6 +214,10 @@ instance : MonadReaderOf Env TestM := ⟨⟨pure⟩⟩
 instance : MonadWithReaderOf Env TestM := ⟨fun change x => ⟨fun env => x.runIn (change env)⟩⟩
 instance : MonadLift (EIO Failure) TestM := ⟨fun act => ⟨fun _ => act⟩⟩
 instance : MonadLift IO TestM := ⟨fun act => ⟨fun _ => act.toEIO .other⟩⟩
+/-- A function whose errors are texts is a step too: `let price ← parsePrice "5"`. If there is an error, the test fails with it. -/
+instance : MonadLift (Except String) TestM := ⟨fun result => ⟨fun _ => match result with
+  | .ok a => pure a
+  | .error text => throw (.other (.userError text))⟩⟩
 instance : Inhabited (TestM α) := ⟨throw default⟩
 
 /-- A loop runs in `EIO`. Otherwise each round would be a part of the one before it, and after some 100,000 of them the stack would be full. -/

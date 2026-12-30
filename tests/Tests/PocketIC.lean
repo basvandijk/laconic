@@ -110,6 +110,9 @@ def instances (server : Server) (counter : ByteArray) : IO Unit := do
   check (other.query (get c)) 0
   -- Several tasks can use an instance at the same time.
   let tasks ← (List.range 4).mapM fun _ => IO.asTask (prio := .dedicated) do for _ in [0:5] do discard <| one.update (add c 1)
+  for _ in [0:20] do
+    let key ← one.rootKey
+    check (return (key.size, key.extract 0 4)) (133, hex! "30818230")
   for task in tasks do IO.ofExcept task.get
   check (one.query (get c)) 25
   -- One request after another needs only one connection.

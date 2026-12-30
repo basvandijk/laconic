@@ -1,4 +1,5 @@
 import IC.Base64
+import IC.Cbor
 import IC.Management
 import IC.PocketIC.Http
 import IC.Sha256
@@ -237,9 +238,8 @@ private def field [Lean.FromJson α] (json : Json) (name : String) : IO α := IO
 /-- A JSON object as bytes. -/
 private def bytesOf (json : Json) : ByteArray := json.compress.toUTF8
 
-/-- Sends a request, again and again as long as the instance does something else. If the server refuses it, this throws. `whileWaiting` is as in
-`Server.request`, and also done before each attempt. -/
-def Server.ask (server : Server) (method path : String) (body : ByteArray := .empty) (whileWaiting : IO Unit := return) : IO Json := do
+/-- As `Server.ask`, for an answer of any kind. -/
+private def Server.respond (server : Server) (method path : String) (body : ByteArray := .empty) (whileWaiting : IO Unit := return) : IO Http.Response := do
   let looked ← IO.mkRef (← IO.monoMsNow)
   let whileWaiting := do
     whileWaiting
@@ -263,6 +263,12 @@ def Server.ask (server : Server) (method path : String) (body : ByteArray := .em
       let some panic ← server.panic? | throw e
       throw (.userError s!"{e}\nSomething in PocketIC has failed:\n{panic}")
   unless response.status == 200 || response.status == 201 do throw <| .userError s!"PocketIC {method} {path}: HTTP {response.status} {response.text}"
+  return response
+
+/-- Sends a request, again and again as long as the instance does something else. If the server refuses it, this throws. `whileWaiting` is as in
+`Server.request`, and also done before each attempt. -/
+def Server.ask (server : Server) (method path : String) (body : ByteArray := .empty) (whileWaiting : IO Unit := return) : IO Json := do
+  let response ← server.respond method path body whileWaiting
   if response.body.isEmpty then return .null
   IO.ofExcept (Json.parse response.text)
 
@@ -295,6 +301,14 @@ private def subnetsIn (topology : Json) : IO (Array Subnet) := do
 
 /-- The subnets that there are now, in no particular order. -/
 def subnetsNow (pic : PocketIC) : IO (Array Subnet) := do subnetsIn (← pic.get "/read/topology")
+
+/-- The public key of the root subnet, with which clients check certificates (`IC.Certificate.publicKey` reads it). The real network has another
+one, `IC.Certificate.mainnetKey`. -/
+def rootKey (pic : PocketIC) : IO ByteArray := do
+  let path := "/api/v2/status"
+  let response ← pic.server.respond "GET" s!"/instances/{pic.id}{path}" (whileWaiting := pic.whileWaiting path)
+  if let .ok (.map entries) := Cbor.decode response.body then if let some (.bytes key) := entries.lookup "root_key" then return key
+  throw (.userError "PocketIC does not say what its root key is")
 
 /-- Makes an instance. Its clock begins at a time in May 2021. Unless somebody moves it, it moves by a nanosecond in each round. `whileWaiting` is
 that of the instance (see `PocketIC.whileWaiting`), and is also done until there is one, for the path `/instances`. -/

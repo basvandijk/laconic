@@ -718,7 +718,8 @@ A certificate or a witness that is not right is an error, and so is a tree that 
 path. For the Internet Computer, `rootKey` is `Certificate.mainnetKey`. The time is `← IC.time` in a canister,
 and in other programs, with `import Std.Time`, it is
 `(← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt.toNat`. How the program gets the answer is up to
-you: this library has no agent for that yet.
+you: this library has no agent for that yet. [Tests](#answers-with-a-proof) are clients too, and have a shorter
+way to do this.
 
 ### What can be proved
 
@@ -1128,6 +1129,43 @@ Tests can also be in several files, in the folder `Tests`. What they share is in
 also `import_canister`. `lake test -- upgrade` runs only the tests with this word in their name, or in the name
 of their file, and `lake test -- --help` lists the options. With `WASM64=1` in the environment the canisters have
 64-bit addresses.
+
+### Answers with a proof
+
+Clients of a canister with [certified answers](#certified-answers) trust what is proved, and not what the node
+says. So a test should look at both. This one is for the first canister of that chapter, in a file `Names.lean`,
+with `import IC` before it and `export_canister` after it. (So `roots` needs `"Names"` as well.) The test has a
+file of its own too, `Tests/Names.lean`:
+
+```lean
+import IC.Test
+import IC.Test.Certified
+open IC.Test (as deploy user verify)
+
+import_canister Names from Names
+
+test "clients get a proof of a name, and of the lack of one" do
+  let names ← deploy Names
+  let (alice, bob) := (user "alice", user "bob")
+  as alice (names.setName "Alice")
+  for (who, name) in [(alice, some "Alice"), (bob, none)] do
+    let answer ← names.nameOf who
+    let tree ← verify names answer.certificate answer.witness
+    check (← tree.text? ["names", who]) == name
+    check answer.value == name
+```
+
+`verify` does what [a client has to do](#the-clients-part), and gives the hash tree that the answer shows. The
+test fails if the certificate is not from the subnet of the canister, or is older than five minutes, if the
+witness does not belong to it, or if the tree does not show what is at the path. To expect such a failure, take
+`expectFailure`, since `expectReject` is only for calls: after `wait (minutes 6)` it is
+`expectFailure "seconds old" (verify names answer.certificate answer.witness)`.
+
+A certificate is for all that is certified, and not for one answer. So the witness of another answer fits as
+well, if nothing has changed in between.
+
+A client of your own in Lean needs the key and the time of the test:
+`certifiedName answer.certificate answer.witness (← rootKey) names alice (← time)`.
 
 ### A program with PocketIC
 
