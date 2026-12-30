@@ -1,12 +1,13 @@
+import IC.Curve.Field
+
 /-!
 The fields of the curve BLS12-381: `Fp`, the integers modulo a prime number `p` of 381 bits, and two extensions of it, `Fp2` and `Fp12`.
 
-The numbers are Lean's own. Each operation on large ones is a call of Lean's runtime, in which a sum takes about as long as a product, and
-a remainder about twice as long. So these formulas have few operations of any kind, and above all few remainders, whereas the usual ones save
-products by means of more sums. For the same reason there is no `Fp6` between `Fp2` and `Fp12`: it would save nothing.
+There is no `Fp6` between `Fp2` and `Fp12`. It would save products by means of more sums, which are not cheap with Lean's numbers.
 -/
 
 namespace IC.Bls12381
+open Curve
 
 /-! ## Numbers -/
 
@@ -22,62 +23,10 @@ def r : Nat := 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff0000000
 example : r = seed ^ 4 - seed ^ 2 + 1 := by decide
 example : 3 * (p + seed) = (seed + 1) ^ 2 * r := by decide
 
-/-- Goes through the binary digits of `n` below the highest one, from high to low: for each it doubles, and for a 1 it adds as well. -/
-@[specialize] def ladder (n : Nat) (double add : α → α) (a : α) : α := go n.log2 a
-where @[specialize] go : Nat → α → α
-  | 0, a => a
-  | k + 1, a => let a := double a; go k (if n.testBit k then add a else a)
-
-/-! ## The operations -/
-
-/-- What `Fp` and `Fp2` have in common.
-
-A value consists of integers that stand for their remainders modulo `p`. Sums, differences and small multiples stay as they come, so they
-can be larger than `p`, or negative. This is always right, but products of long numbers take long. So `*` makes its result short again. -/
-class Field (F : Type) extends Add F, Sub F, Neg F, Mul F, SMul Nat F, BEq F where
-  ofNat : Nat → F
-  /-- The product as it comes, for a sum of products: there one `reduce` at the end is enough. -/
-  times : F → F → F
-  /-- The remainders themselves. -/
-  reduce : F → F
-  /-- Of zero this is zero. -/
-  inverse : F → F
-  sqrt? : F → Option F
-
-export Field (reduce inverse sqrt?)
-@[inherit_doc] infixl:70 " ⊗ " => Field.times
-
-@[always_inline] instance [Field F] : OfNat F n := ⟨Field.ofNat n⟩
-
 /-! ## Fp -/
 
-/-- An integer, which stands for its remainder modulo `p`. -/
-structure Fp where
-  int : Int
-  deriving Inhabited
-
-namespace Fp
-
-/-- The remainder, at least 0 and less than `p`. -/
-def toNat (a : Fp) : Nat := (a.int % p).toNat
-
-def pow (a : Fp) (n : Nat) : Fp := ⟨Nat.powMod a.toNat n p⟩
-
-@[always_inline] instance : Field Fp where
-  ofNat n := ⟨n⟩
-  add a b := ⟨a.int + b.int⟩
-  sub a b := ⟨a.int - b.int⟩
-  neg a := ⟨-a.int⟩
-  smul n a := ⟨n * a.int⟩
-  times a b := ⟨a.int * b.int⟩
-  reduce a := ⟨a.int % p⟩
-  mul a b := ⟨a.int * b.int % p⟩
-  beq a b := (a.int - b.int) % p == 0
-  inverse a := a.pow (p - 2)
-  -- This is a root if there is one, since `p` is 3 modulo 4.
-  sqrt? a := let b := a.pow ((p + 1) / 4); if b.int * b.int % p == a.int % p then some b else none
-
-end Fp
+/-- The integers modulo `p`. -/
+abbrev Fp := Residue p
 
 /-! ## Fp2 -/
 
@@ -175,7 +124,7 @@ def mulSparse (a : Fp12) (b0 b2 b3 : Fp2) : Fp12 :=
 def conj (a : Fp12) : Fp12 := ⟨a.c0, -a.c1, a.c2, -a.c3, a.c4, -a.c5⟩
 
 /-- `ξ ^ ((p - 1) / 6)`. This is the short way to it, since `ξ² = 2 * i`. -/
-def γ : Fp2 := let g := Fp.pow 2 ((p - 7) / 12); ⟨g, -g⟩
+def γ : Fp2 := let g := Residue.pow 2 ((p - 7) / 12); ⟨g, -g⟩
 
 /-- `a ^ p`, for which `w` becomes `γ * w`, and the coefficients their conjugates. -/
 def frobenius (a : Fp12) : Fp12 :=

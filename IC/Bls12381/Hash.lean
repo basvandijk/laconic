@@ -6,6 +6,7 @@ From messages to points of `G1`, as RFC 9380 ("Hashing to Elliptic Curves") defi
 -/
 
 namespace IC.Bls12381
+open Curve
 
 /-- `expand_message_xmd` of the RFC with SHA-256: `size` bytes that look random. The domain has at most 255 bytes. -/
 def expandMessage (message domain : ByteArray) (size : Nat) : ByteArray := Id.run do

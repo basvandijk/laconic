@@ -10,7 +10,8 @@ import Tests.HashTree
 
 namespace Tests.Certificate
 open IC
-open Tests.Bls12381 (firstWrong flip publicKey sign)
+open Tests.Bls12381 (publicKey sign)
+open Tests.Signatures (firstWrong flip numberBytes)
 open Tests.HashTree (cborOf leb128)
 
 /-- Ends the test with what is wrong. -/
@@ -36,7 +37,7 @@ private def rootKey : Except String Bls12381.PublicKey := IC.Certificate.publicK
 private def subnet : ByteArray := hex! "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c02"
 private def otherSubnet : ByteArray := subnet.set! 0 0
 
-private def canister (n : Nat) : Principal := (Principal.ofBytes? (IC.Bls12381.numberBytes n 8 ++ ⟨#[1, 1]⟩)).get!
+private def canister (n : Nat) : Principal := (Principal.ofBytes? (numberBytes n 8 ++ ⟨#[1, 1]⟩)).get!
 
 /-- A time in nanoseconds, at which the certificates here are made. -/
 private def now : Nat := 1700000000 * 10 ^ 9

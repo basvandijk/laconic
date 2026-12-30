@@ -5,7 +5,7 @@ import Tests.Bls12381.Curve
 import Tests.Bls12381.Noble
 
 namespace Tests.Bls12381
-open IC IC.Bls12381
+open IC IC.Curve IC.Bls12381 Signatures
 
 /-! ## The pairing -/
 
@@ -105,12 +105,8 @@ def signing : Gen (Option String) := do
     if verify key message (compressG1 (S + (← anyPointOfOrder g1 q))) then return s!"a signature with a point of order {q} added to it: {signature}"
   return none
 
-/-- With any bit changed, nothing fits any more. -/
 def damagedSignatures : IO Unit := do
   let some (key, message, signature) := signatures.getLast? | throw (.userError "there are no signatures")
-  let bits (bytes : ByteArray) := List.range (8 * bytes.size)
-  if let some bit := firstWrong (bits signature) fun bit => !verify key message (flip signature bit) then throw (.userError s!"bit {bit} of the signature")
-  if let some bit := firstWrong (bits key) fun bit => !verify (flip key bit) message signature then throw (.userError s!"bit {bit} of the key")
-  if let some bit := firstWrong (bits message) fun bit => !verify key (flip message bit) signature then throw (.userError s!"bit {bit} of the message")
+  damaged verify key message signature
 
 end Tests.Bls12381

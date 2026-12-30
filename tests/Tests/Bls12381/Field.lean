@@ -4,46 +4,27 @@ The fields of the signatures of subnets: what has to hold for all of their eleme
 import Tests.Bls12381.Basic
 
 namespace Tests.Bls12381
-open IC.Bls12381
-
-/-- What holds in every field. -/
-def field (F : Type) [Field F] [Random F] [Inhabited F] : Gen (Option String) := do
-  let a : F ← Random.any
-  let b : F ← Random.any
-  let c : F ← Random.any
-  unless a + b == b + a && (a + b) + c == a + (b + c) && a - b == a + -b && a - a == 0 && 3 • a == a + a + a do return "a sum"
-  unless a * b == b * a && (a * b) * c == a * (b * c) && (a + b) * c == a * c + b * c && a * 1 == a && a * 0 == 0 do return "a product"
-  unless reduce (a ⊗ b + c) == a * b + c && reduce a == a do return "a product without its remainder"
-  if a == b || a == a + 1 then return "different elements that are equal"
-  unless a * inverse a == 1 do return "an inverse"
-  let root := sqrt? (a * a)
-  unless root == some a || root == some (-a) do return "the root of a square"
-  if let some root := sqrt? b then unless root * root == b do return "a root"
-  return none
-
-#guard inverse (0 : Fp) == 0 && sqrt? (0 : Fp) == some 0 && sqrt? (Field.ofNat p : Fp) == some 0
-#guard inverse (0 : Fp2) == 0 && sqrt? (0 : Fp2) == some 0 && sqrt? (Field.ofNat p : Fp2) == some 0
+open IC IC.Curve IC.Bls12381 Signatures
 
 /-! ## Fp -/
 
 def fp : Gen (Option String) := do
-  if let some wrong ← field Fp then return wrong
+  -- -1 is no square.
+  if let some wrong ← residues p (-1) then return wrong
   let a : Fp ← Random.any
-  -- -1 is no square, so one of the two is.
-  unless (sqrt? a).isSome != (sqrt? (-a)).isSome do return "neither a nor -a is a square, or both are"
-  unless (sqrt? a).isSome == (a.pow ((p - 1) / 2) == 1) do return "Euler's criterion for squares"
-  unless Curve.isLarger a != Curve.isLarger (-a) && Curve.isLarger a == (a.toNat > (-a).toNat) do return "the larger one of a and -a"
-  unless a.toNat < p && (Fp.mk a.toNat) == a && a == ⟨a.int + 5 * p⟩ && a == ⟨a.int - 5 * p⟩ do return "a remainder"
+  unless Curve.sign a != Curve.sign (-a) && Curve.sign a == (a.toNat > (-a).toNat) do return "the larger one of a and -a"
   return none
 
-#guard !Curve.isLarger (1 : Fp) && Curve.isLarger (-1 : Fp) && !Curve.isLarger (0 : Fp)
-#guard !Curve.isLarger (Fp.mk ((p - 1) / 2)) && Curve.isLarger (Fp.mk ((p + 1) / 2))
+#guard !Curve.sign (1 : Fp) && Curve.sign (-1 : Fp) && !Curve.sign (0 : Fp)
+#guard !Curve.sign (Residue.mk ((p - 1) / 2) : Fp) && Curve.sign (Residue.mk ((p + 1) / 2) : Fp)
 
 /-! ## Fp2 -/
 
 private def ξ : Fp2 := (1 : Fp2).timesξ
 private def i : Fp2 := ⟨0, 1⟩
 #guard i * i == -1 && ξ == 1 + i
+-- Zero in another form.
+#guard sqrt? (Field.ofNat p : Fp2) == some 0 && inverse (Field.ofNat p : Fp2) == 0
 
 def fp2 : Gen (Option String) := do
   if let some wrong ← field Fp2 then return wrong
@@ -55,14 +36,14 @@ def fp2 : Gen (Option String) := do
   unless a.conj == ladder p (fun b => b * b) (· * a) a do return "the conjugate, which is the power p"
   -- ξ is no square, so one of the two is.
   unless (sqrt? a).isSome != (sqrt? (a * ξ)).isSome do return "neither a nor a * ξ is a square, or both are"
-  unless Curve.isLarger a != Curve.isLarger (-a) && Curve.isLarger a == Curve.isLarger a.im do return "the larger one of a and -a"
+  unless Curve.sign a != Curve.sign (-a) && Curve.sign a == Curve.sign a.im do return "the larger one of a and -a"
   -- In these cases the formula for roots could divide by zero.
   let real : Fp2 := ⟨b, 0⟩
   let imaginary : Fp2 := ⟨0, b⟩
   unless (sqrt? real).any fun root => root * root == real do return "the root of a number of Fp, which always has one"
   unless (sqrt? imaginary).all fun root => root * root == imaginary do return "the root of a multiple of i"
   unless (sqrt? (imaginary * imaginary)).any fun root => root == imaginary || root == -imaginary do return "the root of the square of a multiple of i"
-  unless Curve.isLarger real == Curve.isLarger b do return "the larger one of two without i"
+  unless Curve.sign real == Curve.sign b do return "the larger one of two without i"
   return none
 
 /-! ## Fp12 -/

@@ -9,6 +9,7 @@ Only what is public goes through this code, so it does not matter that some numb
 -/
 
 namespace IC.Bls12381
+open Curve
 
 def domain : ByteArray := "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_".toUTF8
 

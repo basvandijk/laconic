@@ -1,10 +1,10 @@
 /-
-The curves of the signatures of subnets, and the groups in them: laws, tried with random points, and encodings.
+The curves of the signatures of subnets: the groups in them, and encodings.
 -/
 import Tests.Bls12381.Basic
 
 namespace Tests.Bls12381
-open IC IC.Bls12381
+open IC IC.Curve IC.Bls12381 Signatures
 
 /-- A group with the curve that it is in. -/
 structure Group (F : Type) [Curve F] where
@@ -33,34 +33,14 @@ def g2 : Group Fp2 where
   compress := compressG2
   decompress? := G2.decompress?
 
-/-! ## Laws -/
-
 section
 variable [Curve F] [Random F] [Inhabited F]
 
-def isOnCurve (P : Point F) : Bool := P.y * P.y * P.z == P.x * P.x * P.x + Curve.timesB 1 * P.z * P.z * P.z
-
-/-- What holds for all points of the curve, also for those outside of the group. -/
-def curve (g : Group F) : Gen (Option String) := do
-  let zero : Point F := .infinity
-  let P : Point F ← anyPoint
-  let Q : Point F ← anyPoint
-  let R : Point F ← anyPoint
-  let (m, n) := (← below (2 ^ 256), ← below (2 ^ 64))
-  unless isOnCurve P && isOnCurve (P + Q) && isOnCurve P.double && !(P == Q) && !(P + Q == P) do return "points of the curve"
-  unless P + Q == Q + P && (P + Q) + R == P + (Q + R) && P + zero == P && zero + P == P && P + -P == zero do return "a sum"
-  unless P.double == P + P do return "a double"
-  unless P.mul 0 == zero && P.mul 1 == P && P.mul 3 == P + P + P && P.mul (m + n) == P.mul m + P.mul n && (P.mul m).mul n == P.mul (m * n) do
-    return "a multiple"
-  unless P.mul (g.cofactor * r) == zero do return "the number of points of the curve"
-  let some (x, y) := P.double.affine? | return "a point without coordinates"
-  unless P.double == ⟨x, y, 1⟩ && y * y == x * x * x + Curve.timesB 1 do return "the coordinates of a point"
-  return none
+/-- The laws hold for all points of the curve, also for those outside of the group. -/
+def points (g : Group F) : Gen (Option String) := curve F (g.cofactor * r)
 
 private def isRight (g : Group F) : Bool :=
-  let zero : Point F := .infinity
-  zero + zero == zero && zero.double == zero && zero == -zero && zero.affine?.isNone && isOnCurve zero &&
-    isOnCurve g.generator && g.isMember g.generator && !(g.generator == zero) && g.generator.mul r == zero
+  isOnCurve g.generator && g.isMember g.generator && !(g.generator == .infinity) && g.generator.mul r == .infinity
 #guard isRight g1 && isRight g2
 
 /-! ## Who is in the group -/

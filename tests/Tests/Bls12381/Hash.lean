@@ -5,7 +5,7 @@ import Tests.Bls12381.Curve
 import Tests.Bls12381.Rfc9380
 
 namespace Tests.Bls12381
-open IC IC.Bls12381
+open IC IC.Curve IC.Bls12381 Signatures
 
 /-! ## The vectors of the RFC -/
 

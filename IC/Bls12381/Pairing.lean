@@ -5,6 +5,7 @@ The pairing of `G1` and `G2`: for points `P` and `Q` of these groups, a number `
 -/
 
 namespace IC.Bls12381
+open Curve
 
 /-! ## Lines -/
 
@@ -15,18 +16,18 @@ structure Line where
   deriving Inhabited
 
 /-- The tangent of the curve at a point. -/
-def Point.tangent (P : G2) : Line :=
+def G2.tangent (P : G2) : Line :=
   ⟨reduce (P.y.square - 3 • Curve.timesB P.z.square), -(3 • P.x * P.x), 2 • P.y * P.z⟩
 
 /-- The line through two different points. -/
-def Point.chord (P Q : G2) : Line :=
+def G2.chord (P Q : G2) : Line :=
   let s := reduce (P.y ⊗ Q.z - Q.y ⊗ P.z)
   let t := reduce (P.x ⊗ Q.z - Q.x ⊗ P.z)
   ⟨reduce (s ⊗ Q.x - t ⊗ Q.y), -s * Q.z, t * Q.z⟩
 
 /-- The lines that Miller's algorithm needs for a point, which must not be infinity: those with which `seed * Q` is calculated. -/
 def G2.lines (Q : G2) : Array Line :=
-  (ladder seed (fun (T, lines) => (T.double, lines.push T.tangent)) (fun (T, lines) => (T + Q, lines.push (T.chord Q))) (Q, #[])).2
+  (ladder seed (fun (T, lines) => (T.double, lines.push (tangent T))) (fun (T, lines) => (T + Q, lines.push (chord T Q))) (Q, #[])).2
 
 /-! ## The pairing -/
 
