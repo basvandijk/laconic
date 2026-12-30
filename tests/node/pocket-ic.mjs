@@ -131,7 +131,7 @@ export class PocketIc {
     await this.manage('install_code', InstallCode, { mode, canister_id: canister, wasm_module: module, arg, sender_canister_version: [] }, null,
       { effective: { CanisterId: base64(canister.toUint8Array()) } });
   }
-  upgrade(canister, wasm, { arg, options } = {}) { return this.install(canister, wasm, { arg, mode: { upgrade: options ? [options] : [] } }); }
+  upgrade(canister, wasm, { arg } = {}) { return this.install(canister, wasm, { arg, mode: { upgrade: [] } }); }
   async logs(canister) {
     const reply = await this.query(management, 'fetch_canister_logs', new Uint8Array(IDL.encode([IDL.Record({ canister_id: IDL.Principal })], [{ canister_id: canister }])),
       { effective: { CanisterId: base64(canister.toUint8Array()) } });
@@ -146,7 +146,5 @@ const Settings = IDL.Record({ controllers: IDL.Opt(IDL.Vec(IDL.Principal)), free
   wasm_memory_limit: IDL.Opt(IDL.Nat), wasm_memory_threshold: IDL.Opt(IDL.Nat),
   environment_variables: IDL.Opt(IDL.Vec(IDL.Record({ name: IDL.Text, value: IDL.Text }))) });
 const noSettings = { controllers: [], freezing_threshold: [], wasm_memory_limit: [], wasm_memory_threshold: [], environment_variables: [] };
-const Persistence = IDL.Variant({ keep: IDL.Null, replace: IDL.Null });
-const InstallCode = IDL.Record({ mode: IDL.Variant({ install: IDL.Null, reinstall: IDL.Null,
-  upgrade: IDL.Opt(IDL.Record({ skip_pre_upgrade: IDL.Opt(IDL.Bool), wasm_memory_persistence: IDL.Opt(Persistence) })) }),
-canister_id: IDL.Principal, wasm_module: IDL.Vec(IDL.Nat8), arg: IDL.Vec(IDL.Nat8), sender_canister_version: IDL.Opt(IDL.Nat64) });
+const InstallCode = IDL.Record({ mode: IDL.Variant({ install: IDL.Null, reinstall: IDL.Null, upgrade: IDL.Opt(IDL.Record({})) }),
+  canister_id: IDL.Principal, wasm_module: IDL.Vec(IDL.Nat8), arg: IDL.Vec(IDL.Nat8), sender_canister_version: IDL.Opt(IDL.Nat64) });

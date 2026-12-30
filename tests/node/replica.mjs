@@ -65,9 +65,9 @@ class Installed {
     return { ...methods, submit };
   }
   /** Replaces the program, and keeps the state. */
-  async upgrade(program = this.program, { args = [], options } = {}) {
+  async upgrade(program = this.program, { args = [] } = {}) {
     for (let rounds = 0; ; rounds++) {
-      try { await this.pic.upgrade(this.id, program.wasm, { arg: encode(program.init, args), options }); break; }
+      try { await this.pic.upgrade(this.id, program.wasm, { arg: encode(program.init, args) }); break; }
       catch (error) {
         // After an installation with many instructions the canister has to wait for some rounds.
         if (error.errorCode !== 'CanisterInstallCodeRateLimited' || rounds === 1000) throw error;
