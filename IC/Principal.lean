@@ -45,7 +45,8 @@ private theorem compareBytes_eq (a b : ByteArray) (i : Nat) :
     · next h' => rw [done b h', List.compareLex_nil_nil]
 termination_by a.size - i
 
-private theorem compare_bytes (a b : ByteArray) : compare a b = compare a.data.toList b.data.toList := by
+/-- This is the order of their lists. -/
+theorem compare_bytes (a b : ByteArray) : compare a b = compare a.data.toList b.data.toList := by
   show IC.compareBytes a b 0 = _
   rw [compareBytes_eq]; rfl
 
