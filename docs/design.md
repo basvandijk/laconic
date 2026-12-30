@@ -214,7 +214,7 @@ which one case distinction in it is enough. There everything that the standard l
 calls itself through closures, and `Array.foldl` belongs to that: 10,000 elements need more than the whole
 stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Codec/Encode.lean),
 or the loop is in a function without such arguments.
-[unspecialized.test.mjs](../tests/node/unspecialized.test.mjs) has 100,000 elements in each container. One limit
+[Unspecialized.lean](../tests/Tests/PocketIC/Unspecialized.lean) has 100,000 elements in each container. One limit
 is left: if a `HashMap` or `HashSet` is read there, no more than 12,288 of its keys can be in the same bucket,
 since Lean's `insert` takes stack for each of them.
 
