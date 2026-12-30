@@ -1136,7 +1136,7 @@ build` has written, `build/Main/main.wasm.gz`.
 ### The tests of this library
 
 [Tests.lean](../examples/Tests.lean) tests the examples: a ledger, a vault that keeps tokens on it, and a web
-site. Many of the other tests still use PocketIC from JavaScript. To run them all, in a copy of
+site. Some of the other tests still use PocketIC from JavaScript. To run them all, in a copy of
 [the repository](https://github.com/basvandijk/laconic):
 
 ```bash

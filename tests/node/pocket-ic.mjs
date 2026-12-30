@@ -26,8 +26,7 @@ export class CallError extends Error {
 /** Starts a server process; stops when the returned object is closed. */
 export async function startServer({ binary = process.env.POCKET_IC_BIN || 'pocket-ic', showLogs = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'pocket-ic-')), portFile = join(directory, 'server.port');
-  // Without requests it stops after --ttl seconds, also if its tests have crashed. Those of the documentation
-  // compile canisters between their requests, which takes minutes on a new machine.
+  // Without requests it stops after --ttl seconds, also if its tests have crashed.
   const server = spawn(binary, ['--port-file', portFile, '--ttl', '600'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let errors = '', failure;
   server.on('error', error => { failure = error; });

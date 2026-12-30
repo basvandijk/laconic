@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { install } from '../../pocket-ic/install.mjs';
-import { project, target, wasm64 } from './compile.mjs';
+import { project, target } from './compile.mjs';
 
 const run = (program, args, directory = '.') => new Promise((resolve, reject) => {
   const child = spawn(program, args, { cwd: join(project, directory), stdio: 'inherit' });
@@ -53,8 +53,7 @@ try {
     if (!chosen.length) await run('lake', ['test']);
   });
   const sources = files.map(file => readFileSync(join(import.meta.dirname, file), 'utf8')).join('\n');
-  const canisters = readdirSync(join(project, 'tests/canisters')).map(file => file.replace('.lean', '')).filter(name => sources.includes(`'${name}'`))
-    .flatMap(name => (sources.includes(`both('${name}')`) ? [false, true] : [wasm64]).map(wasm64 => target(name, wasm64)));
+  const canisters = readdirSync(join(project, 'tests/canisters')).map(file => file.replace('.lean', '')).filter(name => sources.includes(`'${name}'`)).map(name => target(name));
   if (canisters.length) await phase(`${canisters.length} canisters`, () => run('lake', ['build', ...canisters], 'tests'));
   await phase('PocketIC, from JavaScript', () => run(process.execPath, ['--test', ...files.map(file => join('tests/node', file))]));
 } catch (error) {

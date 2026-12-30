@@ -34,7 +34,7 @@ name = "pocketic"
 root = "Tests.PocketIC"
 needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
 
-# The canisters that the tests in `node` use. A new one has to be in this list, since Lake compiles no others.
+# The canisters that the tests use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]
 name = "Canisters"
 srcDir = "canisters"
