@@ -1,6 +1,6 @@
 name = "tests"
 testDriver = "laconic/testRunner"
-defaultTargets = ["Tests", "stable-tree-test", "Canisters"]
+defaultTargets = ["Tests", "Proofs", "stable-tree-test", "Canisters"]
 # Shared with the library. `Tests/Import/Examples.lean` reads files of Candid there.
 packagesDir = "../.lake/packages"
 
@@ -43,6 +43,11 @@ globs = ["Shared.+"]
 [[lean_exe]]
 name = "stable-tree-test"
 root = "StableTreeTest"
+
+# What is proved about `stable state`: its search trees, loops over keys, and values of earlier versions.
+[[lean_lib]]
+name = "Proofs"
+globs = ["Proofs.+"]
 
 # The canisters that the tests use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]

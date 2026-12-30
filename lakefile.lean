@@ -78,7 +78,7 @@ script tests (args) do
       IO.eprintln "First install the packages that tests use: npm ci --prefix tests/node"
       return 1
     -- Many tests run when Lean compiles them.
-    let (_, status) ← run "tests" #["build", "Tests", "tests", "pocketic", "stable-tree-test"]
+    let (_, status) ← run "tests" #["build", "Tests", "Proofs", "tests", "pocketic", "stable-tree-test"]
     if status != 0 then return status
     let trees := #[(256, 300), (4096, 300), (65536, 150)].map fun (pageSize, rounds) => #["stable-tree-test", toString pageSize, "1", toString rounds]
     for program in #[#["tests"], #["pocketic"]] ++ trees do results := results.push (← run "tests" (#["exe"] ++ program))
