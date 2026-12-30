@@ -39,6 +39,9 @@ its Candid interface, `main.did`.
   Lean types and functions, and `await` waits for their results.
 - **State outlasts upgrades** without code for it, and an upgrade that would lose a variable fails and changes
   nothing.
+- **Large maps stay where they are.** `stable state accounts : StableMap Principal Account` is a map in stable
+  memory, with room for 252 GiB. An upgrade leaves it alone, also if `Account` has a new field that is an `Option` or
+  has a default value. The search tree in it is proved correct.
 - **Proofs go where the data is.** A structure can have a field that is a proof. It is checked when a message
   is read, and when an upgrade reads the state. [Ledger.lean](examples/Ledger.lean) is a token ledger whose
   balances provably add up to its supply.

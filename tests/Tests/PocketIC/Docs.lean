@@ -92,6 +92,11 @@ def compile (package : FilePath) (pieces : Array (String × String)) (files : Li
     unless problems.isEmpty do fail ("\n".intercalate problems)
     check problems == []
 
+/-- A program of these pieces of code. In a section of its own each has only the names in its own `open IC (…)`, and not those in the lists before it. -/
+def canisterOf (code : List String) : String :=
+  if code.head!.startsWith "import IC" then "\n".intercalate code
+  else "\n".intercalate (["import IC\n"] ++ code.map (s!"section\n{·}end\n") ++ ["export_canister\n"])
+
 test "every chapter compiles, as a canister of its own" do
   let mut pieces := #[]
   for file in ["README.md", "docs/guide.md"] do
@@ -101,10 +106,7 @@ test "every chapter compiles, as a canister of its own" do
       -- The chapter on tests has no canister. See below for its code.
       if code.isEmpty || title == "Tests" then continue
       for client in clients do pieces := pieces.push (s!"{file}, a client in {title}", client)
-      -- In a section of its own a piece of code has only the names in its own `open IC (…)`, and not those in the lists before it.
-      let whole := if code.head!.startsWith "import IC" then code
-        else ["import IC\n"] ++ code.map (s!"section\n{·}end\n") ++ ["export_canister\n"]
-      pieces := pieces.push (s!"{file}, {title}", "\n".intercalate whole)
+      pieces := pieces.push (s!"{file}, {title}", canisterOf code)
   check pieces.size > 9
   let root ← library
   prepareLibrary
@@ -246,6 +248,34 @@ test "a price from a web server, and dice" do
     let thrown ← concurrently (.replicate 30 dice)
     check thrown.all fun n => 1 ≤ n && n ≤ 6
     check thrown.toList.eraseDups.length > 1
+
+/-- As in the chapter "A lot of data". -/
+structure Note where
+  time : IC.Time
+  text : String
+  deriving IC.CandidType
+
+test "notes in stable memory" do
+  let main := canisterOf (blocks (← chapter "A lot of data") "lean")
+  withProject [("lakefile.toml", ← guideLakefile), ("Main.lean", main)] fun folder => do
+    let program ← build folder
+    let notes ← deploy Principal (program := program)
+    let write : String → Call Nat := remote notes "write"
+    let latest : Principal → Call (Array Note) := remote notes "latest" (isQuery := true)
+    let removeBefore : IC.Time → Call Unit := remote notes "removeBefore"
+    let (alice, bob) := (user "alice", user "bob")
+    let texts (who : Principal) : TestM (Array String) := return (← latest who).map (·.text)
+    check (← as bob (write "Hello")) == 0
+    for i in [0:25] do check (← as alice (write s!"Note {i}")) == i
+    let newest := (Array.range 20).map fun i => s!"Note {24 - i}"
+    check (← texts alice) == newest
+    upgradeTo Principal notes (program := program)
+    check (← texts alice) == newest
+    check (← texts bob) == #["Hello"]
+    let some last := (← latest alice)[0]? | fail "there are no notes"
+    as developer (removeBefore last.time)
+    check (← texts alice) == #["Note 24"]
+    check (← texts bob) == #[]
 
 test "a canister without a library" do
   let main :: others := blocks (← read "lasm/docs/IC.md") "lean" | fail "there is no code"
