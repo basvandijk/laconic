@@ -326,7 +326,9 @@ def hangs (counter : ByteArray) : IO Unit := do
   let other ← PocketIC.new server (whileWaiting := fun operation => do if ← isOver.get then fail s!"it is over at {operation}")
   isOver.set true
   checkError "it is over at /update/tick" other.tick
+  let message ← pic.submit (add c 5)
   freeze server
+  checkError "it hangs at /update/await_ingress_message" (within 500 pic (·.await message))
   checkError "it hangs at /update/submit_ingress_message" (within 500 pic (·.update (add c 5)))
   checkError "it hangs at /update/submit_ingress_message" (within 500 pic (·.update (put c ⟨.replicate 20_000_000 0⟩)))
   checkError "it hangs at /http_gateway" (within 500 pic (·.openGateway))

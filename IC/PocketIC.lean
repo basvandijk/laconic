@@ -398,8 +398,9 @@ def tryAwait (pic : PocketIC) (m : Message α) : IO (Except RejectResponse α) :
   let start ← IO.monoMsNow
   try decoded m.decode (← result (← pic.post "/update/await_ingress_message" m.id))
   catch e =>
-    -- In a live instance 100 rounds are over before a web server can answer. But there others follow by themselves.
-    unless (toString e).contains "after 100 rounds" && (← pic.isLive) do throw e
+    unless (toString e).contains "after 100 rounds" do throw e
+    -- In a live instance they are over before a web server can answer. But there others follow by themselves.
+    unless ← pic.isLive do throw e
     while (← IO.monoMsNow) < start + 15 * 60 * 1000 do
       if let some answer ← pic.status m then return answer
       IO.sleep 20
