@@ -1,7 +1,7 @@
 import Tests.Basics
 import Tests.Bls12381.Field
 import Tests.Bls12381.Hash
-import Tests.Bls12381.Signature
+import Tests.Certificate
 import Tests.Certified
 import Tests.Http
 
@@ -37,6 +37,16 @@ def main (args : List String) : IO UInt32 := do
       Tests.Basics.repeatedly "pairings" seed (rounds / 200) Tests.Bls12381.pairings
       Tests.Basics.repeatedly "signatures" seed (rounds / 40) Tests.Bls12381.signing
       Tests.Bls12381.damagedSignatures; return ""),
+    ("CBOR", do Tests.Basics.repeatedly "CBOR" seed (rounds / 8) Tests.Cbor.values; return ""),
+    ("hash trees", do
+      Tests.Basics.repeatedly "numbers" seed rounds Tests.HashTree.numbers
+      Tests.Basics.repeatedly "trees" seed rounds Tests.HashTree.trees; return ""),
+    ("certificates", do
+      Tests.Certificate.right; Tests.Certificate.twoSubnets; Tests.Certificate.ages; Tests.Certificate.refused; Tests.Certificate.forms
+      Tests.Certificate.shiftedHashes; Tests.Certificate.witnesses; return ""),
+    ("recorded certificates", do
+      Tests.Certificate.accepted; Tests.Certificate.contents; Tests.Certificate.exchanged; Tests.Certificate.smaller
+      Tests.Certificate.damaged seed (rounds / 4); return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("HTTP", do Tests.Http.client; return "")]
   let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)

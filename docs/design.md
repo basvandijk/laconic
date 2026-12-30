@@ -40,6 +40,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.State](../IC/State.lean), [IC.Stable](../IC/Stable.lean) | variables that outlast upgrades, and stable memory |
 | [IC.Timer](../IC/Timer.lean) | timers |
 | [IC.CertifiedMap](../IC/CertifiedMap.lean), [IC.HashTree](../IC/HashTree.lean), [IC.Sha256](../IC/Sha256.lean), [IC.Certified](../IC/Certified.lean) | certified data: maps with a hash tree, and answers with a proof |
+| [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
 | [IC.Codec](../IC/Codec) | Candid: `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -395,9 +396,9 @@ The price is that the depth has no limit but the length of the labels, nine leve
 principals of callers, hashes and ordinary names it is 10 to 25 with 1,000 to 100,000 entries. But whoever may
 choose keys freely can choose them so that the proof for a certain other key gets long: 902 levels and 34 KB
 for one of 100 bytes, with 901 entries. Clients with Rust's `serde_cbor` cannot read more than 127 levels, for
-which keys of 14 bytes are enough. So limit the length of such keys, or take their hash. (In the canister a
-map can have 14,241 levels before an `insert` runs out of stack and traps. Everything else, upgrades too,
-works there with such a map.)
+which keys of 14 bytes are enough, and the one in Lean reads up to 1,000. So limit the length of such keys, or
+take their hash. (In the canister a map can have 14,241 levels before an `insert` runs out of stack and traps.
+Everything else, upgrades too, works there with such a map.)
 
 **After a trap** the system runs the last part of `try … finally` in a context in which it does not allow
 `certified_data_set`, and a trap there would undo that part. So a change of a certified variable waits there:
@@ -418,6 +419,16 @@ While a canister is stopped its timers do not run, and loading a snapshot does n
 again. If a snapshot is taken while something waits, and loaded later, that is certified with the next change
 at the latest.
 
+**The client's part** is in Lean too, for tests and for programs that ask canisters. It checks the signature of
+the subnet, whether this subnet is responsible for the canister, and how old the certificate is, and compares
+the root hash of the witness with the one that the subnet has signed. It takes only CBOR that is written in
+the shortest way, as the replica and the usual libraries write it. The signatures are BLS signatures on the
+curve BLS12-381, for which [IC.Bls12381](../IC/Bls12381.lean) calculates with Lean's own large numbers. So no
+library in C has to be linked, and tests can use it, which Lean's interpreter runs: a certificate takes 17 ms
+there, and 34 with a delegation, which has a signature of its own. (In a canister it takes 0.9 billion
+instructions, or 1.7.) This code only checks, and sees nothing that is secret. To sign, it would have to take
+the same time for every key.
+
 ## What has to be trusted
 
 A theorem says what a Lean function computes. That the canister computes the same depends on more:
@@ -431,7 +442,8 @@ A theorem says what a Lean function computes. That the canister computes the sam
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
 - *This library.* Its codec, the compression function of SHA-256, the CBOR of witnesses, and that
-  `HashTree.lookup` finds what the specification says, are tested, not proved correct. What the functions of
+  `HashTree.lookup` finds what the specification says, are tested, not proved correct. So is the client that
+  checks certificates and the signatures in them. What the functions of
   the System API do is described nowhere in Lean. In four places the code that runs is not the definition but
   another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a
   message's types.
@@ -492,6 +504,11 @@ own with the same names, such as `Types` or `Counter`.
 - *Certified data*, in each of these: when Lean compiles the tests, proofs about the maps, and that a witness
   cannot show anything that is not in the map ([Proofs.lean](../tests/Tests/Proofs.lean) has examples).
   `lake test` compares the maps with simpler ones. In PocketIC, DFINITY's library checks the certificates.
+- *The client in Lean*: the signatures with the vectors of RFC 9380, with those that others have made, and with
+  what has to hold for random numbers and points ([Bls12381](../tests/Tests/Bls12381)). The certificates with
+  some in which all is right but one thing, and with recorded ones of the real network and of PocketIC
+  ([Certificate.lean](../tests/Tests/Certificate.lean)). These may not be accepted if one of their bits is
+  changed, which is tried with 500 bits of each.
 
 ### How `lake test` works
 
@@ -566,6 +583,8 @@ MiB. Compressed it is a quarter of that.
 ## What is missing
 
 - *Maps in stable memory*, as in `ic-stable-structures`. There are only regions of bytes.
+- *An agent*, for programs in Lean that ask canisters on the real network. There is only the part that checks a
+  certified answer.
 - *Use.* No canister that was made with this has run on the real network. Everything is tested in PocketIC, on
   Linux with an x86-64 processor. An earlier version has also passed all tests on macOS with Apple's, but they do
   not run there for every change. Lasm supports Linux on ARM64, macOS on x86-64 and Windows too, but nobody has

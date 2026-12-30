@@ -92,7 +92,7 @@ private instance : ToHashTree Place := .fields fun p => [("x", .of p.x), ("name"
 /-! ## Maps -/
 
 /-- The specification's `find_label`, word for word: `none` is Unknown, and `some none` Absent. -/
-private def findLabel (l : ByteArray) (ts : List HashTree) : Option (Option HashTree) := Id.run do
+def findLabel (l : ByteArray) (ts : List HashTree) : Option (Option HashTree) := Id.run do
   for t in ts do if let .labeled l' t := t then if l' == l then return some (some t)
   let before (t : HashTree) := match t with | .labeled l' _ => compare l' l == .lt | _ => false
   let after (t : HashTree) := match t with | .labeled l' _ => compare l l' == .lt | _ => false
@@ -100,7 +100,8 @@ private def findLabel (l : ByteArray) (ts : List HashTree) : Option (Option Hash
   if ts.head?.any after || ts.getLast?.any before then return some none
   if ts matches [.leaf _] || ts.isEmpty then return some none
   return none
-private def lookupPath : List ByteArray → HashTree → Lookup
+/-- And `lookup_path`. -/
+def lookupPath : List ByteArray → HashTree → Lookup
   | [], .empty => .absent
   | [], .leaf v => .found v
   | [], .pruned _ => .unknown

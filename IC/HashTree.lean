@@ -82,7 +82,7 @@ def toCbor (t : HashTree) : ByteArray := t.pushCbor ⟨#[0xd9, 0xd9, 0xf7]⟩
 
 /-! ## Lookup
 
-What a client does with a witness. Tests need it, and canisters that get witnesses from others. -/
+What a client does with a witness (see `IC.Agent.Certificate`). Canisters that get witnesses from others need it too. -/
 
 /-- What a tree says about a path. -/
 inductive Lookup where

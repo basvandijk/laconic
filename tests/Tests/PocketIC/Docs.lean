@@ -97,9 +97,11 @@ test "every chapter compiles, as a canister of its own" do
   let mut pieces := #[]
   for file in ["README.md", "docs/guide.md"] do
     for (title, text) in chapters (← read file) do
-      let code := blocks text "lean"
+      -- A client is a file of its own.
+      let (clients, code) := (blocks text "lean").partition (·.startsWith "import IC.Agent")
       -- The chapter on tests has no canister. See below for its code.
       if code.isEmpty || title == "Tests" then continue
+      for client in clients do pieces := pieces.push (s!"{file}, a client in {title}", client)
       -- In a section of its own a piece of code has only the names in its own `open IC (…)`, and not those in the lists before it.
       let whole := if code.head!.startsWith "import IC" then code
         else ["import IC\n"] ++ code.map (s!"section\n{·}end\n") ++ ["export_canister\n"]
@@ -331,13 +333,25 @@ def interfaces := [
   ("Token", "service : (text, nat8) -> {}"),
   ("Vault", "service : (principal) -> { balance : () -> (nat) query; deposit : (nat) -> (); withdraw : (nat) -> () }")]
 
+/-- And what those that read certificates do. -/
+def forCertificates := "import IC.Agent.Certificate
+open IC (Certificate Principal)
+set_option linter.unusedVariables false
+
+structure Answer where
+  certificate : ByteArray
+  witness : ByteArray
+
+variable (answer : Answer) (rootKey : IC.Bls12381.PublicKey) (canister user : Principal) (now : Nat)
+"
+
 /-- What the examples of `IC.Test` take for granted. -/
 def forTests : String :=
   "import IC.Test\nopen IC.Test\nset_option linter.unusedVariables false\n" ++
   String.join (interfaces.map fun (name, _) => s!"import_canister {name} from \"{name}.did\" \"{name}.wasm\"\n") ++
   "variable (alice to : Principal) (browser : Browser) (counter : Counter) (guestbook : Guestbook) (ledger : Ledger) (shop : Shop) (vault : Vault)\n"
 
-test "the examples in the comments of the client and of `IC.Test`" do
+test "the examples in the comments of the clients and of `IC.Test`" do
   let codeIn (file : String) : IO (List String) :=
     -- The others are for the lakefile.
     return ((examplesIn (← read file)).filter fun text => !["[[", "testDriver"].any (text.startsWith ·)).map
@@ -348,6 +362,7 @@ test "the examples in the comments of the client and of `IC.Test`" do
   -- Lean only looks whether there is a module.
   compile (← library) (files := interfaces.flatMap fun (name, interface) => [(s!"{name}.did", interface), (s!"{name}.wasm", "")]) #[
     ("IC.PocketIC", ← pieces forClient "IO Unit" ["IC/PocketIC.lean"]),
+    ("IC.Agent.Certificate", ← pieces forCertificates "Except String Unit" ["IC/Agent/Certificate.lean"]),
     -- These are parts of one file.
     ("IC.Test", "\n".intercalate (← codeIn "IC/Test.lean")),
     ("the other modules", ← pieces forTests "TestM Unit" ["IC/Test/Basic.lean", "IC/Test/Commands.lean", "IC/Test/Interface.lean", "IC/Test/Monad.lean"])]

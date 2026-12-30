@@ -1,6 +1,6 @@
 import IC
 -- What `IC` leaves out, because canisters do not need it: proofs, the part of clients, tests and the client for PocketIC, and the program `ic`.
-import IC.Bls12381
+import IC.Agent.Certificate
 import IC.CertifiedMap.Range
 import IC.CertifiedMap.Sound
 import IC.PocketIC
@@ -52,7 +52,7 @@ import IC.Tool
 - [`IC.CertifiedMap`](IC/CertifiedMap.html): the maps for them. What holds for these is proved in [`IC.CertifiedMap.Laws`](IC/CertifiedMap/Laws.html), [`IC.CertifiedMap.Range`](IC/CertifiedMap/Range.html) and [`IC.CertifiedMap.Sound`](IC/CertifiedMap/Sound.html).
 - [`IC.HashTree`](IC/HashTree.html): hash trees and witnesses, with the proof in [`IC.HashTree.Sound`](IC/HashTree/Sound.html) that witnesses do not lie.
 - [`IC.Sha256`](IC/Sha256.html): the hash function.
-- [`IC.Bls12381`](IC/Bls12381.html): for clients, which check the signatures of subnets.
+- [`IC.Agent.Certificate`](IC/Agent/Certificate.html): for clients, which check such answers and read them. For that it has a reader of [CBOR](IC/Cbor.html), and checks the [signatures](IC/Bls12381.html) of subnets.
 
 ## Tests
 

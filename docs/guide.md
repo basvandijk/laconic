@@ -699,6 +699,27 @@ call an ordinary query as an update.
 if it uses `@icp-sdk/core` 6.1.4 or later and gets `maxCertificateTimeOffsetMs: 300_000`. Without that it
 accepts answers of any age.
 
+For clients in Lean, this library has the same in [`IC.Agent.Certificate`](../IC/Agent/Certificate.lean):
+
+```lean
+import IC.Agent.Certificate
+open IC (Certificate Principal)
+
+/-- The name that the canister has certified for a user, or `none` if there is no name. `now` is in nanoseconds
+since 1970. -/
+def certifiedName (certificate witness rootKey : ByteArray) (canister user : Principal) (now : Nat) :
+    Except String (Option String) := do
+  let key ← Certificate.publicKey rootKey
+  let tree ← Certificate.verifyWitness certificate witness key canister now
+  tree.text? ["names", user]
+```
+
+A certificate or a witness that is not right is an error, and so is a tree that does not show what is at the
+path. For the Internet Computer, `rootKey` is `Certificate.mainnetKey`. The time is `← IC.time` in a canister,
+and in other programs, with `import Std.Time`, it is
+`(← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt.toNat`. How the program gets the answer is up to
+you: this library has no agent for that yet.
+
 ### What can be proved
 
 - `x.at key` is an entry of a map, or `none`, which is proved as well.
@@ -758,7 +779,18 @@ export function entriesBetween(tree, path, first, last) {
 ```
 
 With it `entriesBetween(tree, ['names'], first, last).map(([user, name]) => [user, lookup(name, [])])` are the
-users and their names, as bytes.
+users and their names, as bytes. In Lean, `tree.entries` gives the labels and the tree at each of them:
+
+```lean
+import IC.Agent.Certificate
+open IC (HashTree Principal)
+
+/-- The names of the users from `first` to `last`. If one could be left out, that is an error. -/
+def certifiedNames (tree : HashTree) (first last : Principal) : Except String (List (Principal × String)) := do
+  (← tree.entries ["names"] first last).mapM fun (user, name) => do
+    let (some user, some name) := (Principal.ofBytes? user, ← name.text? []) | throw "that is no name of a user"
+    return (user, name)
+```
 
 ### Keys and values
 
@@ -817,6 +849,11 @@ export const label64 = n => {
   return bytes;
 };
 ```
+
+In Lean, `tree.nat?` reads a number, and `tree.get?` gives the bytes of anything else, for example for
+`IC.decodeCandid Document bytes`. There a label can be of any type that can be a key, but it has to be the type
+of the map's keys: `tree.nat? ["scores", (7 : UInt64)]`. With another one, as with a wrong name, the result can
+be `none`.
 
 A structure can have a map in it. With `instance : ToHashTree Ledger := .via (·.balances)` the balance of a
 user is `(ledger.view (·.balances)).at user`. So a variable can be certified whose type [has a proof in
