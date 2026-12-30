@@ -118,4 +118,4 @@ of it from files. GitHub [publishes](.github/workflows/website.yml) the website 
 ## License
 
 [Apache License 2.0](LICENSE). Some parts come from other projects, above all from Candid and Lasm.
-[NOTICE](NOTICE) lists them, with their licenses.
+[NOTICE](NOTICE) lists them, with their licenses, and [tests/NOTICE](tests/NOTICE) those of the data in tests.

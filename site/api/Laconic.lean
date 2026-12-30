@@ -1,5 +1,6 @@
 import IC
--- What `IC` leaves out, because canisters do not need it: proofs, tests and the client for PocketIC, and the program `ic`.
+-- What `IC` leaves out, because canisters do not need it: proofs, the part of clients, tests and the client for PocketIC, and the program `ic`.
+import IC.Bls12381
 import IC.CertifiedMap.Range
 import IC.CertifiedMap.Sound
 import IC.PocketIC
@@ -10,7 +11,7 @@ import IC.Tool
 /-!
 # API reference
 
-`import IC` gives a canister everything that is listed here, except for the proofs and what is for tests. [`IC.Tool`](IC/Tool.html) is the program `lake exe ic`, and the other modules are what these are made of. [The search of the reference](search.html) finds single functions.
+`import IC` gives a canister everything that is listed here, except for the proofs and what is for clients and tests. [`IC.Tool`](IC/Tool.html) is the program `lake exe ic`, and the other modules are what these are made of. [The search of the reference](search.html) finds single functions.
 
 ## Commands and attributes
 
@@ -51,6 +52,7 @@ import IC.Tool
 - [`IC.CertifiedMap`](IC/CertifiedMap.html): the maps for them. What holds for these is proved in [`IC.CertifiedMap.Laws`](IC/CertifiedMap/Laws.html), [`IC.CertifiedMap.Range`](IC/CertifiedMap/Range.html) and [`IC.CertifiedMap.Sound`](IC/CertifiedMap/Sound.html).
 - [`IC.HashTree`](IC/HashTree.html): hash trees and witnesses, with the proof in [`IC.HashTree.Sound`](IC/HashTree/Sound.html) that witnesses do not lie.
 - [`IC.Sha256`](IC/Sha256.html): the hash function.
+- [`IC.Bls12381`](IC/Bls12381.html): for clients, which check the signatures of subnets.
 
 ## Tests
 

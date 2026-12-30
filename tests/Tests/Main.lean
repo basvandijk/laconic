@@ -1,4 +1,7 @@
 import Tests.Basics
+import Tests.Bls12381.Field
+import Tests.Bls12381.Hash
+import Tests.Bls12381.Signature
 import Tests.Certified
 import Tests.Http
 
@@ -19,6 +22,21 @@ def main (args : List String) : IO UInt32 := do
     ("descriptions", do Tests.Basics.descriptions; return ""),
     ("containers", do Tests.Basics.repeatedly "containers" seed (rounds / 4) Tests.Basics.containers; return ""),
     ("certified maps", do Tests.Basics.repeatedly "certified maps" seed (rounds / 4) Tests.Certified.maps; return ""),
+    ("the fields of signatures", do
+      Tests.Basics.repeatedly "Fp" seed (rounds / 40) Tests.Bls12381.fp
+      Tests.Basics.repeatedly "Fp2" seed (rounds / 40) Tests.Bls12381.fp2
+      Tests.Basics.repeatedly "Fp12" seed (rounds / 100) Tests.Bls12381.fp12; return ""),
+    ("the curves of signatures, G1", do
+      Tests.Basics.repeatedly "the curve" seed (rounds / 100) (Tests.Bls12381.curve Tests.Bls12381.g1)
+      Tests.Basics.repeatedly "the group" seed (rounds / 40) (Tests.Bls12381.membership Tests.Bls12381.g1)
+      Tests.Basics.repeatedly "the isogeny" seed (rounds / 40) Tests.Bls12381.isogeny; return ""),
+    ("the curves of signatures, G2", do
+      Tests.Basics.repeatedly "the curve" seed (rounds / 100) (Tests.Bls12381.curve Tests.Bls12381.g2)
+      Tests.Basics.repeatedly "the group" seed (rounds / 40) (Tests.Bls12381.membership Tests.Bls12381.g2); return ""),
+    ("signatures", do
+      Tests.Basics.repeatedly "pairings" seed (rounds / 200) Tests.Bls12381.pairings
+      Tests.Basics.repeatedly "signatures" seed (rounds / 40) Tests.Bls12381.signing
+      Tests.Bls12381.damagedSignatures; return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("HTTP", do Tests.Http.client; return "")]
   let running ← tests.mapM fun (name, test) => return (name, ← IO.asTask test)
