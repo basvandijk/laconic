@@ -1,6 +1,6 @@
 import Lean.Elab.Deriving.Basic
 import Lean.Elab.Deriving.Util
-import IC.Codec.Class
+import IC.Candid.Class
 
 /-!
 `deriving CandidType`.
@@ -29,7 +29,7 @@ value is read, and one for which it does not hold does not fit the type:
       deriving CandidType
 -/
 
-namespace IC.Codec.Derive
+namespace IC.Candid.Derive
 
 open Lean Elab Meta Command Term Parser.Term
 
@@ -74,8 +74,8 @@ def lastPart (n : Name) : String := match n with
 def numeral (n : Nat) : Term := Syntax.mkNumLit (toString n)
 
 def quoteLabel : Label → CommandElabM Term
-  | .name text => `(IC.Codec.Label.name $(quote text))
-  | .id n => `(IC.Codec.Label.id $(numeral n.toNat))
+  | .name text => `(IC.Candid.Label.name $(quote text))
+  | .id n => `(IC.Candid.Label.id $(numeral n.toNat))
 
 /-- In ascending order of the labels' ids. Two labels with one id are an error. -/
 def sortById (type : Name) (label : α → Label) (xs : Array α) : CommandElabM (Array α) := do
@@ -141,7 +141,7 @@ def candid (f : Field) : CommandElabM Term := do
 
 def recordType (fs : Array Field) : CommandElabM Term := do
   let fields ← fs.mapM fun f => do `(($(← quoteLabel f.label), $(← c.candid f)))
-  `(IC.Codec.Ty.record [$fields,*])
+  `(IC.Candid.Ty.record [$fields,*])
 
 /-- The Candid type of the alternative's value. -/
 def type : CommandElabM Term := match c.payload with
@@ -183,31 +183,31 @@ def value : CommandElabM Term := do
 def decode : CommandElabM Term := do
   let value ← c.value
   let decoder ← match c.payload with
-    | .null => `(IC.Codec.Decoder.map (fun _ => $value) (IC.CandidType.decode (α := Unit)))
-    | .value f => `(IC.Codec.Decoder.map (fun $f.var => $value) (IC.CandidType.decode (α := $(← c.lean f))))
+    | .null => `(IC.Candid.Decoder.map (fun _ => $value) (IC.CandidType.decode (α := Unit)))
+    | .value f => `(IC.Candid.Decoder.map (fun $f.var => $value) (IC.CandidType.decode (α := $(← c.lean f))))
     | .record fs => do
       let fs ← sortById c.name (·.label) fs
       let size := numeral fs.size
       let read (fs : Array Field) (value : Term) : CommandElabM Term := do
-        fs.foldrM (init := ← `(IC.Codec.FieldDecoder.pure $value)) fun f rest => do
-          `(IC.Codec.FieldDecoder.bind
-              (IC.Codec.field $(← quoteLabel f.label) $(numeral f.label.fieldId.toNat) IC.CandidType.default? IC.CandidType.decode)
+        fs.foldrM (init := ← `(IC.Candid.FieldDecoder.pure $value)) fun f rest => do
+          `(IC.Candid.FieldDecoder.bind
+              (IC.Candid.field $(← quoteLabel f.label) $(numeral f.label.fieldId.toNat) IC.CandidType.default? IC.CandidType.decode)
               fun ($f.var : $(← c.lean f)) => $rest)
-      if fs.size ≤ groupSize then `(IC.Codec.record $size $(← read fs value)) else do
+      if fs.size ≤ groupSize then `(IC.Candid.record $size $(← read fs value)) else do
         -- A group gets the function that makes the value of its fields and those after them, and
         -- applies it to its own. If the value has proofs, the function that makes it at the end
         -- borrows the fields, so that it need not release them all wherever a proof does not hold.
         let groups := c.groups "read" fs
         let types ← fs.mapM fun f => do if c.proofs.isEmpty then c.lean f else `(@& $(← c.lean f))
-        let fields ← groups.foldlM (init := ← `(IC.Codec.FieldDecoder.pure fun $[($(fs.map (·.var)) : $types)]* => $value))
-          fun fields (function, _) => `(IC.Codec.FieldDecoder.bind $fields $function)
+        let fields ← groups.foldlM (init := ← `(IC.Candid.FieldDecoder.pure fun $[($(fs.map (·.var)) : $types)]* => $value))
+          fun fields (function, _) => `(IC.Candid.FieldDecoder.bind $fields $function)
         let make := mkIdent (← liftCoreM (mkFreshUserName `make))
-        groups.foldrM (init := ← `(IC.Codec.record $size $fields)) fun (function, fs) body => do
+        groups.foldrM (init := ← `(IC.Candid.record $size $fields)) fun (function, fs) body => do
           let type ← fs.foldrM (init := ← `(β)) fun f type => do `($(← c.lean f) → $type)
-          `(let rec @[noinline] $function:ident {β : Type} ($make : $type) (input : @& IC.Codec.Input)
-                (sent : @& Array (Candid.FieldId × Candid.Slot)) (start stall : @& Nat) (next pos fuel : Nat) : IC.Codec.FieldResult β :=
-              ($(← read fs (← `($make $(fs.map (·.var))*))) : IC.Codec.FieldDecoder β) input sent start stall next pos fuel; $body)
-  if c.proofs.isEmpty then return decoder else `(IC.Codec.Decoder.filterMap id $decoder)
+          `(let rec @[noinline] $function:ident {β : Type} ($make : $type) (input : @& IC.Candid.Input)
+                (sent : @& Array (_root_.Candid.FieldId × _root_.Candid.Slot)) (start stall : @& Nat) (next pos fuel : Nat) : IC.Candid.FieldResult β :=
+              ($(← read fs (← `($make $(fs.map (·.var))*))) : IC.Candid.FieldDecoder β) input sent start stall next pos fuel; $body)
+  if c.proofs.isEmpty then return decoder else `(IC.Candid.Decoder.filterMap id $decoder)
 
 /-- Is the alternative without a value, and without something to check? -/
 def isConstant : Bool := c.payload matches .null && c.proofs.isEmpty
@@ -216,7 +216,7 @@ end Constructor
 
 /-- What to do for the id `id`: that of one of `arms`, which are in the order of their ids, or else `otherwise`. If there
 are many, each comparison leaves out half of them. (The C compiler takes minutes for hundreds of cases in one another.) -/
-partial def search (id : Ident) (arms : Array (Candid.FieldId × Term)) (otherwise : Term) : CommandElabM Term := do
+partial def search (id : Ident) (arms : Array (_root_.Candid.FieldId × Term)) (otherwise : Term) : CommandElabM Term := do
   if arms.size ≤ 4 then
     return ← arms.foldrM (init := otherwise) fun (x, arm) rest => `(if $id == $(numeral x.toNat) then $arm else $rest)
   let half := arms.size / 2
@@ -231,14 +231,14 @@ def decodeVariant (lean : Term) (cs : Array Constructor) : CommandElabM Term := 
   let (id, arguments) := (← fresh `id, ← #[`input, `wire, `stall, `pos, `fuel].mapM fresh)
   let function (c : Constructor) : Ident := mkIdent (.mkSimple s!"alternative_{lastPart c.name}")
   let arms ← cs.mapM fun c => do
-    let decoder ← if c.isConstant then `(IC.Codec.alternative $(← quoteLabel c.label) $(← c.value))
-      else `(IC.Codec.alternativeWith $(function c))
+    let decoder ← if c.isConstant then `(IC.Candid.alternative $(← quoteLabel c.label) $(← c.value))
+      else `(IC.Candid.alternativeWith $(function c))
     return (c.label.fieldId, ← `($decoder $arguments*))
-  let decoder ← `(IC.Codec.variant fun $id $arguments* => $(← search id arms (← `(IC.Codec.noAlternative $id $arguments*))))
+  let decoder ← `(IC.Candid.variant fun $id $arguments* => $(← search id arms (← `(IC.Candid.noAlternative $id $arguments*))))
   (cs.filter (!·.isConstant)).foldrM (init := decoder) fun c rest => do
-    `(let rec @[noinline] $(function c):ident (input : @& IC.Codec.Input) (wire : @& Candid.Slot) (stall pos fuel : Nat) :
-          IC.Codec.Result $lean :=
-        IC.Codec.Decoder.within $(← quoteLabel c.label) $(← c.decode) input wire stall pos fuel; $rest)
+    `(let rec @[noinline] $(function c):ident (input : @& IC.Candid.Input) (wire : @& _root_.Candid.Slot) (stall pos fuel : Nat) :
+          IC.Candid.Result $lean :=
+        IC.Candid.Decoder.within $(← quoteLabel c.label) $(← c.decode) input wire stall pos fuel; $rest)
 
 /-- One of the types that an instance is derived for. -/
 structure Target where
@@ -268,10 +268,10 @@ def target (parameters : Array Name) (name : Name) : CommandElabM Target := do
   let encode ← if cs.isEmpty then `(nofun) else do
     -- A value starts with the place of its alternative among the sorted ones.
     let arms ← sorted.mapIdxM fun i c => do
-      let start ← if i < 128 then `(ByteArray.push $bs $(numeral i)) else `(IC.Codec.pushNat $(numeral i) $bs)
+      let start ← if i < 128 then `(ByteArray.push $bs $(numeral i)) else `(IC.Candid.pushNat $(numeral i) $bs)
       `(matchAltExpr| | $(mkCIdent c.name) $c.vars*, $bs => $(← c.encode start))
     `(fun $arms:matchAlt*)
-  return { info, lean, encode, type := ← `(IC.Codec.Ty.variant [$alternatives,*]), decode := ← decodeVariant lean sorted }
+  return { info, lean, encode, type := ← `(IC.Candid.Ty.variant [$alternatives,*]), decode := ← decodeVariant lean sorted }
 
 def mkInstances (names : Array Name) : CommandElabM Unit := do
   let some first := names[0]? | return
@@ -288,10 +288,10 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
   -- `Callback .query` and `Callback .update` have the same name and `arguments`. So if a parameter is not a type, a text of what
   -- is in the types tells them apart. Where one of these types is in there again, the text has only its name.
   let contents ← if types.size == parameters.size then `(none) else do
-    let text ← targets.foldrM (init := ← `(String.join [$[IC.Codec.Ty.key $(targets.map (·.type))],*])) fun t text =>
-      `(letI : IC.CandidType $t.lean := { (default : IC.CandidType $t.lean) with type := IC.Codec.Ty.named $(name t) [] fun _ => default }; $text)
+    let text ← targets.foldrM (init := ← `(String.join [$[IC.Candid.Ty.key $(targets.map (·.type))],*])) fun t text =>
+      `(letI : IC.CandidType $t.lean := { (default : IC.CandidType $t.lean) with type := IC.Candid.Ty.named $(name t) [] fun _ => default }; $text)
     `(some fun _ => $text)
-  let named (t : Target) (type : Term) : CommandElabM Term := `(IC.Codec.Ty.named $(name t) $arguments (fun _ => $type) $contents)
+  let named (t : Target) (type : Term) : CommandElabM Term := `(IC.Candid.Ty.named $(name t) $arguments (fun _ => $type) $contents)
   unless names.size > 1 || info.isRec || info.isNested do
     -- The compiler sees into an instance. If these were not functions of their own, it would put the code for a type into
     -- that for each type around it, once for each time that it occurs there, and so on.
@@ -302,12 +302,12 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
           encode := $encode
           decode := $decode
         where
-          @[reducible, noinline] $typeOf:ident : IC.Codec.Ty := $(← named t t.type)
+          @[reducible, noinline] $typeOf:ident : IC.Candid.Ty := $(← named t t.type)
           @[noinline] $encode:ident (x : @& $t.lean) (bs : ByteArray) : ByteArray :=
             ($t.encode : $t.lean → ByteArray → ByteArray) x bs
-          @[noinline] $decode:ident (input : @& IC.Codec.Input) (wire : @& Candid.Slot) (stall pos fuel : Nat) :
-              IC.Codec.Result $t.lean :=
-            ($t.decode : IC.Codec.Decoder $t.lean) input wire stall pos fuel))
+          @[noinline] $decode:ident (input : @& IC.Candid.Input) (wire : @& _root_.Candid.Slot) (stall pos fuel : Nat) :
+              IC.Candid.Result $t.lean :=
+            ($t.decode : IC.Candid.Decoder $t.lean) input wire stall pos fuel))
     return
   -- Functions that call each other. The instances that their bodies need are those that they
   -- are the parts of, so each body makes them again. Lean takes `A.candidType` for the last of them
@@ -326,8 +326,8 @@ def mkInstances (names : Array Name) : CommandElabM Unit := do
             (x : @& $t.lean) (bs : ByteArray) : ByteArray :=
           $(← within (← `(($t.encode : $t.lean → ByteArray → ByteArray) x bs)))))
       |>.push (← `(command| partial def $(root t "candidDecode"):ident $binders:bracketedBinder*
-            (input : @& IC.Codec.Input) (wire : @& Candid.Slot) (stall pos fuel : Nat) : IC.Codec.Result $t.lean :=
-          $(← within (← `(($t.decode : IC.Codec.Decoder $t.lean) input wire stall pos fuel)))))
+            (input : @& IC.Candid.Input) (wire : @& _root_.Candid.Slot) (stall pos fuel : Nat) : IC.Candid.Result $t.lean :=
+          $(← within (← `(($t.decode : IC.Candid.Decoder $t.lean) input wire stall pos fuel)))))
       |>.push (← `(command| partial def $(root t "candidType"):ident $binders:bracketedBinder* (_ : Unit) : IC.CandidType $t.lean where
           type := $(← named t (← within t.type))
           encode := $(part t "candidEncode")
@@ -340,4 +340,4 @@ initialize registerDerivingHandler ``IC.CandidType fun names => do
   mkInstances names
   return true
 
-end IC.Codec.Derive
+end IC.Candid.Derive

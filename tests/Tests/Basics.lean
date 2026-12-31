@@ -1,19 +1,19 @@
 /-
-The parts of the codec one by one, against DFINITY's reference implementation: known values, long numbers, the
-text of principals, subtyping, the text of `.did` files, and maps and sets. And the units of time, and base64.
+The parts of `IC.Candid` one by one, and the text of principals, against DFINITY's reference implementation: known
+values, long numbers, subtyping, the text of `.did` files, and maps and sets. And the units of time, and base64.
 -/
 import Candid.Did.Check
 import IC.Base64
+import IC.Candid.Containers
+import IC.Candid.Did
 import IC.Certified
-import IC.Codec.Containers
-import IC.Codec.Did
 import IC.Entry
-import Tests.Codec
+import Tests.Candid
 import Tests.Same
 
 namespace Tests.Basics
 
-open IC IC.Codec Tests.Codec
+open IC IC.Candid Tests.Candid
 
 /-- Runs a check with random data `rounds` times. It gives an explanation if something is wrong. -/
 def repeatedly (name : String) (seed rounds : Nat) (check : Gen (Option String)) : IO Unit := do
@@ -25,7 +25,7 @@ def repeatedly (name : String) (seed rounds : Nat) (check : Gen (Option String))
 
 /-! ## Known values
 
-The library reads the random messages of `Tests.Codec`, and then writes what it has read. If reading and writing have the same
+The library reads the random messages of `Tests.Candid`, and then writes what it has read. If reading and writing have the same
 mistake, such as another order of the bytes, the two can cancel out. So here the specification reads what the library writes for
 known values. The bytes of each number differ, so that their order matters. -/
 
@@ -109,7 +109,7 @@ def anyNumbers (seed rounds : Nat) : IO Unit := do
       let after := (← times (← below 8) (below 3)).map (·.toUInt8)
       return ((if ← once 10 then digits else digits ++ [last]) ++ after, ← pick #[5, 3000]) : Gen (List UInt8 × Nat)).run g
     g := g'
-    discard <| Tests.Codec.check s ⟨("DIDL".toUTF8.toList ++ before ++ bytes).toArray⟩ fuel {}
+    discard <| Tests.Candid.check s ⟨("DIDL".toUTF8.toList ++ before ++ bytes).toArray⟩ fuel {}
 
 /-! In explanations a number of a million digits is not written out. -/
 

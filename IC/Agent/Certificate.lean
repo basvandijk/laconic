@@ -62,9 +62,9 @@ def leaves : HashTree → List ByteArray
 
 /-- The number that a leaf has in LEB128, as Laconic and the Internet Computer write it. `none` if it is cut off, or if something comes after it. -/
 def natOf? (contents : ByteArray) : Option Nat := do
-  let last ← Codec.lebEnd contents 0
+  let last ← Candid.lebEnd contents 0
   guard (last + 1 == contents.size)
-  return Codec.lebDigits contents 0 contents.size
+  return Candid.lebDigits contents 0 contents.size
 
 /-! ### What a client reads -/
 

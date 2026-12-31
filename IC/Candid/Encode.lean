@@ -5,7 +5,7 @@ Writing Candid values. Every function here appends to a byte array, which is its
 argument, so that a message is written into one array from its start to its end.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 /-- The `count` lowest digits of `n` to the base 128, the lowest first. All of them but the
 last are marked as having a successor, and that one too unless `last`. A long number is
@@ -86,4 +86,4 @@ where
 @[specialize] def pushList (element : α → ByteArray → ByteArray) (xs : List α) (bs : ByteArray) : ByteArray :=
   xs.foldl (fun bs x => element x bs) (pushNat xs.length bs)
 
-end IC.Codec
+end IC.Candid

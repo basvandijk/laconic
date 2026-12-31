@@ -1,5 +1,5 @@
 import IC.Sha256
-import IC.Codec.Class
+import IC.Candid.Class
 
 /-!
 Hash trees, as the interface specification defines them ("Certification"): a tree of labels with one hash, from
@@ -199,7 +199,7 @@ instance : ToHashTree Digest := .via Digest.bytes
 /-- A label that is only there: a leaf without contents. -/
 instance : ToHashTree Unit := .via fun _ => ByteArray.empty
 /-- Natural numbers are leaves in LEB128, as in the state tree of the Internet Computer and in ICRC-3. -/
-instance : ToHashTree Nat := .via (Codec.pushNat · .empty)
+instance : ToHashTree Nat := .via (Candid.pushNat · .empty)
 instance : ToHashTree UInt64 := .via UInt64.toNat
 instance : ToHashTree UInt32 := .via UInt32.toNat
 /-- With `none` there is nothing: clients find that the label is absent. -/

@@ -1,8 +1,8 @@
 import Lean
 import IC.Entry
 import IC.Timer
-import IC.Codec.Did
-import IC.Codec.Derive
+import IC.Candid.Did
+import IC.Candid.Derive
 import IC.Import
 import IC.Meta.State
 
@@ -48,7 +48,7 @@ caller gets the message (`IC.Error`). An `Except ε α` is a value: `variant { O
 
 namespace IC.Export
 
-open Codec
+open IC.Candid
 
 /-! ## Attributes -/
 
@@ -326,7 +326,7 @@ private def kindTerm : MethodKind → Term
   | .oneway => mkCIdent ``MethodKind.oneway
 
 /-- The methods, and the interface that they make up with the parameters of `canister_init`. -/
-private def interfaceOf (all : Array Entry) : CommandElabM (Array (Entry × Codec.Method) × Interface) := do
+private def interfaceOf (all : Array Entry) : CommandElabM (Array (Entry × Candid.Method) × Interface) := do
   let types (e : Entry) : CommandElabM Term := do
     let parameters ← (← argumentsOf e).mapM fun a => `(($(quote a.name?), IC.CandidType.type (α := $(a.type))))
     `([$parameters,*])
@@ -338,7 +338,7 @@ private def interfaceOf (all : Array Entry) : CommandElabM (Array (Entry × Code
     let count := Syntax.mkNumLit (toString (← argumentsOf e).size)
     `(({ name := $(quote e.name), kind := $(kindTerm kind), parameters := $(← types e), doc? := $(quote doc)
          results := IC.Export.resultTypes $(mkCIdent (methodContext kind)) (result_type% $(mkCIdent e.function) $count) }
-       : IC.Codec.Method))
+       : IC.Candid.Method))
   let inits ← all.filterMapM fun e => do
     unless e.isHook .init do return none
     if (← argumentsOf e).isEmpty then return none
@@ -469,8 +469,8 @@ private def certifier (env : Environment) : CommandElabM Certifier := do
 private def checkImplements (interface : Interface) (path : TSyntax `str) : CommandElabM Unit := do
   let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path.getString
   let (text, files) ← try Import.readFiles file catch e => throwErrorAt path e.toMessageData
-  let .ok description := Candid.Did.checkDescriptionIn files text
-    | throwErrorAt path "{path.getString} is not a correct description: {match Candid.Did.checkDescriptionIn files text with | .error e => toString e | .ok _ => ""}"
+  let .ok description := _root_.Candid.Did.checkDescriptionIn files text
+    | throwErrorAt path "{path.getString} is not a correct description: {match _root_.Candid.Did.checkDescriptionIn files text with | .error e => toString e | .ok _ => ""}"
   let table : Table := description.table.raw.entries.map .ofComposite
   let methods := match description.service with
     | some (_, .ref i) => match table[i]! with

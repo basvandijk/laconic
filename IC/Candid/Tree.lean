@@ -12,7 +12,7 @@ This uses internals of Lean's standard library, which can be others in the next 
 entries, as `Growing.map` does, gives the same map with much more work.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 open Std (TreeMap TransCmp)
 open Std.DTreeMap.Internal (Impl)
@@ -117,4 +117,4 @@ def toMap : Growing cmp α → TreeMap κ α cmp
 
 end Growing
 
-end IC.Codec
+end IC.Candid

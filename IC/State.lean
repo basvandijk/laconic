@@ -1,5 +1,5 @@
 import IC.Stable
-import IC.Codec.Class
+import IC.Candid.Class
 
 /-!
 The canister's state: variables that keep their values between messages.
@@ -135,7 +135,7 @@ The saved state in its region of stable memory:
 namespace SavedState
 
 private def magic : ByteArray := "icstate".toUTF8
-private def uint64 (n : Nat) : ByteArray := Codec.pushUInt64 n.toUInt64 .empty
+private def uint64 (n : Nat) : ByteArray := Candid.pushUInt64 n.toUInt64 .empty
 private def number (bytes : ByteArray) (i : Nat) : Nat := (8 : Nat).fold (fun j _ n => n + bytes[i + j]!.toNat * 256 ^ j) 0
 
 /-- Saves the variables, at the end of the old version. If there are none, nothing is written,

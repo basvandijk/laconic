@@ -22,7 +22,7 @@ def calledArguments (α : Type) [CandidArgs α] : Inspect α := do
 
 namespace Export
 
-open Codec
+open IC.Candid
 
 /-! ## Entry points -/
 
@@ -36,7 +36,7 @@ class Result (τ : Type) (c : Context) (α : outParam Type) where
 @[always_inline] instance (priority := low) [CandidArgs α] : Result α c α := ⟨AsyncM.pure⟩
 
 /-- Reads the argument number `i`. -/
-@[inline] def argument (α : Type) [CandidType α] (name : String) (i : Candid.FieldId) : FieldDecoder α :=
+@[inline] def argument (α : Type) [CandidType α] (name : String) (i : _root_.Candid.FieldId) : FieldDecoder α :=
   field (.name name) i CandidType.default? CandidType.decode
 
 /-- Reads the arguments of a message, and runs the code that `decoder` makes of them. -/

@@ -2,7 +2,7 @@
 `import_candid` for the interface of ledgers with the standard ICRC-3, and values of its types. A `Value`
 can have records that have a `Value`, and an answer can name methods that give more such answers.
 -/
-import Tests.Codec
+import Tests.Candid
 import Tests.Import
 
 namespace Tests.Import
@@ -26,6 +26,6 @@ private def answer : GetBlocksResult where
 #guard (default : Value.MapValue) == ⟨"", .Blob .empty⟩
 
 -- Random values, against the specification.
-run_cmd discard <| Codec.differential 1 200 #[Codec.subject "Value" Value, Codec.subject "GetBlocksResult" GetBlocksResult]
+run_cmd discard <| Tests.Candid.differential 1 200 #[Tests.Candid.subject "Value" Value, Tests.Candid.subject "GetBlocksResult" GetBlocksResult]
 
 end Tests.Import

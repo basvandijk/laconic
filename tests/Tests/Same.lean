@@ -1,11 +1,11 @@
 /-
 Equality of Candid types.
 -/
-import IC.Codec.Reference
+import IC.Candid.Reference
 
 namespace Tests
 
-open IC.Codec
+open IC.Candid
 
 /-- Are the types the same? They may be infinite, so a question that comes up again has the answer
 yes. (That each is a subtype of the other is not enough: every `opt` is a subtype of every other.) -/

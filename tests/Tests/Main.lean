@@ -21,10 +21,10 @@ def main (args : List String) : IO UInt32 := do
   let rounds := (args[1]?.bind (·.toNat?)).getD 2000
   -- One after another, in as many processors as there are.
   let tests : List (String × IO String) := [
-    ("codec", do return toString (repr (← Tests.Codec.differential seed rounds))),
-    ("codec, other data", do return toString (repr (← Tests.Codec.differential (seed + 1000) rounds))),
-    ("codec, records in records", do return toString (repr (← Tests.Codec.recordsWithoutValues seed rounds))),
-    ("codec, long containers", do return toString (repr (← Tests.Codec.longContainers seed (rounds / 4)))),
+    ("Candid", do return toString (repr (← Tests.Candid.differential seed rounds))),
+    ("Candid, other data", do return toString (repr (← Tests.Candid.differential (seed + 1000) rounds))),
+    ("Candid, records in records", do return toString (repr (← Tests.Candid.recordsWithoutValues seed rounds))),
+    ("Candid, long containers", do return toString (repr (← Tests.Candid.longContainers seed (rounds / 4)))),
     ("numbers", do Tests.Basics.powers; Tests.Basics.repeatedly "numbers" seed rounds Tests.Basics.numbers; Tests.Basics.anyNumbers seed (5 * rounds); return ""),
     ("principals", do Tests.Basics.repeatedly "principals" seed rounds Tests.Basics.principals; return ""),
     ("subtypes", do Tests.Basics.repeatedly "subtypes" seed (10 * rounds) Tests.Basics.subtypes; return ""),

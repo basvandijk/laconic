@@ -1,16 +1,17 @@
 import Candid.Wire
-import IC.Codec.Label
+import IC.Candid.Label
 
 /-!
 Candid types as programs describe them: with the names of fields, methods and types, which
-the type tables of messages do not have (`Candid.Composite` keeps only the hash of a name).
+the type tables of messages do not have (dfinity's `Candid.Composite` keeps only the hash of
+a name).
 
 A `Ty` is what the `CandidType` of a Lean type says about it. Two things are made from it:
 the type table at the head of a message (`header`, `table`), and the text of a `.did` file
-(`IC.Codec.Did`).
+(`IC.Candid.Did`).
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 open _root_.Candid (Primitive Annotation Slot Composite RawTypeTable TypeTable)
 
@@ -45,7 +46,7 @@ partial def key : Ty → String
   | .record fs => s!"record\{{fields fs}}"
   | .variant fs => s!"variant\{{fields fs}}"
   | .func args rets ann =>
-    s!"func({", ".intercalate (args.map key)})({", ".intercalate (rets.map key)}){ann.map (toString ∘ Candid.Annotation.code)}"
+    s!"func({", ".intercalate (args.map key)})({", ".intercalate (rets.map key)}){ann.map (toString ∘ _root_.Candid.Annotation.code)}"
   | .service ms => s!"service\{{"; ".intercalate (ms.map fun (n, t) => s!"{n.quote}:{t.key}")}}"
   | .named name [] _ contents => s!"«{name}»{textOf contents}"
   | .named name args _ contents => s!"«{name}»({", ".intercalate (args.map key)}){textOf contents}"
@@ -115,6 +116,6 @@ def internAll (ts : List Ty) : RawTypeTable × List Slot :=
 /-- The first part of a message with values of the types `ts`: everything before the values. -/
 def header (ts : List Ty) : ByteArray :=
   let (table, slots) := internAll ts
-  ⟨(Candid.magic ++ Candid.lebList table.entries.toList Composite.encode ++ Candid.lebList slots Slot.encode).toArray⟩
+  ⟨(_root_.Candid.magic ++ _root_.Candid.lebList table.entries.toList Composite.encode ++ _root_.Candid.lebList slots Slot.encode).toArray⟩
 
-end IC.Codec
+end IC.Candid

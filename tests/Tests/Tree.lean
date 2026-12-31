@@ -1,5 +1,5 @@
 /-
-A tree map that is read (IC/Codec/Tree.lean) is the one that its entries give if they are inserted one after another.
+A tree map that is read (IC/Candid/Tree.lean) is the one that its entries give if they are inserted one after another.
 That is proved here, for all entries, in any order of the keys.
 -/
 import IC
@@ -8,7 +8,7 @@ import Std.Data.TreeSet.Lemmas
 
 namespace Tests.Tree
 
-open Std IC.Codec
+open Std IC.Candid
 open Std.DTreeMap.Internal (Impl)
 open scoped Std.TreeMap
 

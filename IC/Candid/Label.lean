@@ -2,10 +2,10 @@ import Candid.Hash
 
 /-!
 The labels of fields and alternatives. They have a file of their own because `IC.Import` needs them too: the program `ic`
-should not have to be compiled with the rest of the codec.
+should not have to be compiled with the rest of `IC.Candid`.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 open _root_.Candid (FieldId hashFieldName)
 
@@ -29,4 +29,4 @@ def Label.ofName (name : String) : Label :=
     | none => .name name
   else .name name
 
-end IC.Codec
+end IC.Candid

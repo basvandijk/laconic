@@ -9,10 +9,10 @@ import IC.CertifiedMap
 import IC.Certified
 import IC.Timer
 import IC.Stable
-import IC.Codec.Class
-import IC.Codec.Containers
-import IC.Codec.Derive
-import IC.Codec.Reference
+import IC.Candid.Class
+import IC.Candid.Containers
+import IC.Candid.Derive
+import IC.Candid.Reference
 import IC.Entry
 import IC.Management
 import IC.Meta.Call

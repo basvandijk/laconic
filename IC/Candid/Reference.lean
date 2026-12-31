@@ -1,4 +1,4 @@
-import IC.Codec.Class
+import IC.Candid.Class
 
 /-!
 References to methods and to canisters as values: `func` and `service`.
@@ -14,7 +14,7 @@ The rules for subtypes are those of dfinity's reference implementation, `Candid.
 little of the code is from there, with changes.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 open _root_.Candid (Primitive Slot Composite)
 
@@ -24,10 +24,10 @@ open _root_.Candid (Primitive Slot Composite)
 def Entry.ofComposite : Composite → Entry
   | .opt t => .opt t
   | .vec t => .vec t
-  | .record fs => .record (Candid.sortById fs).toArray
-  | .variant fs => .variant (Candid.sortById fs).toArray
+  | .record fs => .record (_root_.Candid.sortById fs).toArray
+  | .variant fs => .variant (_root_.Candid.sortById fs).toArray
   | .func args rets ann => .func args.toArray rets.toArray ann.toArray
-  | .service ms => .service (Candid.sortByName ms).toArray
+  | .service ms => .service (_root_.Candid.sortByName ms).toArray
   | .future op data => .future op ⟨data.toArray⟩
 
 def Ty.closed (t : Ty) : ClosedType :=
@@ -85,8 +85,8 @@ if there is no such member and `optional` does not allow that. Both are in ascen
   if sups.all optional subs.size then (min subs.size sups.size).foldM (fun i _ => ask subs[i] sups[i]) steps else none
 
 /-- Asks what a question about two table entries comes down to. It is `none` if the answer is
-no. This is the relation of the Candid specification, as `Candid.Subtype` states it: where
-the supertype is an option every type is a subtype. -/
+no. This is the relation of the Candid specification, as dfinity's `Candid.Subtype` states
+it: where the supertype is an option every type is a subtype. -/
 def expand (subs sups : Table) (forward : Bool) (sub sup : Entry) (steps : Steps) : Option Steps :=
   match sub, sup with
   | _, .opt _ => some steps
@@ -174,11 +174,11 @@ def Input.fits (input : Input) (sent : Slot) (type : Ty) (closed : Thunk ClosedT
         else .mismatch (.reference name) pos (fuel - 1)
       | .error e => .error e
 
-end IC.Codec
+end IC.Candid
 
 namespace IC
 
-open Codec
+open IC.Candid
 
 /-- How a method is called. -/
 inductive MethodKind where
@@ -189,7 +189,7 @@ inductive MethodKind where
   | oneway
   deriving DecidableEq, Repr, Inhabited
 
-def MethodKind.annotations : MethodKind → List Candid.Annotation
+def MethodKind.annotations : MethodKind → List _root_.Candid.Annotation
   | .update => []
   | .query => [.query]
   | .compositeQuery => [.compositeQuery]

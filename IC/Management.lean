@@ -1,5 +1,5 @@
 import IC.Call
-import IC.Codec.Derive
+import IC.Candid.Derive
 
 /-!
 The management canister: what the system does for canisters, in the form of a canister.

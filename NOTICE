@@ -8,8 +8,8 @@ Parts of it come from other projects:
 Candid, https://github.com/dfinity/candid
   Copyright 2020 DFINITY Stiftung
   Licensed under the Apache License, Version 2.0.
-  IC/Codec/Wire.lean, IC/Codec/Decode.lean, IC/Codec/Reference.lean and
-  tests/Tests/Codec.lean are partly made from files of its Lean package, with
+  IC/Candid/Wire.lean, IC/Candid/Decode.lean, IC/Candid/Reference.lean and
+  tests/Tests/Candid.lean are partly made from files of its Lean package, with
   changes. The package itself is a dependency, and is compiled into every
   canister.
 

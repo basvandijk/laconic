@@ -13,7 +13,7 @@ import Tests.Same
 
 namespace Tests.Import
 
-open Lean Elab Command Meta IC IC.Codec
+open Lean Elab Command Meta IC IC.Candid
 
 private unsafe def evaluateUnsafe (e : Expr) : MetaM Ty := do evalExpr Ty (mkConst ``Ty) (← instantiateMVars e)
 @[implemented_by evaluateUnsafe] private opaque evaluate (e : Expr) : MetaM Ty

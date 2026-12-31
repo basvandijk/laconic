@@ -1,6 +1,6 @@
 import IC.Api
-import IC.Codec.Class
-import IC.Codec.Reference
+import IC.Candid.Class
+import IC.Candid.Reference
 import IC.State
 
 /-!
@@ -84,7 +84,7 @@ def call [CandidArgs α] [CandidArgs β] (callee : Principal) (method : String) 
 /-- The Lean types of methods: `α → β → Call γ` takes two arguments, and replies with `γ`. -/
 class Remote (σ : Type) where
   /-- The types of the arguments. -/
-  types : List Codec.Ty
+  types : List Candid.Ty
   /-- The function, given how to make a call from what appends the arguments to a message. -/
   function : ((ByteArray → ByteArray) → Call Unit) → σ
 
@@ -100,7 +100,7 @@ instance [CandidType α] [Remote σ] : Remote (α → σ) where
 method's: `remote ledger "icrc1_transfer" : TransferArg → Call (Except TransferError Nat)`.
 `isQuery` is for tests, which send a query then (see `Call.isQuery`). -/
 @[inline] def remote [Remote σ] (callee : Principal) (method : String) (isQuery : Bool := false) : σ :=
-  let header := Codec.header (Remote.types σ)
+  let header := Candid.header (Remote.types σ)
   Remote.function fun values => { callee, method, argument := values header, decode := fun _ => .ok (), isQuery }
 
 /-- The function that makes calls of a method with the signature `σ`. -/
@@ -207,7 +207,7 @@ structure Future (α : Type) where
   private task : Task
 
 /-- Gives the result to all who wait for it, of whom the last one comes first in the list. This is not a part of `start`, since
-`forM` is not always a loop in a function that has instances as arguments (see `Codec.pushEach`). -/
+`forM` is not always a loop in a function that has instances as arguments (see `IC.Candid.pushEach`). -/
 private def wake (waiters : List (Except Error α → BaseIO Unit)) (result : Except Error α) : BaseIO Unit :=
   waiters.reverse.forM fun k => drive (k result)
 

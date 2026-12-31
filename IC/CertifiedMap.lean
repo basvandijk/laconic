@@ -1,5 +1,5 @@
 import IC.CertifiedMap.Update
-import IC.Codec.Containers
+import IC.Candid.Containers
 
 /-!
 Maps whose contents can be certified.
@@ -202,7 +202,7 @@ def ofList (l : List (κ × α)) : CertifiedMap κ α := (l.foldl (fun es (k, a)
 
 instance : Repr (CertifiedMap κ α) := ⟨fun m _ => s!"CertifiedMap with {m.size} entries"⟩
 
-open Codec CandidType in
+open IC.Candid CandidType in
 instance [CandidType κ] [CandidType α] : CandidType (CertifiedMap κ α) where
   type := .vec (entryType κ α)
   encode m bs := m.foldl (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)

@@ -25,7 +25,7 @@ import IC.Tool
 - [`@[every …]`](##IC.Export.every), [`@[canister_init]`](##IC.Export.canister_init), [`@[pre_upgrade]`](##IC.Export.pre_upgrade), [`@[post_upgrade]`](##IC.Export.post_upgrade), [`@[heartbeat]`](##IC.Export.heartbeat), [`@[on_low_wasm_memory]`](##IC.Export.on_low_wasm_memory), [`@[global_timer]`](##IC.Export.global_timer) and [`@[inspect_message]`](##IC.Export.inspect_message) make functions hooks, which the system calls. [`IC.Meta.Export`](IC/Meta/Export.html) says when.
 - [`export_canister`](##IC.Export.export_canister) comes at the end of a canister's main file, and [`#candid`](##IC.Export.candid) shows its interface.
 - [`import_candid`](##IC.Import.import_candid) declares functions for the methods in a `.did` file.
-- `deriving CandidType` ([`IC.Codec.Derive`](IC/Codec/Derive.html)) is for the types in messages and in the state.
+- `deriving CandidType` ([`IC.Candid.Derive`](IC/Candid/Derive.html)) is for the types in messages and in the state.
 - [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
 
 ## Canisters
@@ -47,10 +47,12 @@ import IC.Tool
 
 ## Candid
 
-- [`IC.Codec.Class`](IC/Codec/Class.html): the Lean types that messages can carry, and the Candid type of each.
-- [`IC.Codec.Derive`](IC/Codec/Derive.html): `deriving CandidType`, for types of your own.
-- [`IC.Codec.Containers`](IC/Codec/Containers.html): maps and sets.
-- [`IC.Codec.Reference`](IC/Codec/Reference.html): references to methods and to canisters.
+In names, `IC.Candid` is this library's, and `Candid` alone is DFINITY's package, which it uses.
+
+- [`IC.Candid.Class`](IC/Candid/Class.html): the Lean types that messages can carry, and the Candid type of each.
+- [`IC.Candid.Derive`](IC/Candid/Derive.html): `deriving CandidType`, for types of your own.
+- [`IC.Candid.Containers`](IC/Candid/Containers.html): maps and sets.
+- [`IC.Candid.Reference`](IC/Candid/Reference.html): references to methods and to canisters.
 
 ## Certified data
 

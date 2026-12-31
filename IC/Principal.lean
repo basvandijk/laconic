@@ -64,13 +64,13 @@ instance : Std.LawfulEqOrd ByteArray where
 /-- The identity of a canister, a user or a subnet: at most 29 bytes. -/
 structure Principal where
   bytes : ByteArray
-  size_le : bytes.size ≤ Candid.maxPrincipalLength
+  size_le : bytes.size ≤ _root_.Candid.maxPrincipalLength
   deriving DecidableEq
 
 namespace Principal
 
 def ofBytes? (bytes : ByteArray) : Option Principal :=
-  if h : bytes.size ≤ Candid.maxPrincipalLength then some ⟨bytes, h⟩ else none
+  if h : bytes.size ≤ _root_.Candid.maxPrincipalLength then some ⟨bytes, h⟩ else none
 
 /-- The management canister, `aaaaa-aa`: the system's own functions. -/
 def managementCanister : Principal := ⟨.empty, by decide⟩
@@ -97,8 +97,8 @@ instance : Std.LawfulEqOrd Principal where
 /-! ## Text
 
 The text of a principal is the base32 encoding of a CRC-32 checksum and its bytes, in
-groups of five characters. `Candid.principalText` defines it; these are the same functions
-on arrays, for canisters that print many principals (`Tests.Basics` compares them). -/
+groups of five characters. DFINITY's `Candid.principalText` defines it; these are the same
+functions on arrays, for canisters that print many principals (`Tests.Basics` compares them). -/
 
 /-- One byte into a CRC-32 (reflected, polynomial `0xEDB88320`). -/
 private def crcByte (crc : UInt32) (byte : UInt8) : UInt32 := go 8 (crc ^^^ byte.toUInt32)
@@ -139,7 +139,7 @@ def toText (p : Principal) : String :=
 /-- The principal that `text` stands for, ignoring the case of its letters. `none` if it is
 not the text of a principal, which its checksum decides. -/
 def ofText? (text : String) : Option Principal := do
-  ofBytes? ⟨(← Candid.principalOfText? text).toArray⟩
+  ofBytes? ⟨(← _root_.Candid.principalOfText? text).toArray⟩
 
 instance : ToString Principal := ⟨toText⟩
 instance : Repr Principal := ⟨fun p _ => s!"principal! \"{p}\""⟩
@@ -159,7 +159,7 @@ elab "principal! " text:str : term => do
 scoped instance : Repr ByteArray where
   reprPrec bs _ := s!"hex! \"{digits bs}\""
 where
-  /-- This is a function of its own, since `foldl` is not always a loop in an instance (see `Codec.pushEach`). -/
+  /-- This is a function of its own, since `foldl` is not always a loop in an instance (see `IC.Candid.pushEach`). -/
   digits (bs : ByteArray) : String := bs.foldl (fun s b => (s.push (digit (b >>> 4))).push (digit (b &&& 15))) ""
   digit (d : UInt8) : Char := Nat.digitChar d.toNat
 

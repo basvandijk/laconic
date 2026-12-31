@@ -1,7 +1,7 @@
 import IC.State
 import IC.CertifiedMap
 import IC.Timer
-import IC.Codec.Derive
+import IC.Candid.Derive
 
 /-!
 Variables whose contents queries can prove:

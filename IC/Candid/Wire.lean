@@ -1,6 +1,6 @@
 import Std.Data.HashMap.Basic
 import IC.Principal
-import IC.Codec.Ty
+import IC.Candid.Ty
 
 /-!
 The sender's side of a Candid message: its type table, and its values at the types that
@@ -9,7 +9,7 @@ table gives them.
 A message says what its values are, and a receiver reads them at the types it expects.
 This file is what does not depend on the receiver: numbers and texts as bytes, the header
 (`readHeader`), and passing over a value that the receiver does not want (`skip`).
-`IC.Codec.Decode` reads values into Lean types.
+`IC.Candid.Decode` reads values into Lean types.
 
 The rules are those of dfinity's reference implementation, `Candid.Wire`, whose errors
 these functions give: the same one, at the same byte. Some of the code is from there too,
@@ -19,7 +19,7 @@ within the instructions a canister has for one, so nothing here takes more than 
 linear time, whatever the bytes are.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 open _root_.Candid (Primitive Annotation Slot FieldId DecodeError Rejection)
 
@@ -162,11 +162,11 @@ beside the message, is not in use on the Internet Computer. -/
 def readPrincipal (bs : ByteArray) (pos : Nat) : Read Principal :=
   readFlag bs pos fun pos => match readNat bs pos with
     | .ok size start =>
-      if h : size ≤ Candid.maxPrincipalLength then
+      if h : size ≤ _root_.Candid.maxPrincipalLength then
         if start + size ≤ bs.size then
           .ok ⟨bs.extract start (start + size), by simp only [ByteArray.size_extract]; omega⟩ (start + size)
         else .short start size
-      else .fail pos .principalTooLong s!"a principal of {shown size} bytes, more than {Candid.maxPrincipalLength}"
+      else .fail pos .principalTooLong s!"a principal of {shown size} bytes, more than {_root_.Candid.maxPrincipalLength}"
     | .error e => .error e
 
 /-- A reference to a method: its canister and its name. -/
@@ -303,7 +303,7 @@ where
 /-- Reads and checks the header of a message. -/
 def readHeader (bs : ByteArray) : Except DecodeError Header := do
   let ((entries, types), start) ← ((do
-    for b in Candid.magic do
+    for b in _root_.Candid.magic do
       let start ← get
       unless (← HeaderM.read readByte) == b do
         HeaderM.fail start .missingMagicNumber "not a Candid message: the magic number is not DIDL"
@@ -501,4 +501,4 @@ partial def skipFields (input : Input) (fields : Array (FieldId × Slot)) (next 
 
 end
 
-end IC.Codec
+end IC.Candid

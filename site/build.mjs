@@ -74,6 +74,13 @@ if (!process.argv.includes('--no-api')) {
     `<nav class="nav" style="overflow: visible"><div style="position: sticky; top: 0; background: var(--body-bg)"><h3>Laconic</h3>${back.join('')}</div>`);
   // The search shows names of this library before similar ones of Lean's.
   change('declaration-data.js', 'if (err !== undefined) {', "if (err !== undefined) { if (name.startsWith('IC.')) err -= 1.5;");
+  // On the pages of `IC` doc-gen4 shortens `IC.Candid.…` to `Candid.…`. The names of DFINITY's package begin like that too, so `IC.Candid` is written in full.
+  let shortened = 0;
+  for (const page of globSync(['IC.html', 'IC/**/*.html'], { cwd: made })) {
+    const path = join(made, page), text = readFileSync(path, 'utf8');
+    writeFileSync(path, text.replace(/(<a [^>]*href="[^"]*#IC\.Candid\.[^"]*">)Candid\./g, (_, link) => (shortened++, `${link}IC.Candid.`)));
+  }
+  if (!shortened) throw new Error('doc-gen4 has changed: it does not shorten the names of `IC.Candid`, which site/build.mjs writes in full.');
   // doc-gen4 takes empty lists away when a page has loaded. Then the declaration that a link leads to would move behind the header.
   // And on a phone a wide table scrolls, not the page.
   appendFileSync(join(made, 'style.css'), `

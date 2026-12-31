@@ -1,5 +1,5 @@
-import IC.Codec.Encode
-import IC.Codec.Decode
+import IC.Candid.Encode
+import IC.Candid.Decode
 
 /-!
 `CandidType`: the Lean types that messages can carry.
@@ -24,7 +24,7 @@ import IC.Codec.Decode
 
 namespace IC
 
-open Codec
+open IC.Candid
 
 /-- A Lean type whose values can be sent in a message. `deriving CandidType` defines this
 for structures (records) and other inductive types (variants). -/
@@ -60,14 +60,14 @@ where
   of the code for each type that has this one inside, and that code could double with each level of types. -/
   @[reducible, noinline] typeOfRepr : Ty := type α
   @[noinline, specialize] write (b : @& β) (bs : ByteArray) : ByteArray := encode (repr b) bs
-  @[noinline, specialize] read (input : @& Input) (wire : @& Candid.Slot) (stall pos fuel : Nat) : Result β :=
+  @[noinline, specialize] read (input : @& Input) (wire : @& _root_.Candid.Slot) (stall pos fuel : Nat) : Result β :=
     (decode (α := α)).filterMap ofRepr input wire stall pos fuel
   /-- The compiler does not see into an instance that has a case distinction in it. So if this were inlined, it would make no code
   for the type, and the code for all types takes up to four times as many instructions. -/
   @[noinline] missing : Option β := (default? (α := α)).bind fun a => (ofRepr a).toOption
 
 instance : CandidType Nat := ⟨.prim .nat, pushNat, scalar .nat "nat" readNat, none⟩
-instance : CandidType Int := ⟨.prim .int, pushInt, Codec.int, none⟩
+instance : CandidType Int := ⟨.prim .int, pushInt, Candid.int, none⟩
 instance : CandidType UInt8 := ⟨.prim .nat8, fun n bs => bs.push n, scalar .nat8 "nat8" readUInt8, none⟩
 instance : CandidType UInt16 := ⟨.prim .nat16, pushUInt16, scalar .nat16 "nat16" readUInt16, none⟩
 instance : CandidType UInt32 := ⟨.prim .nat32, pushUInt32, scalar .nat32 "nat32" readUInt32, none⟩
@@ -86,9 +86,9 @@ instance : CandidType Float :=
   ⟨.prim .float64, fun x => pushUInt64 x.toBits, scalar .float64 "float64" fun bs pos => (readUInt64 bs pos).map .ofBits, none⟩
 instance : CandidType Bool := ⟨.prim .bool, fun b bs => bs.push (if b then 1 else 0), scalar .bool "bool" readBool, none⟩
 instance : CandidType String := ⟨.prim .text, pushText, scalar .text "text" readText, none⟩
-instance : CandidType Principal := ⟨.prim .principal, pushPrincipal, Codec.principal, none⟩
+instance : CandidType Principal := ⟨.prim .principal, pushPrincipal, Candid.principal, none⟩
 instance : CandidType Unit := ⟨.prim .null, fun _ bs => bs, scalar .null "null" fun _ pos => .ok () pos, some ()⟩
-instance : CandidType Reserved := ⟨.prim .reserved, fun _ bs => bs, Codec.reserved.map fun _ => .mk, some .mk⟩
+instance : CandidType Reserved := ⟨.prim .reserved, fun _ bs => bs, Candid.reserved.map fun _ => .mk, some .mk⟩
 instance : CandidType Empty := ⟨.prim .empty, nofun, scalar .empty "empty" fun _ pos => .error (emptyValue pos), none⟩
 instance : CandidType ByteArray := ⟨.vec (.prim .nat8), pushBlob, blob, none⟩
 
@@ -128,7 +128,7 @@ instance [BEq ε] [BEq α] : BEq (Except ε α) where
     | .error e, .error e' => e == e'
     | _, _ => false
 
-example : Candid.hashFieldName "Ok" = 17724 ∧ Candid.hashFieldName "Err" = 3456837 := by decide
+example : _root_.Candid.hashFieldName "Ok" = 17724 ∧ _root_.Candid.hashFieldName "Err" = 3456837 := by decide
 
 end CandidType
 
@@ -143,7 +143,7 @@ class Components (α : Type) where
   fields : Nat
   encode : α → ByteArray → ByteArray
   /-- Reads the components, of which the first is the field `i`. -/
-  decode : (i : Candid.FieldId) → FieldDecoder α
+  decode : (i : _root_.Candid.FieldId) → FieldDecoder α
 
 /-- The last one. -/
 instance (priority := low) [CandidType α] : Components α where
@@ -186,7 +186,7 @@ class CandidArgs (α : Type) where
   types : List Ty
   encode : α → ByteArray → ByteArray
   /-- Reads the values, of which the first is the message's value `i`. -/
-  decode : (i : Candid.FieldId) → FieldDecoder α
+  decode : (i : _root_.Candid.FieldId) → FieldDecoder α
 
 instance : CandidArgs Unit := ⟨[], fun _ bs => bs, fun _ => pure ()⟩
 

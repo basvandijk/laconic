@@ -3,7 +3,7 @@ Large values where the compiler makes no code for their types.
 -/
 import IC.Test
 open IC IC.Test
-open Candid (Value)
+open _root_.Candid (Value)
 
 import_canister Unspecialized from Unspecialized (untyped := true)
 

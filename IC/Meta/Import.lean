@@ -1,6 +1,6 @@
 import IC.Import
 import IC.Call
-import IC.Codec.Derive
+import IC.Candid.Derive
 
 /-!
 `import_candid`: another canister's interface, from its `.did` file, as a part of a Lean file.
@@ -43,7 +43,7 @@ def fullName (name : Name) : CommandElabM Name := do
 
 /-- Declares the interface that is described in `text`, as `import_candid name from source` does for a file. `comment` is that before the command, and
 `path` is what errors call the description. `installation?` is that of `generate`. Gives the full name of the interface too. -/
-def declareInterface (comment name source : Syntax) (path text : String) (files : Candid.Did.Files) (installation? : Option Path := none) :
+def declareInterface (comment name source : Syntax) (path text : String) (files : _root_.Candid.Did.Files) (installation? : Option Path := none) :
     CommandElabM (Output × Name) := do
   -- `import_candid A.B` is like `import_candid B` in `namespace A`.
   let root ← fullName name.getId

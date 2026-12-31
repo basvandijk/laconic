@@ -34,7 +34,7 @@ example (m : Names) (k : String) : (m.witness k).lookup [toLabel k] = match m[k]
 /-- The same for maps in maps. -/
 example (m : CertifiedMap Principal (CertifiedMap String Nat)) (p : Principal) (s : String) :
     (m.witness p (·.witness s)).lookup [toLabel p, toLabel s] = match m[p]?.bind (·[s]?) with
-      | some n => .found (Codec.pushNat n .empty)
+      | some n => .found (IC.Candid.pushNat n .empty)
       | none => .absent := by
   rw [m.lookup_witness]
   cases m[p]? with

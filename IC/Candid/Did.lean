@@ -1,6 +1,6 @@
 import Std.Data.HashMap.Basic
 import Std.Data.HashSet.Basic
-import IC.Codec.Reference
+import IC.Candid.Reference
 
 /-!
 The text of a `.did` file, from the types of a canister's methods.
@@ -18,7 +18,7 @@ A Lean type with a name gets a definition with the last part of that name. The d
 comments of types, fields and methods become comments.
 -/
 
-namespace IC.Codec
+namespace IC.Candid
 
 /-- A method of a canister's interface. -/
 structure Method where
@@ -163,7 +163,7 @@ partial def argument : Option String × Ty → Format
   | (some n, t) => f!"{name n} : " ++ type t
   | (none, t) => type t
 
-partial def signature (args : List (Option String × Ty)) (rets : List Ty) (ann : List Candid.Annotation) : Format :=
+partial def signature (args : List (Option String × Ty)) (rets : List Ty) (ann : List _root_.Candid.Annotation) : Format :=
   tuple (args.map argument) ++ " -> " ++ tuple (rets.map type) ++ join (ann.map fun
     | .query => " query" | .oneway => " oneway" | .compositeQuery => " composite_query")
 
@@ -199,7 +199,7 @@ def definition (t : Ty) : Format := match t with
 end Printer
 
 /-- The text of the `.did` file. `doc` finds the documentation of a Lean name. -/
-def _root_.IC.Codec.Interface.toDid (interface : Interface) (doc : String → Option String := fun _ => none) : String :=
+def _root_.IC.Candid.Interface.toDid (interface : Interface) (doc : String → Option String := fun _ => none) : String :=
   let all := interface.init.map (·.2) ++ interface.methods.flatMap fun m => m.parameters.map (·.2) ++ m.results
   let (_, names) := (all.forM collect).run {}
   let printer : Printer := { names, doc }
@@ -212,10 +212,10 @@ def _root_.IC.Codec.Interface.toDid (interface : Interface) (doc : String → Op
   (join definitions ++ "service : " ++ init ++ block "" methods true ++ "\n").pretty 100
 
 /-- The text of a type, in which types with a name stand under that. -/
-def _root_.IC.Codec.Ty.toDid (type : Ty) : String :=
+def _root_.IC.Candid.Ty.toDid (type : Ty) : String :=
   let (_, names) := (collect type).run {}
   (({ names, doc := fun _ => none } : Printer).type type).pretty 100
 
 end Did
 
-end IC.Codec
+end IC.Candid

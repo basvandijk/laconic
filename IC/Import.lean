@@ -1,6 +1,6 @@
 import Std.Data.HashSet
 import Candid.Did.Check
-import IC.Codec.Label
+import IC.Candid.Label
 import IC.Import.Keywords
 
 /-!
@@ -43,8 +43,8 @@ each of the two types is a subtype of the other.
 
 namespace IC.Import
 
-open Candid (FieldId Primitive Annotation hashFieldName)
-open Candid.Text (TypeExpression lexNumber)
+open _root_.Candid (FieldId Primitive Annotation hashFieldName)
+open _root_.Candid.Text (TypeExpression lexNumber)
 
 /-! ## What the parser does not tell
 
@@ -348,7 +348,7 @@ number stands for the name in messages. A name that is like this in the file, su
 used either, because it would stand for that number. -/
 def label (id : FieldId) : M String := do
   match (← read).source.names[id]? with
-  | some name => return if isNameable name && !isGenerated name && Codec.Label.ofName name matches .name _ then name else s!"_{id}_"
+  | some name => return if isNameable name && !isGenerated name && Candid.Label.ofName name matches .name _ then name else s!"_{id}_"
   | none => return s!"_{id}_"
 
 /-- Are these the labels 0, 1, …, and at least two? -/
@@ -760,7 +760,7 @@ where
 
 /-- The comment before a field or alternative. -/
 private def doc (d : Declaration) (member : String) : Option String := do
-  p.source.docs[s!"{← d.origin?}.{(Codec.Label.ofName member).fieldId}"]?
+  p.source.docs[s!"{← d.origin?}.{(Candid.Label.ofName member).fieldId}"]?
 
 def deriving' (d : Declaration) : String :=
   let classes := if p.isStrange d then ["CandidType"] else ["CandidType", "Repr", "BEq", "Inhabited"]
@@ -858,10 +858,10 @@ Lean and of this library in full, so that it does not matter what else has them.
 words that cannot be names, and `around` is the namespace that the code will be in. If the canister takes
 values when it is installed, `installation?` is the name for one more function, which makes a message of them. If
 there are several, it takes them as a tuple. -/
-def generate (name : String) (text : String) (files : Candid.Did.Files := []) (inFull : Bool := false)
+def generate (name : String) (text : String) (files : _root_.Candid.Did.Files := []) (inFull : Bool := false)
     (reserved : String → Bool := keywords.contains) (around : Path := []) (installation? : Option Path := none) : Except String Output := do
-  discard <| Candid.Did.checkDescriptionIn files text
-  let description ← Candid.Did.expand ((Candid.Did.rootLocation, text) :: files)
+  discard <| _root_.Candid.Did.checkDescriptionIn files text
+  let description ← _root_.Candid.Did.expand ((_root_.Candid.Did.rootLocation, text) :: files)
   let source := (text :: files.map (·.2)).foldl Source.scan {}
   let definitions := description.definitions
   let service? := description.service.bind fun s => methodsOf definitions (definitions.length + 1) s.service
@@ -874,14 +874,14 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   let labels := labelsIn (definitions.map (·.2) ++ methods.map (·.2))
   -- The type of the service itself is the structure `name`. It is a type of its own only if others refer to it.
   let itself? := serviceNames.head?.filter fun itself =>
-    !((definitions.filter (·.1 != itself)).map (·.2) ++ methods.map (·.2)).any fun t => (Candid.Did.typeNames t).contains itself
+    !((definitions.filter (·.1 != itself)).map (·.2) ++ methods.map (·.2)).any fun t => (_root_.Candid.Did.typeNames t).contains itself
   let definitions := definitions.filter (some ·.1 != itself?)
   let taken := ("canister" :: "mk" :: methods.map (·.1) ++ labels).foldl (·.insert ·) ({} : Std.HashSet String)
   let (types, state) := (definitions.foldlM (init := ({} : Std.HashMap String String)) fun types (candid, _) => do
     return types.insert candid (← fresh (typeName candid)) : StateM State _).run { taken }
-  let components := IC.Import.components (definitions.map (·.1)) fun x => ((definitions.lookup x).map Candid.Did.typeNames).getD []
+  let components := IC.Import.components (definitions.map (·.1)) fun x => ((definitions.lookup x).map _root_.Candid.Did.typeNames).getD []
   let refersToItself (x : String) (t : TypeExpression) : Bool :=
-    (Candid.Did.typeNames t).any fun y => components.any fun c => c.contains x && c.contains y
+    (_root_.Candid.Did.typeNames t).any fun y => components.any fun c => c.contains x && c.contains y
   let last := (definitions.map (·.2) ++ methods.map (·.2) ++ installing).flatMap lastNames |>.foldl (init := ({} : Std.HashSet String)) fun last name =>
     -- With what it is another name for.
     (List.range definitions.length).foldl (init := (last.insert name, name)) (fun (last, name) _ => match definitions.lookup name with
@@ -992,19 +992,19 @@ def generate (name : String) (text : String) (files : Candid.Did.Files := []) (i
   return { text, omitted, types := all.filterMap fun d => d.origin?.map (·, d.name), variants, hasStructure := service?.isSome, parameters := parameters.length }
 
 /-- Reads a description, and those that it imports. -/
-partial def readFiles (file : System.FilePath) : IO (String × Candid.Did.Files) := do
+partial def readFiles (file : System.FilePath) : IO (String × _root_.Candid.Did.Files) := do
   let directory := file.parent.getD "."
   let text ← IO.FS.readFile file
-  let rec visit (location text : String) (files : Candid.Did.Files) : IO Candid.Did.Files := do
-    let .ok description := Candid.Did.parseDescription text | return files
+  let rec visit (location text : String) (files : _root_.Candid.Did.Files) : IO _root_.Candid.Did.Files := do
+    let .ok description := _root_.Candid.Did.parseDescription text | return files
     let mut files := files
     for i in description.imports do
-      let .ok path := Candid.Did.resolvePath location i.ref | continue
-      if path == Candid.Did.rootLocation || files.any (·.1 == path) then continue
+      let .ok path := _root_.Candid.Did.resolvePath location i.ref | continue
+      if path == _root_.Candid.Did.rootLocation || files.any (·.1 == path) then continue
       let file : System.FilePath := if path.startsWith "/" then path else directory / path
       let text ← IO.FS.readFile file
       files ← visit path text (files ++ [(path, text)])
     return files
-  return (text, ← visit Candid.Did.rootLocation text [])
+  return (text, ← visit _root_.Candid.Did.rootLocation text [])
 
 end IC.Import

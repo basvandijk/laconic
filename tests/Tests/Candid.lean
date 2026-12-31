@@ -1,5 +1,5 @@
 /-
-The codec against `Candid`, dfinity's executable specification.
+`IC.Candid` against `Candid`, dfinity's executable specification.
 
 For Lean types of every shape, messages are made up whose types are the Lean type's Candid type
 with random changes, as if the sender had another version of the interface, and whose bytes
@@ -9,14 +9,14 @@ number of values is limited. The limit is at most 10,000 here, as IC counts some
 after these for more than one (`Input.dear`).
 -/
 import Candid.DecodeAt
-import IC.Codec.Containers
-import IC.Codec.Derive
-import IC.Codec.Reference
+import IC.Candid.Containers
+import IC.Candid.Derive
+import IC.Candid.Reference
 import Tests.Random
 
-namespace Tests.Codec
+namespace Tests.Candid
 
-open IC IC.Codec
+open IC IC.Candid
 open _root_.Candid (Value Slot Composite Primitive FieldId RawTypeTable TypeTable)
 
 /-! ## The types -/
@@ -145,7 +145,7 @@ end
 inductive Verdict where
   | values (vs : List Value)
   | mismatch
-  | error (position : Nat) (rejection : Candid.Rejection)
+  | error (position : Nat) (rejection : _root_.Candid.Rejection)
   deriving Repr
 
 /-- `Float.toBits` has one NaN, so that is all that can be compared. -/
@@ -177,7 +177,7 @@ def subject (name : String) (α : Type) [CandidArgs α] : Subject where
   decode bytes fuel := match readMessage (α := α) (CandidArgs.decode 0) bytes fuel with
     | .error (.malformed e) => .ok (.error e.position e.rejection)
     | .error (.mismatch ..) => .ok .mismatch
-    | .ok a => match Candid.decode (encodeCandid a) with
+    | .ok a => match _root_.Candid.decode (encodeCandid a) with
       | .ok m => .ok (.values m.values)
       | .error e => .error s!"wrote a malformed message: {e.message}"
 
@@ -346,7 +346,7 @@ partial def anyValue (T : TypeTable) (depth : Nat) (t : Slot) : Gen (Option Valu
       return some (.vec ((← times n (anyValue T (depth - 1) t)).filterMap id))
     | some (.record fs) =>
       if depth = 0 then return none
-      let vs ← (Candid.sortById fs).mapM fun (id, t) => do return (← anyValue T (depth - 1) t).map (id, ·)
+      let vs ← (_root_.Candid.sortById fs).mapM fun (id, t) => do return (← anyValue T (depth - 1) t).map (id, ·)
       return (vs.mapM id).map .record
     | some (.variant fs) =>
       if depth = 0 || fs.isEmpty then return none
@@ -360,7 +360,7 @@ partial def anyValue (T : TypeTable) (depth : Nat) (t : Slot) : Gen (Option Valu
 
 /-- The start of a message with values of these types. -/
 def headerOf (T : TypeTable) (types : List Slot) : List UInt8 :=
-  Candid.magic ++ Candid.lebList T.raw.entries.toList Composite.encode ++ Candid.lebList types Slot.encode
+  _root_.Candid.magic ++ _root_.Candid.lebList T.raw.entries.toList Composite.encode ++ _root_.Candid.lebList types Slot.encode
 
 /-- The bytes with one changed, inserted, removed, or with some missing at the end. -/
 def damage (bytes : ByteArray) : Gen ByteArray := do
@@ -390,9 +390,9 @@ def records (table : RawTypeTable) : Gen ByteArray := do
     | 2 => return .variant [(← pick labels.toArray, ← slot)]
     | _ =>
       let ids := (← times (← below 4) (pick labels.toArray)).eraseDups
-      return .record (Candid.sortById (← ids.mapM fun id => return (id, ← slot)))
+      return .record (_root_.Candid.sortById (← ids.mapM fun id => return (id, ← slot)))
   let types := [← slot]
-  return ⟨(Candid.magic ++ Candid.lebList entries Composite.encode ++ Candid.lebList types Slot.encode ++
+  return ⟨(_root_.Candid.magic ++ _root_.Candid.lebList entries Composite.encode ++ _root_.Candid.lebList types Slot.encode ++
     (← times (← below 4) (below 3)).map (·.toUInt8)).toArray⟩
 
 /-! ## The comparison -/
@@ -407,7 +407,7 @@ structure Counts where
 def expected (types : List Ty) (bytes : ByteArray) (fuel : Nat) : Except String Verdict := do
   let (table, slots) := internAll types
   let some table := table.check | throw "the type table of the Lean type is not well formed"
-  match Candid.decodeAt bytes table slots (some fuel) with
+  match _root_.Candid.decodeAt bytes table slots (some fuel) with
   | .error e => return .error e.position e.rejection
   | .ok (.ok (some vs)) => return .values vs
   | .ok (.ok none) => return .mismatch
@@ -441,7 +441,7 @@ def differential (seed rounds : Nat) (subjects : Array Subject := subjects) : IO
           else
             let depth := 1 + (← below 6)
             let some values := (← types.mapM (anyValue T depth)).mapM id | return none
-            let some bytes := Candid.encode T types values | return none
+            let some bytes := _root_.Candid.encode T types values | return none
             if ← once 3 then damage bytes else pure bytes
         let fuel ← if ← once 5 then below 20 else pure 10000
         return some (bytes, fuel) : Gen (Option (ByteArray × Nat))).run g
@@ -480,4 +480,4 @@ def longContainers (seed rounds : Nat) : IO Counts := do
       counts ← check s bytes fuel counts
   return counts
 
-end Tests.Codec
+end Tests.Candid

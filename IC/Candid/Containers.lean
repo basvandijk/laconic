@@ -2,8 +2,8 @@ import Std.Data.HashMap.Basic
 import Std.Data.HashSet.Basic
 import Std.Data.TreeMap.Basic
 import Std.Data.TreeSet.Basic
-import IC.Codec.Class
-import IC.Codec.Tree
+import IC.Candid.Class
+import IC.Candid.Tree
 
 /-!
 The maps and sets of the standard library in messages, and in the state that upgrades save.
@@ -19,7 +19,7 @@ make a `Std.HashMap` slow. A tree also shares what does not change with its old 
 
 namespace IC.CandidType
 
-open Codec
+open IC.Candid
 
 variable [CandidType κ] [CandidType α]
 

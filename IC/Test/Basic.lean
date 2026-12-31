@@ -349,7 +349,7 @@ instance (priority := high + 1) : Shown Principal := ⟨fun principal => some (s
 /-- The canister in a directory that `lake exe ic build` has written. The test fails if the description of its interface is not correct. -/
 def Program.load (directory : System.FilePath) : IO Program := do
   let did ← IO.FS.readFile (directory / "main.did")
-  discard <| IO.ofExcept (Candid.Did.checkDescriptionIn [] did)
+  discard <| IO.ofExcept (_root_.Candid.Did.checkDescriptionIn [] did)
   return { name := directory.toString, file := ("", (directory / "main.wasm").toString), did }
 
 /-- Where the module of a canister is. -/
@@ -474,7 +474,7 @@ def stableMemory (canister : Principal) : TestM ByteArray := do (← settled).st
 
 /-! ## Calls without Lean types
 
-`IC.Codec` writes the messages of `counter.add 5` and also reads them in the canister, so a mistake that it makes on both sides would not show. Here
+`IC.Candid` writes the messages of `counter.add 5` and also reads them in the canister, so a mistake that it makes on both sides would not show. Here
 DFINITY's specification of Candid writes and reads them for the test. -/
 
 /-- The methods of a canister, with their types. -/
@@ -482,7 +482,7 @@ def methodsOf (C : Type) [Canister C] : List Method := match (Canister.methods C
   | .ok methods => methods
   | .error e => panic! s!"the interface of {(Canister.program C).name} cannot be read: {e}"
 
-private def methodNamed [Canister C] (canister : C) (name : String) (call : Method → Call (List Candid.Value)) : Call (List Candid.Value) :=
+private def methodNamed [Canister C] (canister : C) (name : String) (call : Method → Call (List _root_.Candid.Value)) : Call (List _root_.Candid.Value) :=
   match (methodsOf C).find? (·.name == name) with
   | some method => call method
   | none => impossible (Canister.id canister) name s!"{(Canister.program C).name} has no method `{name}`"
@@ -492,11 +492,11 @@ private def methodNamed [Canister C] (canister : C) (name : String) (call : Meth
     check (← ask counter "add" [.nat 5]) == [.nat 5]
 
 This is also for canisters that `import_canister` has imported with `(untyped := true)`. -/
-def ask [Canister C] (canister : C) (method : String) (values : List Candid.Value) : Call (List Candid.Value) :=
+def ask [Canister C] (canister : C) (method : String) (values : List _root_.Candid.Value) : Call (List _root_.Candid.Value) :=
   methodNamed canister method (·.call (Canister.id canister) values)
 
 /-- As `ask`, with a message that is there already, whatever is in it. -/
-def send [Canister C] (canister : C) (method : String) (message : ByteArray) : Call (List Candid.Value) :=
+def send [Canister C] (canister : C) (method : String) (message : ByteArray) : Call (List _root_.Candid.Value) :=
   methodNamed canister method (·.send (Canister.id canister) message)
 
 /-! ## A web browser -/

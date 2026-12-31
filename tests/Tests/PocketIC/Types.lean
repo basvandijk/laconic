@@ -1,14 +1,14 @@
 /-
-Values of all types, between a canister and DFINITY's specification of Candid. `tests/Tests/Codec.lean` compares the codec with the
+Values of all types, between a canister and DFINITY's specification of Candid. `tests/Tests/Candid.lean` compares `IC.Candid` with the
 specification in depth. This shows that it works in a canister, and that the `.did` file says what the canister speaks.
 
-`IC.Codec` writes and reads no message here on the side of the test: `ask`, `send` and `message` leave that to the specification. If the
-codec were on both sides of a call, a mistake that it makes alike in writing and in reading would cancel out.
+`IC.Candid` writes and reads no message here on the side of the test: `ask`, `send` and `message` leave that to the specification. If
+`IC.Candid` were on both sides of a call, a mistake that it makes alike in writing and in reading would cancel out.
 -/
 import IC.Test
 import Tests.Random
 open IC IC.Test
-open Candid (Value Slot TypeTable leb128)
+open _root_.Candid (Value Slot TypeTable leb128)
 open Tests (Gen below pick times)
 
 import_canister Types from Types (untyped := true)

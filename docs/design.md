@@ -43,7 +43,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
-| [IC.Codec](../IC/Codec) | Candid: `CandidType`, messages, the text of `.did` files |
+| [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
 | [IC.Meta](../IC/Meta) | the commands and attributes, which only the compiler runs |
@@ -215,7 +215,7 @@ copies `Array.foldl` is a loop. The function itself runs where an instance is on
 rare: it happens in functions with `@[nospecialize]`, and if the compiler does not see into an instance, for
 which one case distinction in it is enough. There everything that the standard library has made for any monad
 calls itself through closures, and `Array.foldl` belongs to that: 10,000 elements need more than the whole
-stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Codec/Encode.lean),
+stack. So such functions have loops of their own, like `pushEach` in [Encode.lean](../IC/Candid/Encode.lean),
 or the loop is in a function without such arguments.
 [Unspecialized.lean](../tests/Tests/PocketIC/Unspecialized.lean) has 100,000 elements in each container. One limit
 is left: if a `HashMap` or `HashSet` is read there, no more than 12,288 of its keys can be in the same bucket,
@@ -229,13 +229,14 @@ DFINITY's [implementation in Lean](https://github.com/dfinity/candid/tree/master
 specification. Its parser reads the `.did` files of `import_candid` and `implements` when a canister is
 compiled, and its types and errors are used throughout.
 
-For messages there is a second implementation, in `IC.Codec`. The specification reads lists of bytes into
-values of one universal type, which is right for a definition. A canister has a limited number of instructions
-for a message, and wants Lean values. So `IC.Codec` reads a byte array into the Lean type, in one pass. It
-does not trust the sender: a message of a few bytes that claims to have a billion values is refused, and so
-are types that contain themselves and have no value.
+For messages there is a second implementation, in `IC.Candid`. (In the library's code `Candid` is this one, and
+the specification is `_root_.Candid`. In imports, comments and tests `Candid` is the specification.) The
+specification reads lists of bytes into values of one universal type, which is right for a definition. A
+canister has a limited number of instructions for a message, and wants Lean values. So `IC.Candid` reads a byte
+array into the Lean type, in one pass. It does not trust the sender: a message of a few bytes that claims to
+have a billion values is refused, and so are types that contain themselves and have no value.
 
-The [tests](../tests/Tests/Codec.lean) hold the two against each other. They make random messages for Lean
+The [tests](../tests/Tests/Candid.lean) hold the two against each other. They make random messages for Lean
 types of every shape, as senders with other versions of the interface would send them, and damage some of
 them. Both have to give the same values, or the same error at the same byte. Subtyping, numbers, principals
 and `.did` files are compared likewise, and maps, sets and lists with the array that is read from the same
@@ -280,7 +281,7 @@ update has. What is remembered takes room, the more so the more types the receiv
 After an upgrade the state is read without a limit, since whatever was saved must be readable.
 
 A `TreeMap` arrives in the order of its keys. So nothing has to be searched: its entries become parts of the tree
-as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Codec/Tree.lean)). If a
+as they are read, with a proof that the tree is in order and balanced ([Tree.lean](../IC/Candid/Tree.lean)). If a
 key does not come after all others, that entry and the rest are inserted one by one. The result is the same as if
 all had been inserted, which is [proved](../tests/Tests/Tree.lean).
 
@@ -457,7 +458,7 @@ A theorem says what a Lean function computes. That the canister computes the sam
   are about.
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
-- *This library.* Its codec, the compression function of SHA-256, the CBOR of witnesses, and that
+- *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, and that
   `HashTree.lookup` finds what the specification says, are tested, not proved correct. So are the client that
   checks certificates, and everything that checks signatures. What the functions of the System API do is
   described nowhere in Lean. In four places the code that runs is not the definition but another
@@ -489,18 +490,18 @@ the same names, such as `Types` or `Counter`.
   it ([Rejected.lean](../tests/Tests/Rejected.lean)), `import_candid` for the examples in DFINITY's Candid
   repository, for the standard ICRC-3 and for names that collide, the code that `lake exe ic import` writes,
   `IC.Management` against the interface in the specification, and a proof about tree maps that are read.
-- *A program without canisters* compares the codec with the specification, with random data and with known
+- *A program without canisters* compares `IC.Candid` with the specification, with random data and with known
   values. `lake exe tests <seed> <rounds>` in `tests` takes other random data, or more of it. It also tries the
   HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
   ([Http.lean](../tests/Tests/Http.lean)).
 - *In [PocketIC](https://github.com/dfinity/pocketic)*, which runs the code of the real replica: what
-  canisters do there, the examples among them. The library's own codec writes and reads the messages of these
-  tests, so they would not show a mistake that it makes in both directions. The comparison with the
-  specification would, and so would [Types.lean](../tests/Tests/PocketIC/Types.lean): there the specification
-  writes and reads the messages, and some are from DFINITY's library for JavaScript. With `WASM64=1` in the
-  environment the canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both
-  kinds: it fills their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more
-  than 6 GiB, it tries in Node. Lake compiles these canisters, and only if something in them has changed. The
+  canisters do there, the examples among them. `IC.Candid` writes and reads the messages of these tests, so
+  they would not show a mistake that it makes in both directions. The comparison with the specification would,
+  and so would [Types.lean](../tests/Tests/PocketIC/Types.lean): there the specification writes and reads the
+  messages, and some are from DFINITY's library for JavaScript. With `WASM64=1` in the environment the
+  canisters have 64-bit addresses. [Wasm64.lean](../tests/Tests/PocketIC/Wasm64.lean) has both kinds: it fills
+  their heaps, and upgrades from one to the other. What PocketIC cannot show yet, a heap of more than 6 GiB,
+  it tries in Node. Lake compiles these canisters, and only if something in them has changed. The
   [lakefile](../lakefile.lean) has a facet for that, `lake build Main.lean:canister`, which projects that use
   this library have too.
 - *The client for PocketIC in Lean*, with canisters of the other tests: each of its functions, a server that

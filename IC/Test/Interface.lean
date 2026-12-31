@@ -5,8 +5,8 @@ import IC.Call
 /-!
 The interface of a canister as data, and messages whose values have no Lean types.
 
-DFINITY's specification of Candid (the package `candid`) writes and reads these messages, and `IC.Codec` has no part in them. So they
-show a mistake that the codec makes alike in writing and in reading. Between two sides that both use it, such a mistake cancels out.
+DFINITY's specification of Candid (the package `candid`) writes and reads these messages, and `IC.Candid` has no part in them. So they
+show a mistake that it makes alike in writing and in reading. Between two sides that both use it, such a mistake cancels out.
 -/
 
 namespace IC.Test
@@ -24,7 +24,7 @@ structure Method where
 
 /-- The methods in a `.did` file. `files` are those that it imports. -/
 def Internal.methodsIn (did : String) (files : _root_.Candid.Did.Files := []) : Except String (List Method) := do
-  let { table, service, .. } ← Candid.Did.checkDescriptionIn files did
+  let { table, service, .. } ← _root_.Candid.Did.checkDescriptionIn files did
   let entry? : Slot → Option Composite | .ref i => table.lookup? i | .primitive _ => none
   let some (.service methods) := service.bind (entry? ·.2) | throw "it has no service"
   return methods.filterMap fun (name, type) => match entry? type with
@@ -52,7 +52,7 @@ private def alone (T : TypeTable) (types : List Slot) : Option (TypeTable × Lis
     | .func arguments results annotations => .func (arguments.map move) (results.map move) annotations
     | .service methods => .service (methods.map fun (name, type) => (name, move type))
     | type => type
-  return (← (Candid.RawTypeTable.mk entries).check, types.map move)
+  return (← (_root_.Candid.RawTypeTable.mk entries).check, types.map move)
 
 namespace Method
 
@@ -61,7 +61,7 @@ def isQuery (method : Method) : Bool := method.annotations.any (· != .oneway)
 
 /-- A message with these values, or an error if they do not have the types of the arguments. -/
 def encode (method : Method) (values : List Value) : Except String ByteArray :=
-  match do let (table, types) ← alone method.table method.arguments; Candid.encode table types values with
+  match do let (table, types) ← alone method.table method.arguments; _root_.Candid.encode table types values with
   | some message => .ok message
   | none => .error s!"`{method.name}` does not take such values: {((repr values).pretty.take 1000).toString}"
 
@@ -71,7 +71,7 @@ def send (method : Method) (canister : Principal) (message : ByteArray) : Call (
   method := method.name
   argument := message
   isQuery := method.isQuery
-  decode reply := match Candid.decodeAt reply method.table method.results with
+  decode reply := match _root_.Candid.decodeAt reply method.table method.results with
     | .ok (.ok (some values)) => .ok values
     | .ok _ => .error "it has values of other types"
     | .error e => .error s!"malformed Candid at byte {e.position}: {e.message}"
