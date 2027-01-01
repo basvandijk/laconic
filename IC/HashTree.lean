@@ -56,7 +56,7 @@ def rootHash (t : HashTree) : ByteArray := t.digest.bytes
 /-! ## Encoding -/
 
 /-- The head of a CBOR item: its major type, and a number in as few bytes as possible. -/
-private def head (major : UInt8) (n : Nat) (bytes : ByteArray) : ByteArray :=
+def pushHead (major : UInt8) (n : Nat) (bytes : ByteArray) : ByteArray :=
   let type := major <<< 5
   let rec rest : Nat → ByteArray → ByteArray
     | 0, bytes => bytes
@@ -67,7 +67,7 @@ private def head (major : UInt8) (n : Nat) (bytes : ByteArray) : ByteArray :=
   else if n < 2 ^ 32 then rest 4 (bytes.push (type ||| 26))
   else rest 8 (bytes.push (type ||| 27))
 
-private def blob (contents bytes : ByteArray) : ByteArray := head 2 contents.size bytes ++ contents
+private def blob (contents bytes : ByteArray) : ByteArray := pushHead 2 contents.size bytes ++ contents
 
 /-- Appends the tree in CBOR. -/
 def pushCbor : HashTree → ByteArray → ByteArray

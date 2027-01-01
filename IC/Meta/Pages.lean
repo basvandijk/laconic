@@ -16,16 +16,19 @@ namespace IC.Http
 /-- Answers `GET` for a path with a page: `@[get "/"]`, `@[get "/users/{name}"]`, or `@[get "/*"]` for all paths that have no page. The other parameters of
 the function are behind the `?`. The type of the function says what the page depends on:
 
-* `Response`: on nothing but its parameters.
-* `View Response`: also on variables of the canister.
-* `Update Response`: on whatever an update call can do, also the time.
+* `Response`: on nothing but its parameters. A query answers, with a proof.
+* `View Response`: also on variables of the canister. A query answers, with a proof.
+* `Update Response`: on whatever an update call can do, also the time. Each visit is an update call.
 
 With `Option Response`, `none` means that there is nothing here. Then the page for `/*` is shown, or a plain text if the function has the type `Update`.
 
-Each visit is an update call, whatever the type is. -/
+When a variable changes that a page has read, the page loses its proof in the same message. So the canister never has a proof of an old page. But a query
+asks one node, which can show a page that is up to five minutes old. A page whose address has no parameters gets a new proof right after the change, in a
+message of its own. If its code fails, the change stays nevertheless. Other pages wait for their next visitor, who waits for an update call. -/
 syntax (name := Attribute.httpGet) "get " str : attr
 /-- Answers `POST` for a path, with an update call. The parameters of the function that are not in the path are fields of the form. In the text of a
-`<textarea>`, browsers end each line with `\r\n`. -/
+`<textarea>`, browsers end each line with `\r\n`. If the answer is a `.redirect` to a page of this canister, the page mostly has its proof by the time the
+browser asks for it. -/
 syntax (name := Attribute.httpPost) "post " str : attr
 /-- Answers `PUT` for a path, with an update call. -/
 syntax (name := Attribute.httpPut) "put " str : attr
@@ -112,7 +115,7 @@ private def check (function : Name) (method attr : String) (path : List Piece) :
       if inPath.contains name then
         if decl.type.isAppOf ``Option then throwError "`{attr}`: the parameter `{name}` is in the path, so it is never missing. It cannot be an `Option`"
       else
-        -- Gateways refuse the text that says what a proof covers if it has other letters. No page has a proof yet, but none shall have to change for it.
+        -- Gateways refuse the text that says what a proof covers if it has other letters.
         if isPage && !name.all fun c => c.isAlphanum && c.val < 128 || c == '-' then
           throwError "`{attr}`: the parameter `{name}` stands behind the `?`, where a page that shows variables can have only names of letters, digits and `-`. Give it another name, such as `pageSize` or `«page-size»`, or make the page an `Update Response`"
         fields := fields ++ [name]
@@ -155,7 +158,7 @@ def PageEntry.route (e : PageEntry) : Command.CommandElabM Term := do
     | .parameter s => `(IC.Http.Internal.Piece.parameter $(quote s))
     | .rest => `(IC.Http.Internal.Piece.rest)
   `({ function := $(quote (toString (privateToUserName e.function))), method := $(quote e.method), path := [$path,*], fields := $(quote e.fields),
-      takesRequest := $(quote e.takesRequest),
+      takesRequest := $(quote e.takesRequest), isPage := $(quote e.isPage),
       code := IC.Http.Internal.Handler.code $(mkCIdent e.function) $(quote e.parameters) })
 
 /-- Two pages for the same requests are a mistake. -/

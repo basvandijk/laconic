@@ -197,6 +197,29 @@ Hint: The identifier `Respons` is unknown, and Lean's `autoImplicit` option caus
 #guard_msgs in
 export_canister
 
+/-! The library certifies the pages, so the program cannot use the system's timer and the certified data in ways of its own. Each of these mistakes is found
+before the last one. -/
+
+@[global_timer] def tick : Async Unit := n.modify (· + 1)
+/-- error: `Tests.PagesRejected.tick` cannot be the canister's `@[global_timer]`: the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]`, certified data or a web page needs it (see `Tests.PagesRejected.clock`). Use `setTimer` instead, which takes a delay, not a time -/
+#guard_msgs in
+export_canister
+
+@[update] def setData : Update Unit := do n.modify (· + 1); setCertifiedData .empty
+/-- error: `Tests.PagesRejected.setData` sets the certified data, which has the proofs of the web pages, such as `Tests.PagesRejected.clock`: one would undo what the other does. Use `certified state` instead -/
+#guard_msgs in
+export_canister
+
+certified "http_assets" state files : Nat := 0
+/-- error: the certified variable `Tests.PagesRejected.files` has the label "http_assets", under which gateways look for the proofs of web pages, such as `Tests.PagesRejected.clock`. `certified "other" state` gives it another -/
+#guard_msgs in
+export_canister
+
+certified "http_expr" state expressions : Nat := 0
+/-- error: the certified variable `Tests.PagesRejected.expressions` has the label "http_expr", under which gateways look for the proofs of web pages, such as `Tests.PagesRejected.clock`. `certified "other" state` gives it another -/
+#guard_msgs in
+export_canister
+
 @[get "/ok/{x}"] def one (x : Nat) : Response := .text s!"{x}"
 @[get "/ok/{y}"] def other (y : String) : Response := .text y
 /-- error: `Tests.PagesRejected.one` and `Tests.PagesRejected.other` both answer `GET` for the path `/ok/{y}` -/

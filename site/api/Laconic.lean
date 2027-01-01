@@ -53,7 +53,8 @@ import IC.Tool
 - [`IC.Http.Html`](IC/Http/Html.html): pieces of HTML, and which values can be in them.
 - [`IC.Http.Path`](IC/Http/Path.html): how values are written in addresses, and how to read them.
 - [`IC.Http.Serve`](IC/Http/Serve.html): the methods `http_request` and `http_request_update`, which `export_canister` makes.
-- [`IC.Http.Pages`](IC/Http/Pages.html): the hash tree of a canister's pages, which no canister uses yet. It is made of [`IC.Http.Coverage`](IC/Http/Coverage.html), what a proof covers, [`IC.Http.Tree`](IC/Http/Tree.html), entries at paths, and [`IC.Http.Place`](IC/Http/Place.html), where each page stands. What holds for it is proved in [`IC.Http.Tree.Laws`](IC/Http/Tree/Laws.html), [`IC.Http.Sound`](IC/Http/Sound.html) and [`IC.Http.Sound.Routes`](IC/Http/Sound/Routes.html).
+- [`IC.Http.Keep`](IC/Http/Keep.html): which pages have a proof, and when they get the next one.
+- [`IC.Http.Pages`](IC/Http/Pages.html): the hash tree of a canister's pages. It is made of [`IC.Http.Coverage`](IC/Http/Coverage.html), what a proof covers, [`IC.Http.Tree`](IC/Http/Tree.html), entries at paths, and [`IC.Http.Place`](IC/Http/Place.html), where each page stands. What holds for it is proved in [`IC.Http.Tree.Laws`](IC/Http/Tree/Laws.html), [`IC.Http.Sound`](IC/Http/Sound.html) and [`IC.Http.Sound.Routes`](IC/Http/Sound/Routes.html).
 
 ## Other canisters
 

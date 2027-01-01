@@ -83,6 +83,14 @@ def toText (path : Path) : String := "/" ++ "/".intercalate (path.map encodeQuer
 
 /-- A page has at most so many segments in its path, if it is to have a proof. -/
 def maxDepth : Nat := 32
+/-- And so many bytes. Strangers choose which pages are asked for, and the proof of a 404 shows the paths next to it, in a header. -/
+def maxSize : Nat := 1_024
+
+/-- Whether gateways can find a page here. A browser changes `.` and `..`, a `/` divides a segment into two, and an empty one is dropped unless it is the
+last one. -/
+def isValid (path : Path) : Bool :=
+  !path.isEmpty && path.length ≤ maxDepth && path.foldl (· + ·.utf8ByteSize) 0 ≤ maxSize && path.dropLast.all (· != "") &&
+    path.all fun s => !["<$>", "<*>", ".", ".."].contains s && !s.contains '/'
 
 /-- An address of `url!`, which `export_canister` compares with the pages. The program does not have it twice. -/
 @[inline] def withLink (_note : String) (address : String) : String := address

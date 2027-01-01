@@ -185,11 +185,15 @@ structure CertifiedState (α : Type) [ToHashTree α] extends CertifiedView α wh
   private ref : IO.Ref α
   /-- The value that is still certified, if the present one waits for that. -/
   private before : IO.Ref (Option α)
+  /-- The pages that have to be made again if this changes. -/
+  private readers : View.Watch.Readers
+
+instance [ToLabel κ] [ToHashTree α] : State.Entries (CertifiedMap κ α) κ α := ⟨(·.get? ·), (·.insert), (·.erase ·), some fun key => hash (toLabel key)⟩
 
 namespace CertifiedState
 variable [ToHashTree α]
 
-instance [Nonempty α] : Nonempty (CertifiedState α) := ⟨⟨⟨Classical.choice inferInstance, fun _ => pure .empty⟩, "", Classical.choice inferInstance, Classical.choice inferInstance⟩⟩
+instance [Nonempty α] : Nonempty (CertifiedState α) := ⟨⟨⟨Classical.choice inferInstance, fun _ => pure .empty⟩, "", Classical.choice inferInstance, Classical.choice inferInstance, Classical.choice inferInstance⟩⟩
 
 private def certifyRoots : BaseIO Unit := do System.certifiedDataSet (← roots.get).rootHash
 
@@ -217,19 +221,22 @@ def new (label : String) (initial : α) : BaseIO (CertifiedState α) := do
   let value := do match ← before.get with
     | some a => pure a
     | none => ref.get
-  let x : CertifiedState α := { value, within := fun part => return (← roots.get).witness label fun _ => part, label, ref, before }
+  let x : CertifiedState α := { value, within := fun part => return (← roots.get).witness label fun _ => part, label, ref, before, readers := ← View.Watch.Readers.new }
   x.enter
   return x
 
-@[inline] def get (x : CertifiedState α) : View α := View.Internal.ofRead x.ref.get
+@[inline] def get (x : CertifiedState α) : View α := x.readers.read x.ref.get
 
-/-- Applies `f` to the value, which gives a result as well. -/
-@[inline] def modifyGet (x : CertifiedState α) (f : α → β × α) : Write β := do
+@[inline] private def change (x : CertifiedState α) (f : α → β × α) (tell : Write Unit) : Write β := do
   let waits ← x.keep
   let b ← x.ref.modifyGet f
   -- If it waits already, its hash is made of the value that it has then.
   if waits then CertifiedData.callSoon else CertifiedData.change do x.enter; certifyRoots
+  tell
   return b
+
+/-- Applies `f` to the value, which gives a result as well. -/
+@[inline] def modifyGet (x : CertifiedState α) (f : α → β × α) : Write β := x.change f x.readers.changed
 
 def set (x : CertifiedState α) (a : α) : Write Unit := x.modifyGet fun _ => ((), a)
 
@@ -242,7 +249,17 @@ def run [ToHashTree σ] (x : CertifiedState σ) (transition : StateT σ (Except 
   | .ok (a, new) => x.set new; return .ok a
   | .error e => return .error e
 
-/-- How upgrades treat it. The certified data is set when all variables have been read. -/
+section
+variable [State.Entries μ κ β] [ToHashTree μ]
+
+/-- What the map has at a key. A page that reads only this keeps its proof when another entry changes. -/
+@[inline] def get? (x : CertifiedState μ) (key : κ) : View (Option β) := x.readers.readEntry (State.Entries.hash? μ) key do return State.Entries.get? (← x.ref.get) key
+@[inline] def insert (x : CertifiedState μ) (key : κ) (value : β) : Write Unit := x.change (fun m => ((), State.Entries.insert m key value)) (x.readers.changedEntry (State.Entries.hash? μ) key)
+@[inline] def erase (x : CertifiedState μ) (key : κ) : Write Unit := x.change (fun m => ((), State.Entries.erase m key)) (x.readers.changedEntry (State.Entries.hash? μ) key)
+
+end
+
+/-- How upgrades treat it. The certified data is set when all variables have been read. Web pages do not learn that `load` changes the variable. -/
 def persistent [CandidType α] (x : CertifiedState α) (name : String) : Persistent where
   name
   save := some do return Persistent.message (← x.ref.get)

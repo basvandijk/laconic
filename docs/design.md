@@ -48,7 +48,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
 | [IC.View](../IC/View.lean) | the type of code that reads variables and nothing else |
-| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text, requests, which function answers them, and the hash tree of the pages |
+| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text, requests, which function answers them, and which pages have a proof |
 | [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -166,7 +166,8 @@ contexts, and a conversion does nothing.
 `View α` is for [web pages](#web-pages), and for what they show: it reads variables, and nothing else. Behind it is `Read α`,
 but Lean does not say so to anybody (`@[irreducible]`), and nothing converts `Read` code to it. The functions of the library
 that read a variable have this type. So whoever sees `View` in a type knows that the result stays the same until a variable
-changes. For a library that knows something that never changes, there is `View.ofConstant`, which takes any `Read` code.
+changes, and a variable can note who has read it. `View.ofConstant` takes any `Read` code, for what never changes while the
+canister runs.
 
 The distinction between code that waits and code that does not is worth as much as that between queries and
 updates. Whether others can change the state while a function runs is the question behind most mistakes with
@@ -621,8 +622,8 @@ long, say, only that call traps, and the canister's other timers go on. (Until t
 changes of certified variables trap, and so does an upgrade.) The price is that it comes after the canister's
 timers that are due and its calls to itself that have not begun, and waits for as long as the canister cannot
 call itself. And the system has one timer for a canister, which the library needs here. So a canister with a
-`certified state` or `setCertifiedData` can have no `@[global_timer]` of its own and cannot call
-`System.globalTimerSet`, just like one that sets timers. Nor can it call `System.certifiedDataSet`, which does
+`certified state`, `setCertifiedData` or [web pages](#web-pages) can have no `@[global_timer]` of its own and cannot
+call `System.globalTimerSet`, just like one that sets timers. Nor can it call `System.certifiedDataSet`, which does
 not know what waits. `export_canister` refuses all three.
 
 While a canister is stopped its timers do not run, and loading a snapshot does not set the system's timer
@@ -686,20 +687,49 @@ a request with those in the notes, part by part. A word comes before a parameter
 two functions for the same paths are an error. The arguments are found by their names, in the path, behind the `?` or in the
 form, and `FromText` reads them.
 
-**An update call for each visit.** A gateway first calls `http_request`, a query. One node answers that, so gateways do not
-believe it without a proof. A proof is of the same kind as that of a [`certified state`](#certified-data), but this library does
-not make any for pages yet. So `http_request` always gives the answer that says: call `http_request_update` instead. Then all
-nodes of the subnet make the page, which takes a second or two.
+**A proof only makes a page fast.** A gateway first calls `http_request`, a query. One node answers that, so gateways do not
+believe it without a proof. If there is none, the answer says: call `http_request_update` instead. Then all nodes of the subnet
+make the page, which takes a second or two. So the library may take a proof away at any time, and nothing breaks. This is what
+[IC.Http.Keep](../IC/Http/Keep.lean) does:
 
-What a page needs for a proof is in the types already: a page of the type `View Response` stays the same until a variable
-changes, so a proof could be made when it does. And where a proof would need it, the attributes are strict today. The names
-behind the `?` of such a page have letters, digits and `-`, and it cannot read the headers of a request. So no page that
-compiles now has to change when there are proofs. But they will need the certified data and the timer of the canister, which
-each has only once. So a canister with pages will then have no `setCertifiedData` and no `@[global_timer]` of its own.
+1. An update call makes the page. Meanwhile each variable that the code reads notes that this page has read it, and a map that is
+   read with `get?` notes the hash of the key. Then the hash of the response goes into a hash tree.
+2. A query makes the page only if it is in the tree. It compares the hash with the one there, and sends the certificate along. So
+   even if a variable did not tell of a change, an honest node would show no old page.
+3. A message that changes a variable takes the pages out of the tree that have read it. If there are none, that is one comparison.
+4. The same message lets the canister call itself. When this call returns, mostly in the same round, the pages without parameters
+   are made again, and the one to which a form leads.
 
-**The hash tree of the pages** is in the library already, and the next step is to use it. It has the hash of each response, below
-the parts of the path and `<$>`, or `<*>` if it is for all paths that begin like this. A gateway takes the nearest entry, and the
-witness shows that there is no nearer one.
+What a proof can cover is in the types of pages. Gateways compare the path, and those parameters behind the `?` that the canister
+names. So a page of the type `View Response` cannot read the headers of a request, and its parameters there have names of
+letters, digits and `-`, since gateways refuse a proof that names others. All else behind the `?`, such as `utm_source`, leads to
+the same page, with the same proof.
+
+**Why not in the same message?** The code of a page can fail in ways that no other code can catch: a panic, or no more
+instructions, stack or memory. That would undo the change. In a message of its own it undoes only what has been done for other
+pages. So then the pages of each function get another message, one after the other, and those of the function that fails wait for
+their visitors. Where the system allows no calls, in an installation, an upgrade and after a trap, a timer does this. So it does
+if the canister has cycles for less than ten calls: while the one to itself is open, the system sets 44 billion cycles aside,
+which the method may need for a call of its own.
+
+**Strangers** choose which addresses they ask for. So pages with parameters are not made again without a visitor: somebody could
+ask for thousands of them once, and make every change expensive for ever. And there are [limits](../IC/Http/Keep.lean) for the
+number of pages with a proof, for what they have read, and for the work of taking pages out. If one is reached, all pages begin
+again without a proof. Strangers can also make the proof of a page long, by asking for names that differ from its name in a
+single bit. If it gets too long, the library takes the proofs away from addresses at which there is nothing, and if that is not
+enough, this page takes update calls. (If it is too large for that, all pages begin again.) And the library looks up in a search
+tree, and not in a hash map, who has read an entry of a map. Strangers could choose numbers that all fall into one bucket.
+
+A method does not fail because of pages. To take them out takes at most two billion instructions, and never more than half of
+those that the message has left. Nor does a `finally` after a trap, for which the system leaves two billion: with more than 1,000
+pages to tell, all of them begin again. (Only a method that needs all of the 500 calls that a canister can have open at a time,
+or all of its cycles, can notice the one of the library.) For other messages there is time left as well: a change has pages made
+again until that has taken a billion instructions, and the others wait for their visitors.
+
+**The hash tree** is a `certified state` like those of the author, with the label `http_expr`, where gateways look for it. They
+also know an older kind of proof, which covers only the body of a page. The canister's metadata tell them not to take it
+(`supported_certificate_versions`). The tree has the hash of each response, below the parts of the path and `<$>`, or `<*>` if it
+is for all paths that begin like this. A gateway takes the nearest entry, and the witness shows that there is no nearer one.
 
 So an entry must never be the nearest one for a path that another function answers. If only `/*` has a proof, a node could pass
 off that page as the one of `/docs`. To prevent this, each function has an entry from the start on, its mark, which says that an
@@ -718,9 +748,12 @@ Five theorems say that this is right:
 
 The first one holds for every tree. The [next two](../IC/Http/Sound.lean) assume that the tree was made by changes of an empty
 one, and the [last two](../IC/Http/Sound/Routes.lean) that each function has its mark. [`Pages`](../IC/Http/Pages.lean) is the
-type of trees with both properties. What adds and removes pages gives such a tree again, or Lean would not compile it. As with
-every proof here, somebody who finds two texts with the same SHA-256 hash is not covered, nor are paths with a part that is
-`<$>` or `<*>`.
+type of trees with both properties, and the certified variable has this type. What adds and removes pages gives such a tree
+again, or Lean would not compile it. As with every proof here, somebody who finds two texts with the same SHA-256 hash is not
+covered, nor are paths with a part that is `<$>` or `<*>`, which never get a proof.
+
+What an honest canister could still do wrong is not proved, but tested: that a page loses its proof with each change of what it
+shows. This is why a page cannot be `Read` code. It would compile with the time in it, and nothing could tell when that changes.
 
 **Links.** Whether `/user/{name}` has a page cannot be seen in one function. So `html!` and `url!` leave a note of each address,
 form and field in the program: as the first argument of a function that gives back its second one. `export_canister` looks for
@@ -748,12 +781,12 @@ A theorem says what a Lean function computes. That the canister computes the sam
   are about.
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
-- *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, that
-  `HashTree.lookup` finds what the specification says, that `html!` reads HTML as browsers do, which function answers a
-  request of a browser, and that gateways check a proof as [`accepts`](../IC/Http/Sound.lean) says, are tested, not proved
-  correct. So are the client that checks certificates, and everything that checks signatures. What the functions of the System
-  API do is described nowhere in Lean. In four places the code that runs is not the definition but another (`implemented_by`):
-  for the conversions between contexts, and for what the decoder remembers of a message's types.
+- *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, that `HashTree.lookup`
+  finds what the specification says, that `html!` reads HTML as browsers do, which function answers a request of a browser,
+  that gateways check a proof as [`accepts`](../IC/Http/Sound.lean) says, and that each variable tells the pages that have read
+  it, are tested, not proved correct. So are the client that checks certificates, and everything that checks signatures. What
+  the functions of the System API do is described nowhere in Lean. In four places the code that runs is not the definition but
+  another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's types.
 - *What is under and above the trees of `stable state`.* The proofs are about a [model](../tests/Proofs/Model.lean)
   of memory. That stable memory behaves like it is tested: a canister runs the same programs in a page of stable
   memory and in the model. So is the division into regions, and what stands above the trees: the functions of
@@ -799,8 +832,13 @@ the same names, such as `Types` or `Counter`.
   ([PagesLinks.lean](../tests/Tests/PagesLinks.lean)). Behind the gateway that is in PocketIC, pages of all types, forms,
   parameters, and links that lead to users with odd names ([Pages.lean](../tests/Tests/PocketIC/Pages.lean)).
 - *Proofs of web pages*: random trees that change, in which a dishonest node looks for a wrong page for random requests
-  ([Places.lean](../tests/Tests/Places.lean)). And 360 random requests, responses and trees with what DFINITY's libraries say of
-  them, which gateways use: the hashes, and whether the proof is right ([Responses.lean](../tests/Tests/Responses.lean)).
+  ([Places.lean](../tests/Tests/Places.lean)). And 360 random requests, responses and trees with what DFINITY's libraries say
+  of them, which gateways use: the hashes, and whether the proof is right ([Responses.lean](../tests/Tests/Responses.lean)). In
+  PocketIC ([PageProofs.lean](../tests/Tests/PocketIC/PageProofs.lean)) a canister changes variables of all kinds at random,
+  also around traps and upgrades. After each change it makes all pages with a proof once more, to compare. Other tests have
+  pages that fail in six ways, forms, methods and timers at the same time, snapshots, strangers who ask for thousands of names,
+  hardly any cycles, and a dishonest node that gives each page with its proof as the answer for a hundred other addresses. Who
+  is told when a variable changes is also compared with a simple model ([Views.lean](../tests/Tests/Views.lean)).
 - *The trees of `stable state`*: `lake build Proofs` in `tests` checks the proofs, and
   `lake exe stable-tree-test <bytes in a page> <seed> <rounds>` compares trees with maps of the standard library while
   memory runs out, and looks at every page. There entries also come in the worst orders that we have found, and must not
@@ -933,12 +971,27 @@ changes the type of the values adds to that almost as much as it takes to read a
 long, and after five more than five times, until the value is written again. An upgrade that moves a map from the heap
 to stable memory takes 35,000 instructions for each account of five fields.
 
+A web page with a proof costs its visitors nothing, and the canister has to make it again after a change:
+
+| | |
+| --- | --- |
+| a query for a small page | 1.5 million instructions, 3.5 million if 1,000 pages have a proof, 5.5 million with 9,900 |
+| making it in an update call, with its proof | 1.3 million, 5 million with 1,000 pages, 8 to 13 million with 9,900 |
+| a query for a page of 1 MB | 127 million, and 3 million if it never changes |
+| a change that takes all proofs away | 7 million with 1,000 pages, 52 million with 9,900 |
+| a change that takes the proofs of some pages away | 0.4 to 0.6 million for each. If that would be more than 2 billion, all lose them |
+| a new entry in [Guestbook.lean](../examples/Guestbook.lean) | 22 million cycles, 23 million with 100 entries, and 8 million if no page showed it |
+| a visit of this guestbook with 100 entries | nothing, and 12 million cycles if it took an update call |
+
+To read a variable that no page shows and to change it costs 176 instructions, which is 56 more than without all this. In the
+code of a page, each entry that it reads from a map costs about 2,000 instructions more, and 10,000 if no page has read it before.
+
 What a small message costs is mostly memory. The replica counts 80,000 instructions for each block of 64 KiB
 that a message execution touches in the heap, and in an update another 80,000 for each that it changes. A
 query that does nothing touches six: there are Lean's constants and variables, the stack, and what the memory
 manager knows of the heap.
 
-The module of a small canister has 0.64 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 0.95
+The module of a small canister has 0.65 MiB, of which 0.43 are Lean's runtime, and that of `Ledger.lean` 0.95
 MiB. The first `stable state` adds 0.63 MiB, and each further one 10 to 40 KiB. Compressed all of this takes a
 quarter, or a little less.
 
@@ -955,7 +1008,10 @@ quarter, or a little less.
 
 And some limits that are known:
 
-- Web pages have no proofs, so each visit is an update call, which takes a second or two.
+- If the keys of a map have two instances of `Hashable`, one in the file that reads an entry and another in the file that changes
+  it, a page can keep an old proof. Nothing checks this.
+- If a snapshot of a canister that is not stopped is loaded, pages that were about to be made again at that moment wait for their
+  visitors.
 - What is in `stable state` cannot be certified, and all of it together has at most 252 GiB, since the regions are
   laid out as in Rust.
 - `Locks` is a list. It is meant for as many keys as there are calls open, not for many thousands.
