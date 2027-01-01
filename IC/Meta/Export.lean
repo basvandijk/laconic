@@ -6,6 +6,7 @@ import IC.Candid.Derive
 import IC.Import
 import IC.Meta.StableState
 import IC.Meta.State
+import IC.Meta.Pages
 
 /-!
 A canister's methods, and what else the system calls it for.
@@ -37,6 +38,8 @@ methods and hooks of the file and of the modules that it imports.
 | `@[on_low_wasm_memory]` | when less heap is left than `wasm_memory_threshold`      | `Async Unit`           |
 | `@[global_timer]`       | at the time that `IC.System.globalTimerSet` has set      | `Async Unit`           |
 | `@[inspect_message]`    | before a user's update call: `false` refuses it          | `Inspect Bool`         |
+| `@[get "/"]`            | by browsers, which get the page that it makes            | … → `View Response`    |
+| `@[post "/"]`           | by browsers that send a form, and by scripts             | … → `Update Response`  |
 
 `@[update "name"]` exports a method under another name than the last part of its Lean name.
 `methodRef% greet` gives a reference to a method of this canister, to hand to others.
@@ -249,7 +252,8 @@ syntax (name := on_low_wasm_memory) "on_low_wasm_memory" : attr
 /-- Runs at the time that `IC.System.globalTimerSet` has set: `Async Unit`. -/
 syntax (name := global_timer) "global_timer" : attr
 /-- Runs before a user's update call: `Inspect Bool`, where `false` refuses it. One node decides, so
-this is no protection: the method has to check for itself. -/
+this is no protection: the method has to check for itself. It is not asked about the requests of
+browsers, which nobody has signed. -/
 syntax (name := inspect_message) "inspect_message" : attr
 
 private unsafe def evaluateDurationUnsafe (stx : Syntax) : TermElabM Nat := Term.evalTerm Nat (mkConst ``Duration) stx
@@ -399,6 +403,16 @@ private def bytesLiteral (bytes : ByteArray) : CommandElabM Term := do
   let bytes := bytes.toList.toArray.map fun b => Syntax.mkNumLit (toString b.toNat)
   `((⟨#[$bytes,*]⟩ : ByteArray))
 
+/-- The name of a definition as its author knows it. Lean makes others from one, such as `loop._unary` and `loop._unsafe_rec`, and the
+clause `from state` of a `stable state x` makes `x.«in the heap»`. -/
+private def authorsName (env : Environment) : Name → Name
+  | .str x "in the heap" => authorsName env x
+  | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
+  | name => privateToUserName name.eraseMacroScopes
+
+/-- A web page of the canister, for messages. -/
+private def page? (env : Environment) : Option Name := (Http.Internal.pageEntries.getState env)[0]?.map (·.function)
+
 private def shown (e : Entry) : String := toString (privateToUserName e.function)
 
 private def checkEntries (all : Array Entry) : CommandElabM Unit := do
@@ -406,6 +420,8 @@ private def checkEntries (all : Array Entry) : CommandElabM Unit := do
   for e in all do
     if e.what matches .inl _ then
       if let some e' := names[e.name]? then
+        if let (some page, true) := (page? (← getEnv), e.function == ``Http.Internal.answerQuery || e.function == ``Http.Internal.answerUpdate) then
+          throwError "`{shown e'}` cannot be the method `{e.name}`, which answers for the web pages, such as `{authorsName (← getEnv) page}`. `@[get \"/path\"]` makes a page of a function"
         throwError "`{shown e'}` and `{shown e}` are both exported as the method `{e.name}`. `@[update \"other\"]` gives one another name"
       names := names.insert e.name e
   for kind in [HookKind.init, .postUpgrade] do
@@ -430,25 +446,22 @@ private def body (e : Entry) (context : Name) : CommandElabM Term := do
   | none => return run
   | some g => `(IC.Export.Result.run (c := $c) $(mkCIdent g) >>= fun _ => $run)
 
-/-- A definition outside the library that refers to one of these functions of the library. -/
-private def userOf? (functions : List Name) (env : Environment) : Option Name := Id.run do
-  let refers (info : ConstantInfo) : Bool := !info.isTheorem && (info.value? (allowOpaque := true)).any fun value =>
-    (value.find? fun e => functions.any e.isConstOf).isSome
-  if let some name := env.constants.map₂.foldl (init := none) fun found name info => found <|> if refers info then some name else none then return some name
+/-- The definitions outside the library that can refer to it: first those of this file. -/
+private def definitions (env : Environment) : Array ConstantInfo := Id.run do
+  let mut all := env.constants.map₂.foldl (init := #[]) fun all _ info => all.push info
   let mut importers := ({} : NameSet).insert `IC.System
   -- Modules come after those that they import.
   for name in env.header.moduleNames, data in env.header.moduleData do
     if data.imports.any (importers.contains ·.module) then
       importers := importers.insert name
-      unless (`IC).isPrefixOf name do if let some info := data.constants.find? refers then return some info.name
-  return none
+      unless (`IC).isPrefixOf name do all := all ++ data.constants
+  return all
 
-/-- The name of a definition as its author knows it. Lean makes others from one, such as `loop._unary` and `loop._unsafe_rec`, and the
-clause `from state` of a `stable state x` makes `x.«in the heap»`. -/
-private def authorsName (env : Environment) : Name → Name
-  | .str x "in the heap" => authorsName env x
-  | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
-  | name => privateToUserName name.eraseMacroScopes
+/-- A definition outside the library that refers to one of these functions of the library. -/
+private def userOf? (functions : List Name) (env : Environment) : Option Name :=
+  let refers (info : ConstantInfo) : Bool := !info.isTheorem && (info.value? (allowOpaque := true)).any fun value =>
+    (value.find? fun e => functions.any e.isConstOf).isSome
+  ((definitions env).find? refers).map (·.name)
 
 /-- Two variables that have the same name for an upgrade or for clients. If their names in the program are the same too, they are private, and
 in different modules, or a macro has declared both. -/
@@ -502,6 +515,12 @@ private def checkImplements (interface : Interface) (path : TSyntax `str) : Comm
   unless problems.isEmpty do
     throwErrorAt path "the canister does not have the interface in {path.getString}:\n{"\n".intercalate problems.toList}"
 
+/-- The methods and hooks so far, with the two methods that answer browsers, if there are pages. -/
+private def allEntries (env : Environment) : Array Entry := entries.getState env ++
+  if (Http.Internal.pageEntries.getState env).isEmpty then #[] else #[
+    { function := ``Http.Internal.answerQuery, what := .inl .query, name := "http_request" },
+    { function := ``Http.Internal.answerUpdate, what := .inl .update, name := "http_request_update" }]
+
 /-- Exports the methods and hooks of this file and of the modules that it imports, which makes
 them a canister. It comes at the end of the canister's main file. `#candid` shows the interface.
 
@@ -513,7 +532,10 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   let env ← getEnv
   if env.contains `main then
     throwError "`export_canister` defines `main`, which exists already. The entry points of a canister are its methods"
-  let all := entries.getState env
+  let pages := Http.Internal.pageEntries.getState env
+  let all := allEntries env
+  Http.Internal.checkPages pages
+  unless pages.isEmpty do Http.Internal.checkLinks pages ((definitions env).map fun info => (authorsName env info.name, info))
   let certifier ← certifier env
   -- What needs the library's timers, if anything does. What is certified in a `finally` after a trap needs one too.
   let user? := (StateCommand.certifiedStates.getState env)[0]?.map (·.2) <|> (all.find? (·.what matches .inr (.every _))).map (·.function) <|>
@@ -560,6 +582,9 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
     let code ← body e ``Context.task
     return some (← `(Functor.mapConst () (IC.setInterval $(quote interval) $code)))
   let certify : Array Term ← if certifier == .variables then pure #[← `((CertifiedState.certify : Init Unit))] else pure #[]
+  let certify : Array Term ← if pages.isEmpty then pure certify else do
+    let routes ← pages.mapM (·.route)
+    pure (#[← `((IC.Http.Internal.start [$routes,*] : Init Unit))] ++ certify)
   -- What an earlier version has certified would stay, and one could go on to prove it.
   let forget : Array Term ← if certifier == .nothing then pure #[← `((System.certifiedDataSet .empty : Init Unit))] else pure #[]
   let startAgain : Array Term := if structures.isEmpty then #[mkCIdent ``Stable.startWithout] else start
@@ -572,7 +597,9 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   sequence .lowWasmMemory #[] #[]
   sequence .globalTimer (if user?.isSome then #[mkCIdent ``Timer.runDue] else #[]) #[]
   for e in hooks .inspect do
-    define (.mkSimple HookKind.inspect.symbol) HookKind.inspect.symbol (← `(IC.Export.inspection $(← body e ``Context.inspect)))
+    define (.mkSimple HookKind.inspect.symbol) HookKind.inspect.symbol (← do
+      let code ← body e ``Context.inspect
+      if pages.isEmpty then `(IC.Export.inspection $code) else `(IC.Export.inspection (IC.Http.Internal.orOfBrowser $code)))
   let did ← didText interface
   elabCommand (← `(/-- The canister's metadata. -/
     @[export $(mkIdent `lasm_ic_metadata)] def $(mkIdent `_root_.IC.Exported.metadata) : BaseIO (Array (String × ByteArray)) :=
@@ -584,7 +611,7 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
 syntax (name := candid) "#candid" : command
 
 @[command_elab candid] def elabCandid : CommandElab := fun _ => do
-  let (_, interface) ← interfaceOf (entries.getState (← getEnv))
+  let (_, interface) ← interfaceOf (allEntries (← getEnv))
   logInfo (← didText interface)
 
 end IC.Export

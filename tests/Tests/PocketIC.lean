@@ -241,7 +241,7 @@ def responses (server : Server) (management : ByteArray) : IO Unit := do
 def browser (server : Server) (guestbook : ByteArray) : IO Unit := do
   let pic ← PocketIC.new server
   let c ← deploy pic guestbook
-  let send (port : UInt16) (method : String) (body : String := "") : IO Http.Response := do
+  let send (port : UInt16) (method : String) (body : String := "") : IO PocketIC.Http.Response := do
     return (← ((← (Http.connect port).block).request method "/" #[("host", s!"{c}.localhost:{port}")] body.toUTF8).block).1
   -- The gateway goes by the time outside, and somebody has to make the rounds.
   pic.setTime (← (Std.Time.Timestamp.now : IO _)).toNanosecondsSinceUnixEpoch.toInt.toNat

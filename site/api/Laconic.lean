@@ -27,8 +27,9 @@ import IC.Tool
 - [`export_canister`](##IC.Export.export_canister) comes at the end of a canister's main file, and [`#candid`](##IC.Export.candid) shows its interface.
 - [`import_candid`](##IC.Import.import_candid) declares functions for the methods in a `.did` file.
 - `deriving CandidType` ([`IC.Candid.Derive`](IC/Candid/Derive.html)) is for the types in messages and in the state, and `deriving StableKey` ([`IC.StableKey.Derive`](IC/StableKey/Derive.html)) for those of keys in stable memory.
+- [`@[get "/…"]`](##IC.Http.Attribute.httpGet), [`@[post "/…"]`](##IC.Http.Attribute.httpPost), [`@[put "/…"]`](##IC.Http.Attribute.httpPut), [`@[patch "/…"]`](##IC.Http.Attribute.httpPatch) and [`@[delete "/…"]`](##IC.Http.Attribute.httpDelete) let functions answer the requests of browsers.
 - [`html! "…"`](##IC.Http.HtmlSyntax.html) and [`url! "…"`](##IC.Http.HtmlSyntax.url) are HTML and addresses with values in them.
-- [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
+- [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_), [`include_bytes "…"`](##IC.termInclude_bytes_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
 
 ## Canisters
 
@@ -43,9 +44,13 @@ import IC.Tool
 
 ## Web pages
 
+- [`IC.Meta.Pages`](IC/Meta/Pages.html): the attributes that make functions pages.
+- [`IC.Http.Message`](IC/Http/Message.html): what browsers ask, and what a page answers.
+- [`IC.Http.Route`](IC/Http/Route.html): which function answers a request, and the types of its parameters.
 - [`IC.Meta.Html`](IC/Meta/Html.html): `html!` and `url!`, in which each text stays a text.
 - [`IC.Http.Html`](IC/Http/Html.html): pieces of HTML, and which values can be in them.
 - [`IC.Http.Path`](IC/Http/Path.html): how values are written in addresses, and how to read them.
+- [`IC.Http.Serve`](IC/Http/Serve.html): the methods `http_request` and `http_request_update`, which `export_canister` makes.
 
 ## Other canisters
 

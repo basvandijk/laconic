@@ -203,7 +203,7 @@ test "Guestbook, behind an HTTP gateway" do
   let written ← write "Hello+%26+%3Cb%3Ew%C3%B6rld%3C%2Fb%3E+100%25"
   check written.status == 303
   check written.header? "location" == some "/"
-  check (← browser.get "/").text.contains "<li>Hello &amp; &lt;b&gt;wörld&lt;/b&gt; 100% <small>0 minutes ago"
+  check (← browser.get "/").text.contains "<li>Hello &amp; &lt;b&gt;wörld&lt;/b&gt; 100% <small><time datetime='20"
   check (← write "+").status == 400
   check (← write ("".pushn 'x' 201)).status == 400
   check (← browser.request "DELETE" "/").status == 405

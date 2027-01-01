@@ -208,7 +208,9 @@ private def literal? (part : Syntax) : Option String := match part with
 gets just this text. An attribute such as `selected` or `checked` takes a `Bool`: `<option selected='{name == present}'>`.
 
 In a `<style>` and in a `<script>` braces are just braces, so no value can be there. A script can read one from an attribute, such as
-`<p id='x' data-name='{name}'>`. Elsewhere `\{` is a brace. -/
+`<p id='x' data-name='{name}'>`. Elsewhere `\{` is a brace.
+
+`export_canister` warns of a link to a page that is not there, and of a form or a field that no function takes. -/
 syntax:max (name := html) "html!" htmlText : term
 
 /-- What `&name;` stands for in quotes, as far as authors need that there. -/
@@ -335,11 +337,98 @@ private def withoutAttribute (text name : String) : String :=
   let text := (text.dropEnd 1).trimAsciiEnd
   ((text.dropEnd 1).trimAsciiEnd.dropEnd name.length).toString
 
+/-! ## Links
+
+Next to the text there are notes of the addresses in it, and of the fields of its forms, which `export_canister` compares with the pages
+(`checkLinks` in IC/Meta/Pages.lean). In an address, `{}` stands for a value. -/
+
+/-- A note is a line whose parts have tabs between them, since browsers drop both in an address. They are a method, or `*` for any, an address, and the names
+of fields. `kind` says what it means:
+
+* `part`: something leads there. Code can add to this address.
+* `link`: something leads there, and this is the whole address.
+* `start`: a form is sent there.
+* `field`: a form is sent there that has these fields.
+* `form`: a form is sent there that has these fields, and no others. -/
+private def noteOf (kind method address : String) (fields : List String := []) : String :=
+  "\t".intercalate ((kind :: method :: address :: fields).map fun part => String.ofList (part.toList.filter (!"\t\r\n".toList.contains ·)))
+
+private structure Form where
+  method : String
+  address : String
+  /-- Can a value or a script add others? -/
+  isOpen : Bool
+  fields : List String := []
+  /-- What sends it: the method, the address, and the name of the button, which is a field too. -/
+  buttons : List (String × String × Option String) := []
+
+private structure Links where
+  /-- The attributes of the present tag. -/
+  attributes : List (String × String) := []
+  form? : Option Form := none
+  notes : List String := []
+
+/-- Notes what the present form sends, and where. `isWhole` says whether its end is in the text. -/
+private def Links.endForm (l : Links) (isWhole : Bool) : Links := match l.form? with
+  | none => l
+  | some form =>
+    -- If each button has an address of its own, nothing is sent to that of the form.
+    let targets := if form.buttons.isEmpty then [(form.method, form.address)] else (form.buttons.map fun (method, address, _) => (method, address)).eraseDups
+    let names := form.buttons.filterMap (·.2.2)
+    let notes := targets.flatMap fun (method, address) =>
+      let ofButtons := form.buttons.filterMap fun (method', address', name?) => if method == method' && address == address' then name? else none
+      -- Of two functions that take the same form, each can leave out what is meant for the other.
+      let fields := if targets.length == 1 then form.fields ++ ofButtons else ofButtons
+      noteOf "start" method address :: fields.map (fun name => noteOf "field" method address [name]) ++
+        if isWhole && !form.isOpen then [noteOf "form" method address (form.fields ++ names)] else []
+    { l with form? := none, notes := notes.reverse ++ l.notes }
+
+private def Links.endTag (l : Links) (tag : String) : Links :=
+  let get (name : String) := (l.attributes.lookup name).map decoded
+  let address (name : String) := (l.attributes.lookup name).map fun value => (asAddress value).trimAscii.toString
+  let l := { l with attributes := [] }
+  match tag with
+  | "form" =>
+    -- With an `id`, it can have fields outside.
+    { l.endForm false with form? := some { method := ((get "method").getD "get").toUpper, address := (address "action").getD "", isOpen := (get "id").isSome } }
+  | "/form" => l.endForm true
+  | _ =>
+    let links := if tag == "base" then [] else (addresses.erase "formaction").filterMap fun name => (address name).bind (addressIn? tag name)
+    let l := { l with notes := links.reverse.map (noteOf "link" "GET") ++ l.notes }
+    let type := ((get "type").getD "").toLower
+    let withField (form : Form) : Form :=
+      if type == "button" || type == "reset" then form
+      else if tag == "button" || type == "submit" || type == "image" then
+        { form with buttons := (((get "formmethod").getD form.method).toUpper, (address "formaction").getD form.address, get "name") :: form.buttons }
+      else match get "name" with
+        | some name => if (name.splitOn "{}").length > 1 then { form with isOpen := true } else { form with fields := form.fields ++ [name] }
+        | none => form
+    -- A script makes a tag with a `-`, which can be a field too. A picture also sends the place of the click, and `dirname` another field.
+    let l := if tag.contains '-' || (get "dirname").isSome || tag == "input" && type == "image" then { l with form? := l.form?.map ({ · with isOpen := true }) } else l
+    -- With one of these two attributes it is a part of another form, or sends nothing.
+    if ["input", "select", "textarea", "button"].contains tag && (get "form").isNone && (get "disabled").isNone then { l with form? := l.form?.map withField } else l
+
+private def Place.tag? : Place → Option String
+  | .tag name | .inside name _ | .attribute name _ | .equals name _ | .value name .. | .flag name .. | .unquoted name .. => some name
+  | .text | .first | .comment _ | .hidden | .code .. | .wrong _ => none
+
+/-- What one character adds, which the browser has read `before` it and `after` it. A browser takes the first of two attributes with the same name. -/
+private def Links.step (l : Links) (before after : Place) : Links :=
+  let l := match before, after with
+    | .attribute .., .attribute .. | .value .., .value .. | .unquoted .., .unquoted .. => l
+    | .attribute _ name, _ => { l with attributes := l.attributes ++ [(name, "")] }
+    | .value _ name _ value, _ | .unquoted _ name value, _ => { l with attributes := l.attributes.dropLast ++ [(name, value)] }
+    | _, _ => l
+  match before.tag?, after.tag? with
+  | some tag, none => l.endTag tag
+  | _, _ => l
+
 private def quoteHint := "If it is there, a `\"` has ended the text: write `'` or `\\\"`"
 
 macro_rules (kind := html)
   | `(html! $html:interpolatedStr) => do
     let mut place := Place.text
+    let mut links : Links := {}
     let mut text : Term := quote ""
     let mut literal := ""
     -- Lean cannot nest as many terms in each other as a long page has values. So after each hundredth part, what there is so far gets a name.
@@ -357,11 +446,13 @@ macro_rules (kind := html)
           literal := (more.drop 1).toString
           -- Behind a quote another attribute can begin without a space.
           if literal.toList.head?.any fun c => !isSpace c && c != '>' then literal := " " ++ literal
-        place := more.foldl step place
+        (place, links) := more.foldl (init := (place, links)) fun (place, links) c => let after := step place c; (after, links.step place after)
         if let .wrong message := place then Macro.throwErrorAt html message
       else if let some (tag, name, quote) := place.flag? then
         text ← `(Html.appendFlag $(← append text (withoutAttribute literal name)) $(Syntax.mkStrLit name) $(⟨part⟩))
         place := .flag tag name quote
+        -- Nobody knows here whether the attribute is there.
+        links := { links with attributes := links.attributes.dropLast }
       else
         let (next, hasMore) := textBehind html.raw.getArgs i literal?
         let value ← match beside with
@@ -371,6 +462,8 @@ macro_rules (kind := html)
         else
           (text, place) ← fill place next (← append text literal) value
           beside := none
+          -- The value can be HTML with fields in it.
+          if place matches .text then links := { links with form? := links.form?.map ({ · with isOpen := true }) }
       if i % 100 == 0 then
         beginnings := beginnings.push text
         text ← `(beginning)
@@ -378,6 +471,8 @@ macro_rules (kind := html)
     match place with
     | .text | .first =>
       let mut page : Term ← `((Html.raw $text : Html))
+      let notes := (links.endForm false).notes
+      unless notes.isEmpty do page ← `(Html.withLinks $(Syntax.mkStrLit ("\n".intercalate notes)) $page)
       for beginning in beginnings.reverse do page ← `(let beginning : String := $beginning; $page)
       return page
     | .comment _ => Macro.throwErrorAt html "The text ends in a comment, which needs `-->`"
@@ -416,6 +511,6 @@ macro_rules (kind := url)
           text ← fillAddress address next text value
           address := address ++ "{}"
           beside := none
-    return text
+    `(Path.withLink $(Syntax.mkStrLit (noteOf "part" "*" address)) $text)
 
 end IC.Http.HtmlSyntax

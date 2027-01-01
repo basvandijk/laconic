@@ -9,6 +9,7 @@ import Tests.Ed25519
 import Tests.Html
 import Tests.Http
 import Tests.Keys
+import Tests.Pages
 import Tests.Stored
 import Tests.Types
 
@@ -80,6 +81,9 @@ def main (args : List String) : IO UInt32 := do
       Tests.Basics.repeatedly "addresses" seed rounds Tests.Html.addresses
       if let some wrong := Tests.Html.nowhere then throw (.userError wrong)
       return ""),
+    ("web pages", do
+      Tests.Basics.repeatedly "fields" seed rounds Tests.Pages.fields
+      Tests.Basics.repeatedly "routes" seed (5 * rounds) Tests.Pages.routes; return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("stable keys", do Tests.Keys.run seed rounds; return ""),
     ("stable keys of an earlier version", do

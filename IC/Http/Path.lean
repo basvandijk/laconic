@@ -78,5 +78,11 @@ def ofText? (path : String) : Option Path := do
 /-- The value that a segment of a path stands for, which `encode` has written. -/
 def value (segment : String) : String := if segment == "%" then "" else (decode? segment).getD segment
 
+/-- A page has at most so many segments in its path. -/
+def maxDepth : Nat := 32
+
+/-- An address of `url!`, which `export_canister` compares with the pages. The program does not have it twice. -/
+@[inline] def withLink (_note : String) (address : String) : String := address
+
 end Path
 end IC.Http

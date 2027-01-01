@@ -544,7 +544,8 @@ is no protection: the method has to check for itself. -/
 ```
 
 An upgrade removes timers that were set with `setTimer` and `setInterval`. Set them again in a
-`@[post_upgrade]` hook if they have to outlast it. `canister_init` does not run in an upgrade.
+`@[post_upgrade]` hook if they have to outlast it. `canister_init` does not run in an upgrade. `@[inspect_message]` is not
+asked about the requests of browsers, which come without a signature, for everybody (see [Web pages](#web-pages)).
 
 There are also `@[pre_upgrade]`, `@[heartbeat]` and `@[on_low_wasm_memory]`.
 
@@ -593,16 +594,12 @@ their interface.
 A canister can contain the module of another one, and install it in the canisters that it makes. Give each of the
 two a library of its own in `lakefile.toml`, and add `needs = ["+Child:canister"]` to that of the first. Then Lake
 compiles the canister `Child.lean` before `Main.lean`, also in an editor, so `Main.lean` can read the module while
-Lean compiles it. Lean has no literal for bytes, but it has one for a text:
+Lean compiles it, and give the bytes to `installCode`:
 
 ```lean
-/-- The module of `Child.lean`, as a text with a character for each byte. -/
-elab "child_module" : term => do
-  let bytes ← IO.FS.readBinFile ".lake/build/canister/Child/main.wasm.gz"
-  return Lean.mkStrLit (bytes.foldl (·.push <| Char.ofNat ·.toNat) "")
+/-- The module of `Child.lean` -/
+def childModule : ByteArray := include_bytes ".lake/build/canister/Child/main.wasm.gz"
 ```
-
-`(child_module : String).foldl (·.push ·.toUInt8) .empty` has the bytes again, for `installCode`.
 
 ## Certified answers
 
@@ -904,16 +901,147 @@ the proofs do not fit until that is certified, a moment later.
 
 ## Web pages
 
-A canister can answer browsers. An HTTP gateway turns a request to `https://<canister id>.icp.net` into a call
-of the query `http_request`, and if that asks for it, of the update `http_request_update`.
-[Guestbook.lean](../examples/Guestbook.lean) is a site with a form, in one file. Its pages come from updates,
-which all nodes of the subnet have agreed on. Queries are faster, but one node answers them, so gateways want
-a proof with the answer. It is made of the same parts as that of [other answers](#certified-answers), but has
-to be in a header and cover the whole answer. This library has nothing for that yet.
+A canister can answer browsers, at `https://<canister id>.icp.net`. A function becomes a page with `@[get]`, and takes what
+a form sends with `@[post]`:
+
+```lean
+open IC (Update View)
+open IC.Http (Response)
+
+state entries : Array String := #[]
+
+@[get "/"] def home : View Response := do
+  return html!"<!DOCTYPE html>
+<title>Guestbook</title>
+<ul>{(← entries.get).map fun text => html!"<li>{text}</li>"}</ul>
+<form method='post'><input name='text'> <button>Write</button></form>"
+
+@[post "/"] def write (text : String) : Update Response := do
+  entries.modify (·.push text)
+  return .redirect "/"
+```
+
+`html!` is for HTML what `s!` is for texts, and a text in it stays a text (see [HTML](#html)).
+[Guestbook.lean](../examples/Guestbook.lean) is such a site in one file.
+
+An HTTP gateway turns the requests of browsers into calls of `http_request`, a query, and if that asks for it, of
+`http_request_update`. `export_canister` makes both methods of the functions with these attributes. A canister can also
+have them as methods of its own, but not both kinds together.
+
+**What a page depends on** is in its type:
+
+| Type | It depends on |
+| --- | --- |
+| `Response` | its address |
+| `View Response` | and the canister's variables |
+| `Update Response` | and whatever else an update call can find out or do, such as the time |
+
+`View` code reads the state, and can find out nothing else, except for `canisterSelf`. So a page with this type changes only
+if a variable does. Functions that help such a page have the type `View` too, and other code can use them as well. What
+reads a variable, such as `entries.get`, is `View` code.
+
+Each visit is an update call, which takes a second or two. Queries are faster, but one node answers them, so
+gateways want a proof with the answer. It is made of the same parts as that of [other answers](#certified-answers), but
+has to be in a header and cover the whole answer. This library does not make any yet.
+
+### Addresses
+
+The parameters of the function are in the path, or behind the `?`:
+
+```lean
+open IC (Update View)
+open IC.Http (FromText Html Response)
+
+state profiles : Std.TreeMap String String := {}
+
+inductive Language where
+  | english | german
+
+instance : ToString Language := ⟨fun | .english => "en" | .german => "de"⟩
+instance : FromText Language := ⟨fun | "en" => some .english | "de" => some .german | _ => none⟩
+
+/-- `/en/hello` and `/de/hello` -/
+@[get "/{language}/hello"] def hello (language : Language) : Response := match language with
+  | .english => html!"Hello! <a href='/{Language.german}/hello'>Deutsch</a>"
+  | .german => html!"Hallo! <a href='/{Language.english}/hello'>English</a>"
+
+/-- `/users/Ada` -/
+@[get "/users/{name}"] def profile (name : String) : View (Option Response) := do
+  let some text ← profiles.get? name | return none
+  return some html!"<h1>{name}</h1><p>{text}</p>"
+
+/-- `/search?word=canister&page=2` -/
+@[get "/search"] def search (word : String) (page : Option Nat) : View Response := do
+  let found := (← profiles.get).toArray.filter fun (_, text) => text.contains word
+  let start := 10 * (page.getD 1 - 1)
+  let links := (found.extract start (start + 10)).map fun (name, _) => html!"<li><a href='/users/{name}'>{name}</a></li>"
+  return html!"<h1>Who writes about {word}?</h1><ol start='{start + 1}'>{links}</ol>"
+
+@[post "/users/{name}"] def describe (name text : String) : Update Response := do
+  profiles.insert name text
+  return .redirect url!"/users/{name}"
+
+@[get "/style.css"] def style : Response := .text "h1 { color: teal }" (type := "text/css")
+
+/-- For all addresses that have no page. -/
+@[get "/*"] def missing : Response := .html html!"<h1>There is nothing here.</h1>" (status := 404)
+```
+
+- A parameter is a `String`, a `Nat`, an `Int`, a `Bool` or a `Principal`, or it has a type of yours with an instance of
+  `FromText`, such as `Language` above. Links write its values with `ToString`. An `Option` is `none` if the parameter is
+  missing, or if the field of the form was left empty. A `Bool` is for a checkbox.
+- If the answer is `none`, there is nothing at this address. Then the page for `/*` is shown, or a plain text if there is
+  none, or if the function has the type `Update`. A value in the path that is not possible is as if there were nothing.
+- If a value behind the `?` or in a form is missing or not possible, the browser gets a message, with the status 400.
+- `/users/me` comes before `/users/{name}`, whatever their order in the file is. `/docs/*` is for `/docs` and for all
+  addresses below it that have no page of their own.
+
+**Links are checked.** `export_canister` compares the addresses in `html!`, in `url!` and in `.redirect "…"` with the pages, and
+the fields of a form with the parameters of the function that takes it. Lean warns of a link to a page that is not there, of a
+field that no function reads, and of one that is missing, though not in `url!`, to which code can add something. Let addresses
+begin with `/`: others, such as `edit` or `../`, are not checked. A page for `/*` counts as the page of every address if its code
+does not have the status 404, or if it takes the `Request`. `set_option linter.pages false` turns these warnings off.
+
+### Forms, and who sends them
+
+The fields of a form are the parameters of its function that are not in the path. For scripts there are also `@[put]`,
+`@[patch]` and `@[delete]`. All these have the type `Update Response`. After a form, `.redirect "/"` sends the browser to another
+page. Reloading that one does not send the form again.
+
+A function that needs more has a parameter of the type `Request`. `request.json? NewTodo` reads JSON, `request.form` has all
+fields, also several with the same name, such as the boxes of a group, and `request.body` has the bytes of a file that a script
+sends. `request.url` is the address, and `request.header? "cookie"` a header. Without such a parameter, a function takes nothing
+but the fields of a form. So a form with `enctype='multipart/form-data'`, in which browsers send files, gets a message with the
+status 415.
+
+The requests of browsers have no identity: `caller` is the anonymous user. And no `@[inspect_message]` is asked about them. So
+everybody can send everything to a `@[post]` function, also without your form, and it has to check what it gets.
+
+### Answers
+
+`html!"…"` can stand where a `Response` is expected. The others are
+
+| | |
+| --- | --- |
+| `.html html!"…" (status := 404)` | HTML with another status |
+| `.text "…"`, `.text css (type := "text/css")` | a text |
+| `.json (← todos.get)` | a value of any type that has an instance of `Lean.ToJson` |
+| `.file "image/png" (include_bytes "logo.png")` | bytes, here those that the file has when Lean compiles the canister |
+| `.redirect url!"/users/{name}"` | another address, to which the browser goes |
+| `(html!"…" : Response).header "x-frame-options" "DENY"` | the same response with one more header |
+
+Browsers and gateways can keep a page for a while. So if a page depends on more than its address, the library adds the header
+`cache-control: no-cache`, which makes them ask for it each time. A header `cache-control` of your own stays.
+
+Lake notices that `logo.png` has changed if `lakefile.toml` declares it, as with [the interface of another
+canister](#calling-other-canisters). Otherwise the canister keeps the old picture until its file is compiled again.
+
+An answer has at most 2 MiB, with its headers. A site with many files is better in DFINITY's asset canister, which also
+compresses them.
 
 ### HTML
 
-`html!` is for HTML what `s!` is for texts: each `{…}` in it is a value.
+Each `{…}` in `html!` is a value, and so it is in `url!`, which writes only an address.
 
 ```lean
 open IC.Http (Html)
@@ -954,25 +1082,13 @@ script or a style sheet chooses what runs in the page, so such an address has to
 and `</style>` braces are just braces, and in a `<script>` too. A script can read a value from an attribute, such as
 `data-name='{name}'`. Elsewhere `\{` is a brace.
 
-`Html.time` shows a moment: `2026-12-31 14:05 UTC`, in a `<time>` from which a script can read it. `Html.raw` makes HTML
-of a text as it is. Never do that with a text that comes from somebody else.
+`Html.time` shows a moment: `2026-12-31 14:05 UTC`, in a `<time>` from which a script can read it, for example to write "3
+minutes ago" in its place. `Html.raw` makes HTML of a text as it is. Never do that with a text that comes from somebody else.
 
-**Addresses.** Outside of HTML, `url!"/users/{name}"` is the same address. In a path of your canister a value is encoded
-twice, since gateways decode a path before they divide it at each `/`. Other sites decode it once. So write the name of
-another site as text, as in `https://example.org/users/{name}`. An address that begins with a value, such as
-`{site}/users/{name}`, counts as one of your canister. This reads a value of a path again:
-
-```lean
-open IC.Http (Path)
-
-/-- Whose page is it? -/
-def userIn (url : String) : Option String := do
-  let ["users", name] ← Path.ofText? ((url.splitOn "?").headD "") | none
-  return Path.value name
-```
-
-A script in a page has to encode it twice too:
-`encodeURIComponent(encodeURIComponent(name).replaceAll('.', '%2E')) || '%25'`.
+**Addresses.** In a path of your canister a value is encoded twice, since gateways decode a path before they divide it at each
+`/`. Other sites decode it once. So write the name of another site as text, as in `https://example.org/users/{name}`. An
+address that begins with a value, such as `{site}/users/{name}`, counts as one of your canister. A script in a page has to
+encode a value twice too: `encodeURIComponent(encodeURIComponent(name).replaceAll('.', '%2E')) || '%25'`.
 
 ## A lot of data
 
@@ -1461,7 +1577,7 @@ for the result.
 | `let sent ← submit (…)`, `sent.result` | makes a call and does not wait, so that several can be open at the same time. As alice: `as alice do submit (…)` |
 | `let request ← outcall` | the request that a canister makes to a web server. `request.answer` and `request.reject` answer it |
 | `wait (days 1)` | lets time pass, and timers run. Without it the clock stands still, but for a nanosecond in each round |
-| `let browser ← browse site`, `browser.get "/"` | a browser that shows the canister's [web pages](#web-pages) |
+| `let browser ← browse site`, `browser.get "/"` | a browser that shows the canister's [web pages](#web-pages). `browser.post "/" "text=Hello" "application/x-www-form-urlencoded"` sends a form |
 | `logs news`, `cycles news` | what a canister has printed, with the messages of its traps, and how many cycles it has |
 
 [`IC.Test.Basic`](../IC/Test/Basic.lean) has all of them, and `Principal`, `seconds`, `minutes`, `hours` and
@@ -1696,6 +1812,9 @@ lake test
   yours is very long.
 - *The replica refuses the module for another reason.* That should not happen, and is a bug of this library.
 - *The canister traps.* The error has the message, and `icp canister logs` what the canister printed before.
+- *A browser shows the status 503 instead of a page.* The code of the page has failed. The gateway shows the message of the
+  error. It is in the canister's log as well, unless the code has taken too many instructions, or more memory than
+  `wasm_memory_limit` allows.
 - *An upgrade fails with a message about a variable or a `stable state`.* Then the canister still has its old
   version and all its data. The message says what to do; see [State and upgrades](#state-and-upgrades), also if the old
   version cannot save its variables, and [When a type changes](#when-a-type-changes).
