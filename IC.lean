@@ -24,6 +24,7 @@ import IC.Meta.State
 import IC.Meta.StableState
 import IC.Meta.Export
 import IC.Meta.Import
+import IC.Meta.Html
 
 /-!
 What canisters import. `IC.Meta.Export` is the place to start.

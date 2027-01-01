@@ -13,6 +13,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 - [State in stable memory](#state-in-stable-memory)
 - [Timers](#timers)
 - [Certified data](#certified-data)
+- [Web pages](#web-pages)
 - [What has to be trusted](#what-has-to-be-trusted)
 - [Tests](#tests)
 - [Costs](#costs)
@@ -46,6 +47,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
+| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text |
 | [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -645,6 +647,33 @@ These curves and that of the subnets share [their arithmetic](../IC/Curve): all 
 modulo a prime, and all but that of Ed25519 have the same formulas for points. This code only checks, and sees
 nothing that is secret. To sign, it would have to take the same time for every key.
 
+## Web pages
+
+**HTML.** A page shows texts of strangers, and one of them may contain a tag. `html!` is a macro that reads the HTML
+of the author while Lean compiles it, character by character, as the
+[HTML standard](https://html.spec.whatwg.org/multipage/parsing.html#tokenization) says that browsers do. So it knows
+for each `{…}` where a browser is then: between tags, in the quotes of an attribute, in an address, in a script. In the
+first three it writes the value so that the browser reads it as a text. In other places nothing would be enough, so
+there `{…}` is an error.
+
+A language of its own for HTML, with Lean's commas and brackets, would have been less work to read. But HTML is there
+already, in examples and in the heads of authors, and it can be copied from and to other places. The macro does not ask
+whether tags are closed or exist, as no browser does. But a text that ends in a tag, in a comment or in a script is an
+error, since what comes after it would be read differently.
+
+Lean's parser for `s!"…"` takes each `{` for the start of a value. In a style sheet and in a script there are many
+others. So `html!` has a parser of its own, which reads the HTML as well, to know which braces are values.
+
+**Addresses.** In the query of an address a value is encoded as usual. In its path it has to be encoded twice: gateways
+decode a path before they divide it at each `/`, so `/files/a%2Fb` and `/files/a/b` are the same to them. They drop empty
+parts, and browsers take `.` and `..` out of a path, even encoded. So these have a spelling of their own, and an empty text is
+written `%25`, if the value is a whole part of the path. Values side by side are written as one: an empty text in
+`{name}{ending}` is nothing. (A dot that has only empty values beside it, as in `{name}.{ending}`, is still taken out, and the
+address leads to another page.) In the path of another site, which decodes it once, nobody can write `.` or `..`. There the
+address leads to no page then, and not to another one. A value that is the whole address could be `javascript:…`, so only
+`http`, `https`, `mailto` and `tel` stay, and pictures in the address itself, but not in SVG, which can contain scripts. In the
+name of a site, a value would say which site it is, so there `{site}{path}` is an error.
+
 ## What has to be trusted
 
 A theorem says what a Lean function computes. That the canister computes the same depends on more:
@@ -657,10 +686,10 @@ A theorem says what a Lean function computes. That the canister computes the sam
   are about.
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
-- *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, and that
-  `HashTree.lookup` finds what the specification says, are tested, not proved correct. So are the client that
-  checks certificates, and everything that checks signatures. What the functions of the System API do is
-  described nowhere in Lean. In four places the code that runs is not the definition but another
+- *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, that
+  `HashTree.lookup` finds what the specification says, and that `html!` reads HTML as browsers do, are tested, not
+  proved correct. So are the client that checks certificates, and everything that checks signatures. What the
+  functions of the System API do is described nowhere in Lean. In four places the code that runs is not the definition but another
   (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's
   types.
 - *What is under and above the trees of `stable state`.* The proofs are about a [model](../tests/Proofs/Model.lean)
@@ -699,6 +728,9 @@ the same names, such as `Types` or `Counter`.
   values. `lake exe tests <seed> <rounds>` in `tests` takes other random data, or more of it. It also tries the
   HTTP client that speaks to PocketIC, with a server that cuts its answers in two at any place
   ([Http.lean](../tests/Tests/Http.lean)).
+- *`html!` and `url!`*: random HTML with a text at a random place, made while Lean compiles the tests, and random texts. A
+  reader of HTML that shares nothing with the library has to find each text where it stands, and nothing else may change
+  ([Html.lean](../tests/Tests/Html.lean)). Once, Chromium has read 7,500 such pieces, with the same result.
 - *The trees of `stable state`*: `lake build Proofs` in `tests` checks the proofs, and
   `lake exe stable-tree-test <bytes in a page> <seed> <rounds>` compares trees with maps of the standard library while
   memory runs out, and looks at every page. There entries also come in the worst orders that we have found, and must not
