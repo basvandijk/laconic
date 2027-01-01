@@ -21,7 +21,7 @@ def fields : Gen (Option String) := do
   return if request.query == fields && request.form == fields then none else some s!"{text}: {request.query} and {request.form}, and not {fields}"
 
 /-- A pattern of a few short words, so that they often overlap. -/
-private def anyPattern : Gen (List Piece) := do
+def anyPattern : Gen (List Piece) := do
   let pieces ← times (1 + (← below 3)) do match ← below 5 with
     | 0 | 1 => return Piece.text "a"
     | 2 => return Piece.text "b"
@@ -34,7 +34,7 @@ private def anyPattern : Gen (List Piece) := do
     | 4 => [.text ""]
     | _ => pieces
 
-private def written (path : List Piece) : String :=
+def written (path : List Piece) : String :=
   "/" ++ "/".intercalate (path.map fun | .text s => s | .parameter name => "{" ++ name ++ "}" | .rest => "*")
 
 /-- Is `a` nearer to a path than `b`, if both fit? A whole path is nearer than the pages for all paths, and of these the longest. Otherwise the first place
@@ -106,6 +106,8 @@ content-type: image/png
 -- A page that can change is asked for each time, unless its author says something else.
 #guard (Response.text "x").fresh.headers.back! == ("cache-control", "no-cache")
 #guard ((Response.text "x").header "Cache-Control" "max-age=5").fresh.headers.back! == ("Cache-Control", "max-age=5")
+-- What an author writes into the headers of the proof is left out.
+#guard (Reply.of (((Response.text "x").header "IC-Certificate" "a").header "ic-certificateexpression" "b")).headers.map (·.1) == #["content-type"]
 -- A text in a header cannot add another one, and one in an address cannot either.
 #guard ((Response.text "x").header "a" "b\r\nc: d\x00\x7f").headers.back! == ("a", "b  c: d  ")
 #guard (Response.redirect "/a b\r\nc: d").headers == #[("location", "/a%20b%0D%0Ac:%20d")]

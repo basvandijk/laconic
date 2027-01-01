@@ -125,7 +125,11 @@ structure Reply where
   upgrade : Option Bool := none
   deriving CandidType
 
-def Reply.of (r : Response) : Reply := { status_code := r.status, headers := r.headers, body := r.body }
+/-- Is this a header of the proof? Gateways do not count the one with the certificate as a part of the response, and may refuse two with the expression. So
+what an author writes there, such as the headers of another canister's answer, is left out. -/
+def isOfProof (header : String) : Bool := ["ic-certificate", "ic-certificateexpression"].contains header.toLower
+
+def Reply.of (r : Response) : Reply := { status_code := r.status, headers := r.headers.filter (!isOfProof ·.1), body := r.body }
 
 /-- The bytes that count for the system's limits. -/
 def Reply.size (r : Reply) : Nat := r.headers.foldl (fun n (name, value) => n + name.utf8ByteSize + value.utf8ByteSize) r.body.size
