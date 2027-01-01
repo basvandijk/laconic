@@ -197,6 +197,7 @@ test "Guestbook, behind an HTTP gateway" do
   let empty ← browser.get "/"
   check empty.status == 200
   check empty.header? "content-type" == some "text/html; charset=utf-8"
+  check empty.header? "cache-control" == some "no-cache"
   check empty.text.contains "<ul></ul>"
   let write (text : String) := browser.post "/" s!"text={text}" "application/x-www-form-urlencoded"
   let written ← write "Hello+%26+%3Cb%3Ew%C3%B6rld%3C%2Fb%3E+100%25"

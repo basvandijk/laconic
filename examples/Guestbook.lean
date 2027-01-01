@@ -71,7 +71,9 @@ def textOf (body : ByteArray) : Option String := do
 @[update] def http_request_update (request : HttpRequest) : Update HttpResponse := do
   match request.method with
   | "GET" =>
-    return { status_code := 200, headers := #[("content-type", "text/html; charset=utf-8")], body := (page (← entries.get) (← time)).toUTF8 }
+    -- With `no-cache` a gateway that keeps pages for a while asks for this one each time. So a new entry is there at once.
+    let headers := #[("content-type", "text/html; charset=utf-8"), ("cache-control", "no-cache")]
+    return { status_code := 200, headers, body := (page (← entries.get) (← time)).toUTF8 }
   | "POST" =>
     let some text := textOf request.body | return { status_code := 400 }
     if text.trimAscii.isEmpty || text.length > 200 then return { status_code := 400 }
