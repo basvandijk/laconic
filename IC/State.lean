@@ -1,4 +1,5 @@
 import IC.Stable
+import IC.View
 import IC.Candid.Class
 
 /-!
@@ -55,7 +56,7 @@ instance [Nonempty α] : Nonempty (State α) := ⟨⟨Classical.choice inferInst
 def new (initial : α) : BaseIO (State α) := return ⟨← IO.mkRef initial⟩
 
 /-- The value. -/
-@[inline] def get (x : State α) : Read α := x.ref.get
+@[inline] def get (x : State α) : View α := View.Internal.ofRead x.ref.get
 
 /-- Replaces the value. -/
 @[inline] def set (x : State α) (a : α) : Write Unit := x.ref.set a
@@ -81,6 +82,24 @@ def run (x : State σ) (transition : StateT σ (Except ε) α) : Write (Except �
   | .ok (a, new) => x.ref.set new; return .ok a
   | .error e => return .error e
 
+/-- A map in a variable, whose entries can be read and changed one by one. -/
+class Entries (μ : Type) (κ β : outParam Type) where
+  get? : μ → κ → Option β
+  insert : μ → κ → β → μ
+  erase : μ → κ → μ
+
+instance {cmp : κ → κ → Ordering} : Entries (Std.TreeMap κ β cmp) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·)⟩
+instance [BEq κ] [Hashable κ] : Entries (Std.HashMap κ β) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·)⟩
+
+section
+variable [Entries μ κ β]
+
+/-- What the map has at a key. -/
+@[inline] def get? (x : State μ) (key : κ) : View (Option β) := return Entries.get? (← x.get) key
+@[inline] def insert (x : State μ) (key : κ) (value : β) : Write Unit := x.modify (Entries.insert · key value)
+@[inline] def erase (x : State μ) (key : κ) : Write Unit := x.modify (Entries.erase · key)
+
+end
 end State
 
 /-- A variable of an earlier version of the canister, which `former state` declares. -/

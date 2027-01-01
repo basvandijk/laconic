@@ -177,11 +177,12 @@ do:
 | `Update α` | read and change the state, call other canisters, and use the cycles that came with the call |
 | `CompositeQuery α` | read the state, and call queries of other canisters on the same subnet |
 | `Read α` | read the state: for functions that are used in all of the above |
+| `View α` | read variables of the canister, and nothing else, such as the time: for these too, and for [web pages](#web-pages) |
 | `Write α` | also change it, but not wait for anything: for functions that are used in updates, timers and hooks |
 | `Async α` | also call other canisters: for functions that are used in updates and timers |
 
-`Read` code can be used in `Write` code, that in `Async`, and that in `Update`. A query that tries to change
-the state does not compile.
+`View` code can be used in `Read` code, that in `Write` code, that in `Async`, and that in `Update`. A query that tries
+to change the state does not compile.
 
 ```lean
 open IC (Principal Query Update Write caller requireController requireCycles)
@@ -309,6 +310,9 @@ transient state visits : Nat := 0
   scores.modify fun s => s.insert player (s.getD player 0 + 1)
   scoreOf player
 ```
+
+If a variable is a map, `scores.get? player` reads one entry, and `scores.insert player 5` and `scores.erase player`
+change one.
 
 The type of a variable needs a `CandidType` instance, since an upgrade saves the variable as a Candid value
 and reads it again. A `transient state` does not.

@@ -104,6 +104,79 @@ but is expected to have type
 #guard_msgs in
 @[query] def rejectsAndWrites : Query Unit := do counter.modify (· + 1); reject "no"
 
+/-! ## Code that may depend on variables only -/
+
+/-- error: Type mismatch
+  time
+has type
+  Read Time
+but is expected to have type
+  View Time -/
+#guard_msgs in
+def theTime : View Time := time
+/-- error: Type mismatch
+  time
+has type
+  Read Time
+but is expected to have type
+  View ?m.11 -/
+#guard_msgs in
+def theTimeInside : View Nat := do if (← counter.get) > 5 then return (← time) else return 0
+/-- error: Type mismatch
+  liftM (IO.rand 0 5)
+has type
+  EIO IO.Error Nat
+but is expected to have type
+  View Nat -/
+#guard_msgs in
+def chance : View Nat := (IO.rand 0 5 : IO Nat)
+/-- error: failed to synthesize instance of type class
+  MonadLiftT (ST IO.RealWorld) View
+
+Hint: Type class instance resolution failures can be inspected with the `set_option trace.Meta.synthInstance true` command. -/
+#guard_msgs in
+def ownReference (x : IO.Ref Nat) : View Nat := x.get
+/-- error: Type mismatch
+  x
+has type
+  Query Nat
+but is expected to have type
+  View Nat -/
+#guard_msgs in
+def asQuery (x : Query Nat) : View Nat := x
+/-- error: Type mismatch
+  counter.set 5
+has type
+  Write Unit
+but is expected to have type
+  View Unit -/
+#guard_msgs in
+def change : View Unit := counter.set 5
+/-- error: Type mismatch
+  counter.modifyGet fun x => (x, x + 1)
+has type
+  Write Nat
+but is expected to have type
+  View Nat -/
+#guard_msgs in
+def changeAndRead : View Nat := counter.modifyGet fun x => (x, x + 1)
+/-- error: Type mismatch
+  time
+has type
+  Read Time
+but is expected to have type
+  View Time -/
+#guard_msgs in
+def ofItsDefinition : View Time := (time : Read Time)
+/-- error: Type mismatch
+  y
+has type
+  Read Nat
+but is expected to have type
+  View Nat -/
+#guard_msgs in
+def inTwoSteps (x : View Nat) : View Nat := do let y : Read Nat := x; y
+
 /-! ## Types that no message can have -/
 
 /-- error: `Tests.Rejected.Unsaid.mk`: the argument `small` is implicit, so a message cannot have it -/
@@ -231,7 +304,7 @@ former state old : Nat := 5
 /-- error: Type mismatch
   counter.get
 has type
-  Read Nat
+  View Nat
 but is expected to have type
   Witnessed ?m.2 -/
 #guard_msgs in
@@ -239,7 +312,7 @@ but is expected to have type
 /-- error: Application type mismatch: The argument
   fun x => counter.get
 has type
-  ?m.2 → Read Nat
+  ?m.2 → View Nat
 but is expected to have type
   Witnessed Nat
 in the application

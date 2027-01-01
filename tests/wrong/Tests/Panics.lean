@@ -61,7 +61,7 @@ stable state scores : IC.StableMap String Nat
 
 /-- ✗ this `stable state` is not there, so nothing can be written to it…outside of a canister, as in a test that calls this function itself, there is none -/
 test "a `stable state` that the test writes to itself" do
-  check (← scores.size.toBaseIO) matches .ok 0
+  check (← (scores.size : IC.Read Nat).toBaseIO) matches .ok 0
   if let .error e ← (scores.insert "ann" 5).toBaseIO then fail (toString e)
 
 /-- ✓ | [TRAP]: …Error: index out of bounds -/

@@ -43,6 +43,34 @@ def d (p : Principal) : CompositeQuery Nat := do
   let fs ← #[1, 2].mapM fun _ => start (await (f p))
   return (← await x) + (← fs.mapM await).sum
 
+/-! ## Code that reads variables only, wherever code can read them -/
+
+namespace Views
+def atLeast (limit : Nat) : View Unit := do unless limit ≤ (← n.get) do fail s!"less than {limit}"
+def atLeastOne : View Unit := atLeast 1
+def caught : View Nat := do try atLeast 5; return 1 catch e => print s!"{e}"; return 0
+def thrown : View Nat := do throw (.failure "no number")
+def converted : View Nat := do let x ← (.ok 5 : Except String Nat); return x
+def inRead : Read Nat := return (← caught) + (← time)
+def inWrite : Write Nat := do n.set (← caught); n.get
+def inUpdate (p : Principal) : Update Nat := do return (← await (f p)) + (← caught)
+def withError : ExceptT String View Nat := do if (← n.get) == 0 then throw "zero" else return 1
+def withState : StateT Nat View Nat := do set (← n.get); get
+def withOption : OptionT View Nat := do guard ((← n.get) > 0); n.get
+def loop : View Nat := do
+  let mut sum := 0
+  for i in [0:10] do if i > (← n.get) then break else sum := sum + i
+  return sum
+/-- Lean has no order for pairs, so the variable has one of its own. -/
+def order : String × Nat → String × Nat → Ordering := compareLex (compareOn Prod.fst) (compareOn Prod.snd)
+state pairs : Std.TreeMap (String × Nat) Nat order := {}
+def ofPair : View (Option Nat) := pairs.get? ("a", 1)
+def changePairs : Write Unit := do pairs.insert ("a", 1) 5; pairs.erase ("a", 2)
+@[query] def method : View Nat := caught
+@[query (guard := atLeastOne)] def guarded : View (Except String Nat) := withError.run
+@[update] def asUpdate : View Principal := canisterSelf
+end Views
+
 /-! ## Errors of calls -/
 
 -- Only of these it is certain that the callee did nothing. After the fifth, a trap of the callee, an

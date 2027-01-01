@@ -1,5 +1,6 @@
 import IC.StableMap.Directory
 import IC.StableKey.Range
+import IC.View
 
 /-!
 Maps in stable memory, which the command `stable state` declares.
@@ -31,7 +32,7 @@ class Stable.Container (T : Type) (α : outParam Type) where
   /-- Finds it in stable memory, where the directory has this entry for it, or makes it. The answer is the entry that it has from now on. -/
   attach : T → (name : String) → (former : List (Candid.Former α)) → Option Entry → Init Entry
   /-- Is there nothing in it? -/
-  isEmpty : T → Read Bool
+  isEmpty : T → View Bool
   /-- It is not in stable memory any more: `finishFormer` has given its pages back. -/
   forget : T → BaseIO Unit
 
@@ -68,26 +69,26 @@ private def keyOf (stored : Candid.Stored α) (bytes : ByteArray) : Read κ := m
   | none => unreadable stored "key that cannot be read"
 
 /-- The number of entries. This is known, and not counted. -/
-def size (m : StableMap κ α) : Read Nat := do
+def size (m : StableMap κ α) : View Nat := View.Internal.ofRead do
   let some (root, _) ← m.place.get | return 0
   treeSize root
 
 /-- Is there no entry? -/
-def isEmpty (m : StableMap κ α) : Read Bool := return (← m.size) == 0
+def isEmpty (m : StableMap κ α) : View Bool := return (← m.size) == 0
 
 /-- Is there an entry with this key? -/
-def contains (m : StableMap κ α) (k : κ) : Read Bool := do
+def contains (m : StableMap κ α) (k : κ) : View Bool := View.Internal.ofRead do
   let some (root, _) ← m.place.get | return false
   treeContains root (StableKey.toBytes k)
 
 /-- The value that belongs to a key, if there is one. -/
-def get? (m : StableMap κ α) (k : κ) : Read (Option α) := do
+def get? (m : StableMap κ α) (k : κ) : View (Option α) := View.Internal.ofRead do
   let some (root, stored) ← m.place.get | return none
   let some bytes ← treeGet? root (StableKey.toBytes k) | return none
   return some (← valueOf stored bytes)
 
 /-- The value that belongs to a key, or `default` if there is none. -/
-def getD (m : StableMap κ α) (k : κ) (default : α) : Read α := return (← m.get? k).getD default
+def getD (m : StableMap κ α) (k : κ) (default : α) : View α := return (← m.get? k).getD default
 
 /-- Gives a key this value, also if it has another one. It is an error if the key has more than 8 KiB (in a text or byte array that another
 part of the key follows, the bytes 0 and 1 count twice), if more than 1,000 structures, arrays and cases lie in one another in the value, or if
@@ -209,17 +210,18 @@ private def entryOf (stored : Candid.Stored α) (cursor : Cursor) : Read (κ × 
   let k ← keyOf stored cursor.key
   return (k, ← valueOf stored cursor.value)
 
-variable [Monad μ] [MonadLiftT Read μ] [ForIn μ Lean.Loop Unit]
+variable [Monad μ] [MonadLiftT View μ] [ForIn μ Lean.Loop Unit]
 
-/-- A loop over the entries of a part, or over what `read` makes of them. -/
-@[inline] private def Slice.loop (s : Slice κ α) (keysOnly : Bool) (read : Candid.Stored α → Cursor → Read γ) (init : β)
+/-- A loop over the entries of a part, or over what `what` makes of them. -/
+@[inline] private def Slice.loop (s : Slice κ α) (keysOnly : Bool) (what : Candid.Stored α → Cursor → Read γ) (init : β)
     (f : γ → β → μ (ForInStep β)) : μ β := do
-  let some (root, stored) ← (s.whole.place.get : Read _) | return init
-  let (range, cursor) ← (s.begin root keysOnly : Read _)
+  let read {δ : Type} (x : Read δ) : View δ := View.Internal.ofRead x
+  let some (root, stored) ← read s.whole.place.get | return init
+  let (range, cursor) ← read (s.begin root keysOnly)
   let (_, b) ← forIn Lean.Loop.mk (cursor, init) fun _ (cursor, b) => do
-    let cursor ← (treeNext range cursor : Read _)
+    let cursor ← read (treeNext range cursor)
     if !cursor.isEntry then return .done (cursor, b)
-    match ← f (← (read stored cursor : Read _)) b with
+    match ← f (← read (what stored cursor)) b with
     | .yield b => return .yield (cursor, b)
     | .done b => return .done (cursor, b)
   return b
@@ -233,7 +235,7 @@ instance : ForIn μ (Slice κ α) (κ × α) := ⟨Slice.forIn⟩
 instance : ForIn μ (StableMap κ α) (κ × α) := ⟨fun m => Slice.forIn { whole := m }⟩
 instance : ForIn μ (Keys κ α) κ := ⟨Keys.forIn⟩
 
-omit [Monad μ] [MonadLiftT Read μ] [ForIn μ Lean.Loop Unit]
+omit [Monad μ] [MonadLiftT View μ] [ForIn μ Lean.Loop Unit]
 
 /-! ### What is made of a part
 
@@ -266,7 +268,7 @@ private def eraseFrom (range : Range) (cursor : Cursor) : Write Unit := do
     if !cursor.isEntry then break
     discard <| treeErase range.root cursor.key
 
-private def Slice.collect (s : Slice κ α) (keysOnly : Bool) (limit : Option Nat) (read : Candid.Stored α → Cursor → Read β) : Read (Array β) := do
+private def Slice.collect (s : Slice κ α) (keysOnly : Bool) (limit : Option Nat) (read : Candid.Stored α → Cursor → Read β) : View (Array β) := View.Internal.ofRead do
   let some (root, stored) ← s.whole.place.get | return #[]
   let (range, cursor) ← s.begin root keysOnly
   collectFrom range cursor limit (read stored)
@@ -274,47 +276,47 @@ private def Slice.collect (s : Slice κ α) (keysOnly : Bool) (limit : Option Na
 namespace Keys
 
 /-- All keys of the part. -/
-def toArray (s : Keys κ α) : Read (Array κ) := s.part.collect true none fun stored cursor => keyOf stored cursor.key
+def toArray (s : Keys κ α) : View (Array κ) := s.part.collect true none fun stored cursor => keyOf stored cursor.key
 
 /-- At most the first `limit` keys. -/
-def take (s : Keys κ α) (limit : Nat) : Read (Array κ) := s.part.collect true (some limit) fun stored cursor => keyOf stored cursor.key
+def take (s : Keys κ α) (limit : Nat) : View (Array κ) := s.part.collect true (some limit) fun stored cursor => keyOf stored cursor.key
 
 /-- The first key, if there is one. -/
-def first? (s : Keys κ α) : Read (Option κ) := return (← s.take 1)[0]?
+def first? (s : Keys κ α) : View (Option κ) := return (← s.take 1)[0]?
 
 /-- The same keys in the other order. -/
 def reverse (s : Keys κ α) : Keys κ α := ⟨s.part.reverse⟩
 
 /-- How many keys the part has. They are counted. -/
-def count (s : Keys κ α) : Read Nat := do
+def count (s : Keys κ α) : View Nat := View.Internal.ofRead do
   let some (root, _) ← s.part.whole.place.get | return 0
   let (range, cursor) ← s.part.begin root true
   countFrom range cursor
 
 /-- Is there no key in the part? -/
-def isEmpty (s : Keys κ α) : Read Bool := return (← s.first?).isNone
+def isEmpty (s : Keys κ α) : View Bool := return (← s.first?).isNone
 
 end Keys
 
 namespace Slice
 
 /-- All entries of the part. -/
-def toArray (s : Slice κ α) : Read (Array (κ × α)) := s.collect false none entryOf
+def toArray (s : Slice κ α) : View (Array (κ × α)) := s.collect false none entryOf
 
 /-- At most the first `limit` entries. -/
-def take (s : Slice κ α) (limit : Nat) : Read (Array (κ × α)) := s.collect false (some limit) entryOf
+def take (s : Slice κ α) (limit : Nat) : View (Array (κ × α)) := s.collect false (some limit) entryOf
 
 /-- The values alone, and at most `limit` of them. This is for a `StableArray`, whose keys are only the places of its elements. -/
-def takeValues (s : Slice κ α) (limit : Option Nat) : Read (Array α) := s.collect false limit fun stored cursor => valueOf stored cursor.value
+def takeValues (s : Slice κ α) (limit : Option Nat) : View (Array α) := s.collect false limit fun stored cursor => valueOf stored cursor.value
 
 /-- The first entry, if there is one. -/
-def first? (s : Slice κ α) : Read (Option (κ × α)) := return (← s.take 1)[0]?
+def first? (s : Slice κ α) : View (Option (κ × α)) := return (← s.take 1)[0]?
 
 /-- How many entries the part has. They are counted, but their values are not read. -/
-def count (s : Slice κ α) : Read Nat := s.keys.count
+def count (s : Slice κ α) : View Nat := s.keys.count
 
 /-- Is there no entry in the part? -/
-def isEmpty (s : Slice κ α) : Read Bool := s.keys.isEmpty
+def isEmpty (s : Slice κ α) : View Bool := s.keys.isEmpty
 
 /-- Removes the entries of the part, one after the other. -/
 def clear (s : Slice κ α) : Write Unit := do
@@ -325,16 +327,16 @@ def clear (s : Slice κ α) : Write Unit := do
 end Slice
 
 /-- All entries. -/
-def toArray (m : StableMap κ α) : Read (Array (κ × α)) := Slice.toArray { whole := m }
+def toArray (m : StableMap κ α) : View (Array (κ × α)) := Slice.toArray { whole := m }
 
 /-- At most the first `limit` entries. -/
-def take (m : StableMap κ α) (limit : Nat) : Read (Array (κ × α)) := Slice.take { whole := m } limit
+def take (m : StableMap κ α) (limit : Nat) : View (Array (κ × α)) := Slice.take { whole := m } limit
 
 /-- The entry with the first key, if there is one. -/
-def minEntry? (m : StableMap κ α) : Read (Option (κ × α)) := Slice.first? { whole := m }
+def minEntry? (m : StableMap κ α) : View (Option (κ × α)) := Slice.first? { whole := m }
 
 /-- The entry with the last key, if there is one. -/
-def maxEntry? (m : StableMap κ α) : Read (Option (κ × α)) := m.reverse.first?
+def maxEntry? (m : StableMap κ α) : View (Option (κ × α)) := m.reverse.first?
 
 /-! ## At the start of the program -/
 

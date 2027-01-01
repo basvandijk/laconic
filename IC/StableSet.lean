@@ -27,13 +27,13 @@ variable [StableKey κ]
 instance : Nonempty (StableSet κ) := ⟨⟨Classical.choice inferInstance⟩⟩
 
 /-- The number of elements. This is known, and not counted. -/
-def size (s : StableSet κ) : Read Nat := s.entries.size
+def size (s : StableSet κ) : View Nat := s.entries.size
 
 /-- Is there no element? -/
-def isEmpty (s : StableSet κ) : Read Bool := s.entries.isEmpty
+def isEmpty (s : StableSet κ) : View Bool := s.entries.isEmpty
 
 /-- Is this an element? -/
-def contains (s : StableSet κ) (k : κ) : Read Bool := s.entries.contains k
+def contains (s : StableSet κ) (k : κ) : View Bool := s.entries.contains k
 
 /-- Adds an element, which may be there already. It is an error if it has more than 8 KiB, or if there is not enough stable memory.
 Then nothing changes. If the canister cannot pay for more stable memory, the message traps (see `IC.StableMap.insert` for all of this). -/
@@ -92,7 +92,7 @@ instance : Std.Rii.Sliceable (StableSet κ) κ (Slice κ) := ⟨fun s _ => s.all
 end
 
 section
-variable [Monad μ] [MonadLiftT Read μ] [ForIn μ Lean.Loop Unit]
+variable [Monad μ] [MonadLiftT View μ] [ForIn μ Lean.Loop Unit]
 
 instance : ForIn μ (Slice κ) κ := ⟨fun s init f => forIn s.part.keys init f⟩
 instance : ForIn μ (StableSet κ) κ := ⟨fun s init f => forIn s.entries.keys init f⟩
@@ -105,19 +105,19 @@ namespace Slice
 def reverse (s : Slice κ) : Slice κ := ⟨s.part.reverse⟩
 
 /-- All elements of the part. -/
-def toArray (s : Slice κ) : Read (Array κ) := s.part.keys.toArray
+def toArray (s : Slice κ) : View (Array κ) := s.part.keys.toArray
 
 /-- At most the first `limit` elements. -/
-def take (s : Slice κ) (limit : Nat) : Read (Array κ) := s.part.keys.take limit
+def take (s : Slice κ) (limit : Nat) : View (Array κ) := s.part.keys.take limit
 
 /-- The first element, if there is one. -/
-def first? (s : Slice κ) : Read (Option κ) := s.part.keys.first?
+def first? (s : Slice κ) : View (Option κ) := s.part.keys.first?
 
 /-- How many elements the part has. They are counted. -/
-def count (s : Slice κ) : Read Nat := s.part.count
+def count (s : Slice κ) : View Nat := s.part.count
 
 /-- Is there no element in the part? -/
-def isEmpty (s : Slice κ) : Read Bool := s.part.isEmpty
+def isEmpty (s : Slice κ) : View Bool := s.part.isEmpty
 
 /-- Removes the elements of the part, one after the other. -/
 def clear (s : Slice κ) : Write Unit := s.part.clear
@@ -125,16 +125,16 @@ def clear (s : Slice κ) : Write Unit := s.part.clear
 end Slice
 
 /-- All elements. -/
-def toArray (s : StableSet κ) : Read (Array κ) := s.all.toArray
+def toArray (s : StableSet κ) : View (Array κ) := s.all.toArray
 
 /-- At most the first `limit` elements. -/
-def take (s : StableSet κ) (limit : Nat) : Read (Array κ) := s.all.take limit
+def take (s : StableSet κ) (limit : Nat) : View (Array κ) := s.all.take limit
 
 /-- The first element, if there is one. -/
-def min? (s : StableSet κ) : Read (Option κ) := s.all.first?
+def min? (s : StableSet κ) : View (Option κ) := s.all.first?
 
 /-- The last element, if there is one. -/
-def max? (s : StableSet κ) : Read (Option κ) := s.reverse.first?
+def max? (s : StableSet κ) : View (Option κ) := s.reverse.first?
 
 instance : Stable.Container (StableSet κ) Unit where
   new := return ⟨← Stable.Container.new⟩

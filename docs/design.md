@@ -47,6 +47,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
+| [IC.View](../IC/View.lean) | the type of code that reads variables and nothing else |
 | [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text |
 | [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
@@ -161,6 +162,11 @@ is forbidden where it runs. A monad in Lean can have a parameter that says where
 `Query`, `Update`, `Read` and the others are these two with different contexts. Which code can be used in
 which is a small relation, `Includes`, from which Lean finds the conversion. At run time there are no
 contexts, and a conversion does nothing.
+
+`View α` is for [web pages](#web-pages), and for what they show: it reads variables, and nothing else. Behind it is `Read α`,
+but Lean does not say so to anybody (`@[irreducible]`), and nothing converts `Read` code to it. The functions of the library
+that read a variable have this type. So whoever sees `View` in a type knows that the result stays the same until a variable
+changes. For a library that knows something that never changes, there is `View.ofConstant`, which takes any `Read` code.
 
 The distinction between code that waits and code that does not is worth as much as that between queries and
 updates. Whether others can change the state while a function runs is the question behind most mistakes with

@@ -35,6 +35,7 @@ import IC.Tool
 - [`IC.Meta.Export`](IC/Meta/Export.html): methods, hooks, and what exports them.
 - [`IC.Execution`](IC/Execution.html): the types of code, such as `Query` and `Update`, and what each of them may do.
 - [`IC.State`](IC/State.html): variables that keep their values between messages and in upgrades.
+- [`IC.View`](IC/View.html): code that reads variables and nothing else, of which web pages are made.
 - [`IC.Api`](IC/Api.html): what a canister can ask of the system, such as who calls, the time, and its cycles.
 - [`IC.Timer`](IC/Timer.html): code that runs later, or again and again.
 - [`IC.StableMap`](IC/StableMap.html), [`IC.StableSet`](IC/StableSet.html) and [`IC.StableArray`](IC/StableArray.html): maps, sets and arrays that an upgrade leaves where they are. [`IC.StableKey.Class`](IC/StableKey/Class.html) says which types their keys can have, and in which order they are.

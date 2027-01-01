@@ -28,22 +28,22 @@ variable [CandidType α]
 instance : Nonempty (StableArray α) := ⟨⟨Classical.choice inferInstance⟩⟩
 
 /-- The number of elements. This is known, and not counted. -/
-def size (a : StableArray α) : Read Nat := a.entries.size
+def size (a : StableArray α) : View Nat := a.entries.size
 
 /-- Is there no element? -/
-def isEmpty (a : StableArray α) : Read Bool := a.entries.isEmpty
+def isEmpty (a : StableArray α) : View Bool := a.entries.isEmpty
 
 /-- The key of a position. No array is so large that it has one at the largest of them. -/
 private def key (i : Nat) : UInt64 := if i < 2 ^ 64 then i.toUInt64 else 0xFFFFFFFFFFFFFFFF
 
 /-- The element at a position, if there is one. -/
-def get? (a : StableArray α) (i : Nat) : Read (Option α) := a.entries.get? (key i)
+def get? (a : StableArray α) (i : Nat) : View (Option α) := a.entries.get? (key i)
 
 /-- The element at a position, or `default` if there is none. -/
-def getD (a : StableArray α) (i : Nat) (default : α) : Read α := a.entries.getD (key i) default
+def getD (a : StableArray α) (i : Nat) (default : α) : View α := a.entries.getD (key i) default
 
 /-- The last element, if there is one. -/
-def back? (a : StableArray α) : Read (Option α) := return (← a.entries.maxEntry?).map (·.2)
+def back? (a : StableArray α) : View (Option α) := return (← a.entries.maxEntry?).map (·.2)
 
 /-- Adds an element at the end. It is an error if it is nested too deeply, or if there is not enough stable memory. Then nothing changes. If
 the canister cannot pay for more stable memory, the message traps (see `IC.StableMap.insert`). -/
@@ -94,7 +94,7 @@ instance : Std.Ric.Sliceable (StableArray α) Nat (Slice α) := ⟨fun a r => a[
 instance : Std.Rii.Sliceable (StableArray α) Nat (Slice α) := ⟨fun a _ => a.all⟩
 
 section
-variable [Monad μ] [MonadLiftT Read μ] [ForIn μ Lean.Loop Unit]
+variable [Monad μ] [MonadLiftT View μ] [ForIn μ Lean.Loop Unit]
 
 instance : ForIn μ (Slice α) α := ⟨fun s init f => forIn s.part init fun (_, x) => f x⟩
 instance : ForIn μ (StableArray α) α := ⟨fun a init f => forIn a.entries init fun (_, x) => f x⟩
@@ -107,27 +107,27 @@ namespace Slice
 def reverse (s : Slice α) : Slice α := ⟨s.part.reverse⟩
 
 /-- All elements of the part. -/
-def toArray (s : Slice α) : Read (Array α) := s.part.takeValues none
+def toArray (s : Slice α) : View (Array α) := s.part.takeValues none
 
 /-- At most the first `limit` elements. `log.reverse.take 10` are the last ten, the newest first. -/
-def take (s : Slice α) (limit : Nat) : Read (Array α) := s.part.takeValues (some limit)
+def take (s : Slice α) (limit : Nat) : View (Array α) := s.part.takeValues (some limit)
 
 /-- The first element, if there is one. -/
-def first? (s : Slice α) : Read (Option α) := return (← s.take 1)[0]?
+def first? (s : Slice α) : View (Option α) := return (← s.take 1)[0]?
 
 /-- How many elements the part has. They are counted, but not read. -/
-def count (s : Slice α) : Read Nat := s.part.count
+def count (s : Slice α) : View Nat := s.part.count
 
 /-- Is there no element in the part? -/
-def isEmpty (s : Slice α) : Read Bool := s.part.isEmpty
+def isEmpty (s : Slice α) : View Bool := s.part.isEmpty
 
 end Slice
 
 /-- All elements. -/
-def toArray (a : StableArray α) : Read (Array α) := a.all.toArray
+def toArray (a : StableArray α) : View (Array α) := a.all.toArray
 
 /-- At most the first `limit` elements. -/
-def take (a : StableArray α) (limit : Nat) : Read (Array α) := a.all.take limit
+def take (a : StableArray α) (limit : Nat) : View (Array α) := a.all.take limit
 
 instance : Stable.Container (StableArray α) α where
   new := return ⟨← Stable.Container.new⟩

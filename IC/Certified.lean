@@ -221,7 +221,7 @@ def new (label : String) (initial : α) : BaseIO (CertifiedState α) := do
   x.enter
   return x
 
-@[inline] def get (x : CertifiedState α) : Read α := x.ref.get
+@[inline] def get (x : CertifiedState α) : View α := View.Internal.ofRead x.ref.get
 
 /-- Applies `f` to the value, which gives a result as well. -/
 @[inline] def modifyGet (x : CertifiedState α) (f : α → β × α) : Write β := do
