@@ -81,7 +81,10 @@ test "the documentation names the version of PocketIC that the tests take" do
 package can, and `files` are those that they read. -/
 def compile (package : FilePath) (pieces : Array (String × String)) (files : List (String × String) := []) : TestM Unit := do
   IO.FS.withTempDir fun folder => do
-    for (name, text) in files do IO.FS.writeFile (folder / name) text
+    for (name, text) in files do
+      let file := folder / name
+      IO.FS.createDirAll (file.parent.getD folder)
+      IO.FS.writeFile file text
     let reports ← concurrently (atMost := 6) <| pieces.mapIdx fun i (title, code) => do
       let file := folder / s!"Piece{i}.lean"
       IO.FS.writeFile file code
@@ -110,7 +113,7 @@ test "every chapter compiles, as a canister of its own" do
   check pieces.size > 9
   let root ← library
   prepareLibrary
-  compile root pieces [("icrc1.did", ← read "examples/icrc1.did")]
+  compile root pieces [("icrc1.did", ← read "examples/icrc1.did"), (".lake/build/canister/Child/main.wasm.gz", "a module")]
 
 test "without Node.js there is advice" do
   prepareLibrary
@@ -209,15 +212,12 @@ test "a project with modules that have the names of those in `tests` and `exampl
     check (← fileContains file "Good evening")
 
 test "a canister that contains another one" do
-  -- The guide's code for it: a text with a character for each byte, and the bytes of this text.
-  let guide ← read "docs/guide.md"
-  let text ← having "elab \"child_module\"" (blocks guide "lean")
-  let bytes := (((guide.splitOn "`(child_module").getD 1 "").splitOn "`").head!
+  let bytes ← having "def childModule" (blocks (← read "docs/guide.md") "lean")
   let main := s!"import IC
 open IC (Query)
 
-{text.replace "/canister/" s!"/{facet}/"}
-@[query] def child : Query ByteArray := return (child_module{bytes}
+{bytes.replace "/canister/" s!"/{facet}/"}
+@[query] def child : Query ByteArray := return childModule
 
 export_canister
 "

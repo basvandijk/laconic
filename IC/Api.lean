@@ -1,4 +1,5 @@
 import IC.Execution
+import IC.View
 import IC.Principal
 
 /-!
@@ -37,7 +38,7 @@ installation or upgrade the one who asked for that. -/
 def caller : Read Principal := return principalOfSystem (← System.msgCaller)
 
 /-- This canister. -/
-def canisterSelf : Read Principal := return principalOfSystem (← System.canisterSelf)
+def canisterSelf : View Principal := .ofConstant do return principalOfSystem (← System.canisterSelf)
 
 /-- The subnet that this canister is on. -/
 def subnetSelf : Read Principal := return principalOfSystem (← System.subnetSelf)
@@ -152,7 +153,7 @@ def instructionCounter : Read Nat := return (← System.performanceCounter 0).to
 def callContextInstructionCounter : Read Nat := return (← System.performanceCounter 1).toNat
 
 /-- Prints to the canister's log, which its controllers can read. -/
-def print (message : String) : Read Unit := System.debugPrint message
+def print (message : String) : View Unit := .ofConstant (System.debugPrint message)
 
 /-- Ends the message execution at once, and undoes it. Unlike an error that is thrown, nobody
 can catch this. -/

@@ -60,6 +60,9 @@ def appendAddress (html address : String) : String :=
 /-- Appends the name of an attribute that is there or not, such as `selected`. -/
 def appendFlag (html name : String) (isThere : Bool) : String := if isThere then html ++ name else html
 
+/-- The addresses and forms in a piece of HTML, which `export_canister` compares with the pages. The program does not have them. -/
+@[inline] def withLinks (_notes : String) (html : Html) : Html := html
+
 /-- A moment, in nanoseconds since 1970: `<time datetime='2026-12-31T14:05:09Z'>2026-12-31 14:05 UTC</time>`. A script in the page can read it there, and
 write something like "3 minutes ago" in its place. -/
 def time (moment : Nat) : Html :=

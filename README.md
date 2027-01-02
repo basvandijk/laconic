@@ -47,6 +47,8 @@ its Candid interface, `main.did`.
   balances provably add up to its supply.
 - **Queries can prove their answers.** `certified state` keeps a hash tree of a variable, and `certified`
   answers with a proof that clients can check. No change stays uncertified because somebody forgot it.
+- **Web pages are functions.** `@[get "/users/{name}"]` makes a page of a function, and its parameter comes from the
+  address. In `html!"<h1>{name}</h1>"` a name stays a name, also if somebody is called `<script>`.
 - **Tests are in Lean too.** In a test, methods are functions: `check (← counter.add 5) == 5`. `lake test` runs
   each on a small Internet Computer of its own, where a day is over when the test says so.
 - **Nothing is left out.** All of the System API, the management canister with threshold signatures and HTTP
@@ -64,7 +66,7 @@ reference](https://basvandijk.github.io/laconic/reference.html) lists all comman
 | [Counter.lean](examples/Counter.lean) | state, methods, a timer |
 | [Ledger.lean](examples/Ledger.lean) | an ICRC-1 token, with proofs |
 | [Vault.lean](examples/Vault.lean) | a canister that keeps other people's tokens: calls, locks, and what can go wrong |
-| [Guestbook.lean](examples/Guestbook.lean) | a web site |
+| [Guestbook.lean](examples/Guestbook.lean) | a web site with a form |
 | [Tests.lean](examples/Tests.lean) | the tests of all four |
 
 ## What it is made of

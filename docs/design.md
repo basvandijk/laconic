@@ -47,7 +47,8 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Agent.Certificate](../IC/Agent/Certificate.lean), [IC.Cbor](../IC/Cbor.lean), [IC.Bls12381](../IC/Bls12381.lean) | the client's part: certificates, and the signatures of subnets in them. `import IC` does not contain it |
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
-| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text |
+| [IC.View](../IC/View.lean) | the type of code that reads variables and nothing else |
+| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text, requests, and which function answers them |
 | [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -161,6 +162,11 @@ is forbidden where it runs. A monad in Lean can have a parameter that says where
 `Query`, `Update`, `Read` and the others are these two with different contexts. Which code can be used in
 which is a small relation, `Includes`, from which Lean finds the conversion. At run time there are no
 contexts, and a conversion does nothing.
+
+`View α` is for [web pages](#web-pages), and for what they show: it reads variables, and nothing else. Behind it is `Read α`,
+but Lean does not say so to anybody (`@[irreducible]`), and nothing converts `Read` code to it. The functions of the library
+that read a variable have this type. So whoever sees `View` in a type knows that the result stays the same until a variable
+changes. For a library that knows something that never changes, there is `View.ofConstant`, which takes any `Read` code.
 
 The distinction between code that waits and code that does not is worth as much as that between queries and
 updates. Whether others can change the state while a function runs is the question behind most mistakes with
@@ -674,6 +680,37 @@ address leads to no page then, and not to another one. A value that is the whole
 `http`, `https`, `mailto` and `tel` stay, and pictures in the address itself, but not in SVG, which can contain scripts. In the
 name of a site, a value would say which site it is, so there `{site}{path}` is an error.
 
+**Pages.** `@[get "/users/{name}"]` is a note on a function, as `@[query]` is, and the attribute checks its type at once.
+`export_canister` makes two methods of all these functions, `http_request` and `http_request_update`. They compare the path of
+a request with those in the notes, part by part. A word comes before a parameter, so the order in the file does not matter, and
+two functions for the same paths are an error. The arguments are found by their names, in the path, behind the `?` or in the
+form, and `FromText` reads them.
+
+**An update call for each visit.** A gateway first calls `http_request`, a query. One node answers that, so gateways do not
+believe it without a proof. A proof is of the same kind as that of a [`certified state`](#certified-data), but this library does
+not make any for pages yet. So `http_request` always gives the answer that says: call `http_request_update` instead. Then all
+nodes of the subnet make the page, which takes a second or two.
+
+What a page needs for a proof is in the types already: a page of the type `View Response` stays the same until a variable
+changes, so a proof could be made when it does. And where a proof would need it, the attributes are strict today. The names
+behind the `?` of such a page have letters, digits and `-`, and it cannot read the headers of a request. So no page that
+compiles now has to change when there are proofs. But they will need the certified data and the timer of the canister, which
+each has only once. So a canister with pages will then have no `setCertifiedData` and no `@[global_timer]` of its own.
+
+**Links.** Whether `/user/{name}` has a page cannot be seen in one function. So `html!` and `url!` leave a note of each address,
+form and field in the program: as the first argument of a function that gives back its second one. `export_canister` looks for
+these notes in all definitions of the canister, and compares them with the pages. It warns only of what is certainly wrong. If
+a part of an address is a value, any page that fits some value will do. If a form has two buttons that send it to two functions,
+a field that only one of them reads is no mistake. And a page for `/*` fits all addresses, unless there is the number 404 in its
+code or in what it uses. If it takes the `Request`, it fits all the same, since it can look at the address.
+
+**What is no form.** In a function whose fields can all be missing, `none` and `false` stand for a field that was left empty and
+for a checkbox that is not checked. If such a function got a form in a format that the library does not read, or JSON, it would
+save nothing but these. So it does not run then, and the browser gets the status 415.
+
+**Who asks.** Gateways call without a signature, for everybody, so `caller` is the anonymous user. Many canisters refuse that
+one in `@[inspect_message]`, and would refuse all browsers as well. So this hook is not asked about `http_request_update`.
+
 ## What has to be trusted
 
 A theorem says what a Lean function computes. That the canister computes the same depends on more:
@@ -687,11 +724,11 @@ A theorem says what a Lean function computes. That the canister computes the sam
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
 - *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, that
-  `HashTree.lookup` finds what the specification says, and that `html!` reads HTML as browsers do, are tested, not
-  proved correct. So are the client that checks certificates, and everything that checks signatures. What the
-  functions of the System API do is described nowhere in Lean. In four places the code that runs is not the definition but another
-  (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a message's
-  types.
+  `HashTree.lookup` finds what the specification says, that `html!` reads HTML as browsers do, and which function answers a
+  request of a browser, are tested, not proved correct. So are the client that checks certificates, and everything that checks
+  signatures. What the functions of the System API do is described nowhere in Lean. In four places the code that runs is not
+  the definition but another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a
+  message's types.
 - *What is under and above the trees of `stable state`.* The proofs are about a [model](../tests/Proofs/Model.lean)
   of memory. That stable memory behaves like it is tested: a canister runs the same programs in a page of stable
   memory and in the model. So is the division into regions, and what stands above the trees: the functions of
@@ -731,6 +768,11 @@ the same names, such as `Types` or `Counter`.
 - *`html!` and `url!`*: random HTML with a text at a random place, made while Lean compiles the tests, and random texts. A
   reader of HTML that shares nothing with the library has to find each text where it stands, and nothing else may change
   ([Html.lean](../tests/Tests/Html.lean)). Once, Chromium has read 7,500 such pieces, with the same result.
+- *Web pages*: random paths for random sets of pages, for which the nearest page has to answer, with the arguments of which the
+  path was made ([Pages.lean](../tests/Tests/Pages.lean)). What Lean says of functions that cannot be pages
+  ([PagesRejected.lean](../tests/Tests/PagesRejected.lean)), and of links and forms that lead nowhere
+  ([PagesLinks.lean](../tests/Tests/PagesLinks.lean)). Behind the gateway that is in PocketIC, pages of all types, forms,
+  parameters, and links that lead to users with odd names ([Pages.lean](../tests/Tests/PocketIC/Pages.lean)).
 - *The trees of `stable state`*: `lake build Proofs` in `tests` checks the proofs, and
   `lake exe stable-tree-test <bytes in a page> <seed> <rounds>` compares trees with maps of the standard library while
   memory runs out, and looks at every page. There entries also come in the worst orders that we have found, and must not
@@ -885,6 +927,7 @@ quarter, or a little less.
 
 And some limits that are known:
 
+- Web pages have no proofs, so each visit is an update call, which takes a second or two.
 - What is in `stable state` cannot be certified, and all of it together has at most 252 GiB, since the regions are
   laid out as in Rust.
 - `Locks` is a list. It is meant for as many keys as there are calls open, not for many thousands.

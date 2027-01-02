@@ -32,6 +32,7 @@ class Result (τ : Type) (c : Context) (α : outParam Type) where
 
 @[always_inline] instance [Includes c a] : Result (AtomicM a α) c α := ⟨AsyncM.ofAtomic⟩
 @[always_inline] instance [Includes c a] : Result (AsyncM a α) c α := ⟨AsyncM.cast⟩
+@[always_inline] instance : Result (View α) c α := ⟨fun x => AsyncM.ofAtomic (liftM x : Read α)⟩
 @[always_inline] instance {ε α β : Type} {m : Type → Type} [Result (m (Except ε α)) c β] : Result (ExceptT ε m α) c β := ⟨fun x => Result.run (τ := m (Except ε α)) x⟩
 @[always_inline] instance (priority := low) [CandidArgs α] : Result α c α := ⟨AsyncM.pure⟩
 

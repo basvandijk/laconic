@@ -12,6 +12,7 @@ The type of a function says what it may do.
 
 | Type                | May                                                       | Waits |
 |---------------------|-----------------------------------------------------------|-------|
+| `View α`            | read variables, and nothing else (`IC.View`)              | no    |
 | `Read α`            | read the canister's state, and run everywhere             | no    |
 | `Write α`           | also change the state; not in queries                     | no    |
 | `Async α`           | also call other canisters; in updates, timers, heartbeats | yes   |
@@ -26,8 +27,9 @@ stays as it was, except for its own changes, and its changes are made together o
 In one that waits, every `await` ends a message execution. After it the state may have
 been changed by others, and what was done before it stays done even if the rest traps.
 
-Code can be used wherever everything it may do is allowed: `Read` in all of these, `Write` in
-`Async` and `Update`, `Async` in `Update`. The reverse is a type error.
+Code can be used wherever everything it may do is allowed: `View` in all of these, `Read` in
+all but `View`, `Write` in `Async` and `Update`, `Async` in `Update`. The reverse is a type
+error.
 -/
 
 namespace IC

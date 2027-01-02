@@ -181,4 +181,14 @@ elab "hex! " text:str : term => do
   let bytes := (← bytes digits).toArray.map fun b => Syntax.mkNumLit (toString b)
   elabTerm (← `((⟨#[$bytes,*]⟩ : ByteArray))) (some (mkConst ``ByteArray))
 
+open Lean Elab Term in
+/-- The bytes that a file has when the program is compiled, such as a picture: `include_bytes "logo.png"`. As with `include_str`, the path begins at the
+folder of this Lean file, and Lake sees a change of the file only if `lakefile.toml` names it. -/
+elab "include_bytes " path:str : term => do
+  let file := ((System.FilePath.mk (← getFileName)).parent.getD ".") / path.getString
+  let bytes ← try IO.FS.readBinFile file catch e => throwErrorAt path e.toMessageData
+  -- Lean has literals for texts only, so there is a character for each byte.
+  let text := Syntax.mkStrLit (bytes.foldl (·.push <| Char.ofNat ·.toNat) "")
+  elabTerm (← `((String.foldl (·.push ·.toUInt8) .empty $text : ByteArray))) (some (mkConst ``ByteArray))
+
 end IC
