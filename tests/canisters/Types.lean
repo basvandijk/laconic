@@ -53,6 +53,44 @@ structure Labels where
   «0» : Nat
   deriving CandidType, Repr
 
+/-! What only a `stable state` needs of a type: default values, and the texts of conditions and of values that are parameters. If the canister computed
+these when it starts, it could not be built, and if it did so with the type of a `state`, it could not be upgraded. -/
+
+structure Limited where
+  limit : Nat := panic! "there is no limit"
+  deriving CandidType
+structure Strict extends Limited where
+  limit := panic! "there is no strict limit"
+  deriving CandidType
+state strict : Strict := { limit := 3 }
+
+structure Bound where
+  n : Nat
+instance : CandidType Bound := .via (fun _ => (panic! "a bound has no text" : Nat)) fun n => .ok ⟨n⟩
+def bound : Bound := ⟨10⟩
+def Bound.isAbove (bound : Bound) (n : Nat) : Bool := n < bound.n
+structure Below where
+  n : Nat
+  isBelow : bound.isAbove n
+  deriving CandidType
+state below : Below := ⟨3, rfl⟩
+structure Beside (bound : Bound) where
+  n : Nat
+  deriving CandidType
+state beside : Beside bound := ⟨3⟩
+inductive Chain (bound : Bound) where
+  | last
+  | next (n : Nat) (isBelow : bound.isAbove n) (rest : Chain bound)
+  deriving CandidType
+state chain : Chain bound := .next 3 rfl .last
+/-- Here a function says which values there are, and another one what a missing value is. -/
+structure Token (most : Nat) where
+  value : Nat
+instance {most : Nat} : CandidType (Token most) := .via (condition := (panic! s!"at most {most} has no text" : String)) (some ·.value) fun
+  | some n => .ok ⟨n⟩
+  | none => panic! "no token is missing"
+state tokens : Array (Token 10) := #[⟨3⟩]
+
 @[query] def nat (x : Nat) : Nat := x
 @[query] def int (x : Int) : Int := x
 @[query] def text (x : String) : String := x

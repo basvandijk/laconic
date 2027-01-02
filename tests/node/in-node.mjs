@@ -4,13 +4,22 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-let argument = Buffer.from('DIDL\0\0'), reply;
+let argument = Buffer.from('DIDL\0\0'), reply, stable = new Uint8Array();
 const bytes = (address, size) => new Uint8Array(exports.memory.buffer, Number(address), Number(size));
 const system = {
   msg_arg_data_size: () => BigInt(argument.length),
   msg_arg_data_copy: (to, from, size) => bytes(to, size).set(argument.subarray(Number(from), Number(from + size))),
   msg_reply_data_append: (address, size) => reply.push(Buffer.from(bytes(address, size))),
-  msg_reply() {}, debug_print() {}, time: () => 0n, stable64_size: () => 0n,
+  msg_reply() {}, debug_print() {}, time: () => 0n, stable64_size: () => BigInt(stable.length / 65536),
+  stable64_grow(pages) {
+    const old = stable;
+    stable = new Uint8Array(old.length + Number(pages) * 65536);
+    stable.set(old);
+    return BigInt(old.length / 65536);
+  },
+  // A read may go beyond the end. Then the bytes from there on stay as they are.
+  stable64_read: (to, from, size) => bytes(to, size).set(stable.subarray(Number(from), Number(from + size))),
+  stable64_write: (to, from, size) => stable.set(bytes(from, size), Number(to)),
   trap(address, size) { throw new Error(Buffer.from(bytes(address, size)).toString()); },
 };
 const module = new WebAssembly.Module(readFileSync(process.argv[2]));

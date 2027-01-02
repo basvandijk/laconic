@@ -127,7 +127,7 @@ Ledger.lean` writes to `build/Ledger`.
 
 `lake build Main.lean:canister` compiles the same canister, and is done at once if nothing in it has changed. The
 result is in `.lake/build/canister/Main`, and `lake query Main.lean:canister` prints where the module is.
-`canister64` instead of `canister` makes one with [64-bit addresses](#a-lot-of-data). For a second canister Lake
+`canister64` instead of `canister` makes one with [64-bit addresses](#a-larger-heap). For a second canister Lake
 has to know its main file: add `roots = ["Main", "Ledger"]` below `name = "Main"` in `lakefile.toml`. Then
 `lake build Main.lean:canister Ledger.lean:canister` compiles both, at the same time if there is enough memory,
 and `lake build` checks `Ledger.lean` too. Other files that these import have to be in `roots` as well.
@@ -268,8 +268,9 @@ type Party = record { guests : nat };
 
 The proof in `Party` is not in the interface. It is checked when a message is read: a call with no guests, or
 with nine, is refused before `tablesFor` runs, and the function can rely on what it proves. For a type that is
-not a structure or an inductive type of its own there is `CandidType.via`, which represents it by another type
-and may refuse values. [Ledger.lean](../examples/Ledger.lean) uses it for subaccounts of 32 bytes.
+not a structure or an inductive type of its own there is `CandidType.via`, which represents it by another type.
+It may refuse values, and then it says which ones it takes, as [Ledger.lean](../examples/Ledger.lean) does for
+subaccounts of 32 bytes.
 
 A structure that `extends` another one has it as a field, and not its fields: `structure Member extends Profile`
 becomes a record with the field `toProfile`. With `extends profile : Profile` that field is called `profile`. If
@@ -313,12 +314,12 @@ The type of a variable needs a `CandidType` instance, since an upgrade saves the
 and reads it again. A `transient state` does not.
 
 **Upgrades.** A new version may have new variables, which begin with their initial values. The type of an old
-one may change as a Candid type may: a structure can get a new `Option` field, a `Nat` can become an `Int`. If
-the new version cannot read a variable, or does not have it, the upgrade fails, and the canister goes on with
-the old version. It fails as well if a value does not fit in an `Option`, which would be `none` in a message,
-or if some keys of a map or a set are equal now. So nothing gets lost by mistake, except for fields that are
-not in the new type. To remove or rename a variable, say so with `former state`. In this version of a canister
-`owner` has become `owners`:
+one may change as a Candid type may: a structure can get a new `Option` field, a `Nat` can become an `Int`. (The field
+is `none` then, whatever its default value is. For any other new field a default value is not enough here.) If the
+new version cannot read a variable, or does not have it, the upgrade fails, and the canister goes on with the old
+version. It fails as well if a value does not fit in an `Option`, which would be `none` in a message, or if some keys
+of a map or a set are equal now. So nothing gets lost by mistake, except for fields that are not in the new type. To
+remove or rename a variable, say so with `former state`. In this version of a canister `owner` has become `owners`:
 
 ```lean
 open IC (Init Principal)
@@ -333,6 +334,16 @@ state owners : Array Principal := #[]
 In the version after that both lines about `owner` can go. `former state owner`, without a type, drops the
 value.
 
+The old version saves its variables in its `pre_upgrade` hook, after what the canister's own function `@[pre_upgrade]`
+does. If this always traps, or the values are too large to be saved, no new version can be installed any more. What
+helps then is a version with `former state x`, without a type, for every variable `x`, and an upgrade that skips the
+hook. (If a `stable state` has the name `x` now, write `former "x" state old`, and remove the clause `from state`.)
+All values are lost with that, but what is in [stable memory](#a-lot-of-data) stays. The version after that can have
+the variables again. (Do not reinstall the canister: that erases stable memory as well. `icp` has no option to skip a
+hook. The method `install_code` of the management canister has one: `skip_pre_upgrade`, in the mode `upgrade`. A
+controller can call it with DFINITY's libraries `ic-utils` for Rust and `@icp-sdk/canisters` for JavaScript, and a
+canister that controls this one with `IC.Management.installCode`.)
+
 Three pieces of advice:
 
 - *Stop a canister before you upgrade it*, and before you take or load a snapshot (`icp canister stop`). It
@@ -341,7 +352,7 @@ Three pieces of advice:
   was not over when the snapshot was taken does not run again until an upgrade, even if it has no `await`.
 - For a map whose keys come from callers, use `Std.TreeMap`. Callers can choose keys that make a `Std.HashMap`
   slow.
-- State that is too large to save in one go belongs into [stable memory](#a-lot-of-data).
+- What is too large to save in one go belongs in [stable memory](#a-lot-of-data), as `stable state`.
 
 ## Errors
 
@@ -904,8 +915,273 @@ first makes in the heap, and the new one reads it. The heap has room for that wi
 or with 13 million accounts in [Ledger.lean](../examples/Ledger.lean), and the 300 billion instructions of an
 upgrade are enough for tens of millions of entries of a map (of a `CertifiedMap` for five million, since all
 hashes are made again). A canister with more goes on, but can no longer be upgraded. So what can grow without
-limit belongs into stable memory, which has 500 GiB and stays where it is. It is divided into regions, which
-are byte arrays that grow:
+limit belongs in stable memory, which is larger, and stays where it is.
+
+`stable state` declares a map, a set or an array there:
+
+```lean
+open IC (CandidType Principal Query StableMap Time Update caller requireSigned time)
+
+structure Note where
+  time : Time
+  text : String
+  deriving CandidType
+
+/-- The notes of all users, each under its author and a number. -/
+stable state notes : StableMap (Principal × Nat) Note
+
+@[update (guard := requireSigned)] def write (text : String) : Update Nat := do
+  let number := match ← (notes.under (← caller)).reverse.keys.first? with
+    | some (_, last) => last + 1
+    | none => 0
+  notes.insert (← caller, number) { time := ← time, text }
+  return number
+
+/-- The last twenty notes of a user, the newest first. -/
+@[query] def latest (user : Principal) : Query (Array Note) := do
+  return (← (notes.under user).reverse.take 20).map (·.2)
+```
+
+An entry is read when it is asked for, and written at once. So a message pays only for the entries that it uses,
+and an upgrade takes no longer if there are more of them. If a message traps, what it did here is undone, as in
+the heap. (In Motoko the word `stable` once said that a variable survives upgrades. Here every `state` does.)
+
+| | `state` | `stable state` |
+| --- | --- | --- |
+| has room for | 4 GiB in all, but an upgrade can copy much less (see above) | 252 GiB in all, together with the [regions](#regions) |
+| has the type | any with a `CandidType` instance | `StableMap κ α`, `StableSet κ` or `StableArray α` |
+| is in an upgrade | copied | left where it is |
+| costs a message that looks up one of 100,000 accounts | 1.1 million instructions | 0.2 million |
+| costs a loop through all of them, for each | 1,900 instructions | 11,000 |
+| can be [certified](#certified-answers) | yes | no |
+| can have proofs about | the whole value | each entry |
+
+So large maps of which a message needs a few entries belong in `stable state`. What is small, or mostly read as
+a whole, is better off in `state`.
+
+Each map, set or array is declared by itself. No value in a `state` or in another map can contain one, and no function
+can make one, though it can have one as a parameter. So there is no map for each user, but one with the user in its
+keys, as above.
+
+**Maps.** `size`, `isEmpty`, `contains`, `get?`, `getD`, `minEntry?` and `maxEntry?` read, also in queries.
+`insert`, `erase`, `modify`, `alter` and `clear` change the map. All of them are actions, so what is
+`(← scores.get)[k]?` for a `state` is `← scores.get? k` here.
+
+**Parts.** `notes[a...b]` are the entries from the key `a` to before `b`, and Lean's other ranges work too.
+`notes.under user` are those whose keys begin with `user`. This can be the first component or field of the keys, or a
+tuple of the first few. If the keys are texts, `startingWith` is for those that begin with another one. (If the text
+is the first component of a tuple, take a range: for words with a number, `index[("lea", 0)...("leb", 0)]` has all
+that begin with `lea`.) `reverse` gives the other order, and `keys` leaves the values out. A part has `toArray`, `take
+n`, `first?`, `count`, `isEmpty` and `clear`, and parts of its own: `(notes.under user)[(user, 7)<...*]` are the notes
+of a user after the number 7.
+
+**Loops** go through a map or a part of it. They may change it, and may wait for other canisters: each step takes
+the next entry that there is at that moment. What `map`, `filter` and `foldl` do for an array, a loop does here,
+without having all entries in the heap.
+
+```lean
+open IC (Time Update requireController)
+
+@[update (guard := requireController)] def removeBefore (limit : Time) : Update Unit := do
+  for (key, note) in notes do
+    if note.time < limit then notes.erase key
+```
+
+**Sets and arrays.** A `StableSet κ` is a map without values, with `min?` and `max?`. A `StableArray α` is one whose
+keys are 0, 1, 2 and so on. It grows and shrinks only at its end, with `push` and `pop`, and `clear` empties it.
+`a.get? i` and `a.back?` read an element, and `a.set i x` and `a.modify i f` change one. `a[i...j]` is a part, which
+has the elements without their numbers, and all of the above except for `keys`, `clear` and parts of its own.
+`a.reverse.take 10` are the last ten elements, the last one first.
+
+**Keys** are whole numbers, `Bool`s, characters, texts, byte arrays, principals, hashes (`Digest`), tuples, `Option`s,
+and your own types with `deriving StableKey`. They can have 8 KiB, and to look for a longer one finds nothing. The map
+is in the order of its keys: texts by their characters, tuples and structures by the first component, then by the
+second. `Down α` is in the opposite order, so a set of `Down Nat × String` begins with the highest number, which is
+the `value` of the `Down`. **Values** have any type with a `CandidType` instance.
+
+Give ids types of their own, such as `structure UserId where id : Nat`. Then Lean does not take one for another, and
+an upgrade notices if two of them have changed places in a key. It cannot tell the two numbers of a `Nat × Nat` apart,
+nor two ids whose instances make numbers of them with `StableKey.via`.
+
+### When a type changes
+
+An upgrade compares the types of the values, and leaves the values as they are. An old one is converted when it
+is read. For that, a type may get
+
+- a new field that is an `Option` or, in a structure, has a default value, which the old values have from then on (but
+  not one that depends on other fields, or that a tactic makes: then the upgrade fails, also for an `Option`);
+- a new case, if it is an inductive type, and new arguments that are `Option`s, without a default value other than
+  `none`, for a case that has none, or whose arguments have names;
+- an `Int` for a `Nat`, or an `Option α` for an `α` that is no `Option` itself.
+
+If something would get lost, or it is not clear what to do, the upgrade fails. The message names the field, and the
+old version goes on with all its data. So a field cannot just disappear, as it can from a `state`. Give one that you
+do not need any more the type `Reserved`, as in `note : Reserved := .mk`. The version after that can leave it out. (If
+the field is in the keys of a map that is a part of a value, or in the elements of a set, two of them could be equal
+without it, so this needs a clause, as below.) Do not give its name to another field later. As long as there are
+values from before, such an upgrade fails until there is a clause for them. Or it brings the old contents back: if the
+type is the one of an earlier version and nothing has been written since, or if the canister has skipped the version
+with `Reserved`. And if an earlier version is installed again, it takes the new contents for its own.
+
+What the field held stays in stable memory until the value is written again, and even longer: bytes that are not
+needed any more are not wiped. Like those of an entry that `erase` has removed, they are there, and in snapshots, until
+others take their place.
+
+For every other change, say how to make a new value of an old one:
+
+```lean
+open IC (CandidType Principal StableMap Update requireController)
+
+structure Account where
+  balance : Nat
+  limit : Nat := 1000
+  deriving CandidType
+
+/-- In the first version, the values were the balances. -/
+stable state accounts : StableMap Principal Account
+  from (old : Nat) => { balance := old, limit := 1000 }
+
+@[update (guard := requireController)] def writeAgain : Update Unit := do
+  for (owner, account) in accounts do accounts.insert owner account
+```
+
+The clause is for values that had exactly the type `Nat`, and there can be several, for several earlier versions. (If
+no version of the canister had this type, the log says so.) It runs each time that an old value is read. So let it set
+all fields: for one that it leaves out, the default value of the running version counts, which can be another one
+later. Without a clause that is not so. If a field came with a wrong default value, another one in the next version
+changes nothing for the old values, except in a canister that skips the version with the wrong one. What helps in all
+of them is a clause for the type without the field. (It is not for values that have been written since. These have the
+wrong value in them.)
+
+A structure that has changed is needed twice, as it is and as it was. What the old one is called now makes no
+difference, but its fields do, with their types, default values and proofs. (A structure that extends another one has
+a field for it that is called after it, such as `toBase` for `extends Base`. If the old one extends `Base'`, write
+`extends toBase : Base'`.) A proof is known by the text of what it proves. So the functions and types in it have to
+keep their names, while a constant counts by its value. (If that has changed, the copy of the old type needs a constant
+with the old value, such as `def oldLimit := 100`, and not the number itself, which is another text. The namespace of a
+type does not count, since the copy of an old type is usually in another one.) If such a function gets another
+definition, or if such a type loses a field, the upgrade does not notice, and a value that does not fit any more is an
+error when it is read. So give the function or the type another name then. If a proof cannot be written any more, for
+instance because the next version of Lean does not have a function in it, upgrade to a version without this proof first.
+
+A new proof in a structure needs a clause as well, since nobody has checked the old values for it. So does an array
+that becomes a map or a set, since it could have a key twice.
+
+In values, the names of fields and cases count, but not those of types. So an upgrade does not notice if `amount :
+Cents` has become `amount : Dollars`, or if the parts of a `UserId × PostId` have changed places. Take a structure
+instead of such a tuple, and give a field that means something else now another name.
+
+A type has to mean the same whenever values have it. Say the balances were `Nat`s in dollars at first, then they
+became structures, and now they are to be numbers of cents. Then they must not be `Nat`s again, not even with a
+clause: the first version would take them for dollars if it is installed again. A structure with a field `cents` is
+another type.
+
+If a type comes back, the log says so. If that version has a clause for the type in between, let it write all values
+again, as above, but only if it reads all of them as they should be: what it has no place for is lost then. As long as
+values are left that had this type before, no later version can have a clause for it, since nothing would say whether
+it is for these or for the new ones.
+
+An upgrade does not notice either if the functions of a `CandidType.via` or a `StableKey.via` have become others: the
+bytes stay, and mean something else. For values, let `CandidType.via` go through another type then, such as a structure
+with one field, and write a clause. Keys need a new map. Nor does it notice if a `Std.TreeMap` in a value compares its
+keys in another way. If two of them are equal then, this value cannot be read.
+
+A clause has to stay until all of its values have been written again, in every canister that gets the new version. One
+of these may skip versions, also because some of them were undone there. So write a clause for each type that the values
+of a canister can still have, and not only for that of the version before. If the values mean something else now, there
+has to be one for every earlier type, also if no value has it: a version with that type could be installed again, and
+would take the new values for its own. (If some values have no clause, but there is one for a type that they could have
+had in between, it is not clear whether they need one as well. In most cases, the upgrade fails then.)
+
+A loop like the one above can write 800,000 accounts in one message. Without the clause an upgrade looks at the
+beginning of all values, and fails if one is left that needs it. (It can read 8 GiB, in blocks of 4 KiB. So with more
+than two million large values, or a hundred million small ones, the clause can never go.) Values that are not written
+again take longer to read with each version that changes their type. So such a loop is useful without a clause as
+well.
+
+If a version was a mistake, the one before it can be installed again. If the mistake was only about the types of
+values, all of these are as they were, unless it has written some already. Then the upgrade fails, except if the old
+version can read these too, and its own values have lost nothing. The way out is a third version whose type for the
+values is another one again, with clauses for both. (One more field is enough, such as `extra : Reserved := .mk`.) If
+only a clause was wrong, correct it in the next version. That reads all values with the new clause, except for those
+that have been written since. (To leave the clause out instead is refused, as long as there are values that it is for.)
+
+If the mistake has added, moved or dropped variables, maps, sets or arrays, the earlier version does not find their
+entries where they were. For one upgrade it needs a [`former state` or a `former stable
+state`](#moving-renaming-and-dropping) for each one that the mistake has and it does not have, with its type, and a
+`@[post_upgrade]` function that copies the entries back. (If the mistake has moved a `state x` to stable memory, the
+earlier version has an `x` itself. Then this is `former stable "x" state moved : StableMap …`.) Without a type they are
+dropped. What the mistake itself has dropped is only in a snapshot from before the upgrade, and that does not have what
+came later.
+
+Keys are not converted, since the map finds them by their bytes. Their type can get new cases after the others, but no
+new fields, and what there is keeps its place. It can also lose a proof, and a text or a principal can become a byte
+array. None of this can be undone, so it has to stay, also if it was a mistake. A field or a type can get another
+name, unless a proof mentions it or another part of the key had that name until now. A case has to keep its name. If
+it needs another one, let `StableKey.via` give the type the keys of one with the old names:
+
+```lean
+open IC (StableKey)
+
+/-- The names of the first version. -/
+inductive OldCurrency where
+  | dollar
+  | euro
+  deriving StableKey
+
+inductive Currency where
+  | usd
+  | eur
+
+instance : StableKey Currency := .via
+  (fun | .usd => OldCurrency.dollar | .eur => .euro)
+  (fun | .dollar => some .usd | .euro => some .eur)
+```
+
+For other keys declare a new map, and copy.
+
+### Moving, renaming and dropping
+
+```lean
+open IC (Init Principal StableArray StableMap)
+
+/-- This was a `state`, which has become too large. The upgrade moves its entries. -/
+stable state players : StableMap Principal Nat
+  from state (old : Std.TreeMap Principal Nat)
+
+/-- This had the name `messages`. -/
+stable "messages" state posts : StableArray String
+
+/-- These are the `points` of earlier versions, with other keys. -/
+stable state scores : StableMap (String × Principal) Nat
+former stable state points : StableMap Principal Nat
+
+@[post_upgrade] def migrate : Init Unit := do
+  for (player, n) in points do scores.insert ("chess", player) n
+  points.clear
+```
+
+In the next version, the clause `from state` can go, and so can the last lines, from `former stable state` on. The
+name in quotation marks has to stay. (If a declaration is in a `namespace`, that belongs to its name.)
+
+If the variable gets another name as well, its old one is in quotation marks, as in `stable "ranking" state players :
+…`. In the clause `from state`, write exactly the type that the variable had: a field that is missing there is lost,
+and nothing tells you so. If the entries are to become others, a function follows, as in `from state (old : Array Nat)
+=> old.map (· * 100)`. It runs once, in the upgrade, so a later version cannot correct it. If two entries had the same
+key then, one of them would be lost, so the upgrade fails.
+
+An upgrade fails if a `former stable state` still has entries at the end, because the next one would copy them
+again, over newer ones. Without a type, `former stable state points` drops them all, and the log says how many there
+were. The other maps, sets and arrays then use what it had in stable memory, which itself never gets smaller.
+
+An upgrade has enough instructions to move or copy about eight million entries with five fields, or thirteen million
+numbers as in this example. If there are more, let a version have both variables, copy the entries in many messages,
+and drop the old variable in the version after that.
+
+### Regions
+
+Stable memory can also be used directly. It is divided into regions, `region 0` to `region 252`, which are byte arrays
+that grow:
 
 ```lean
 open IC (Query Region Update region)
@@ -921,11 +1197,18 @@ state length : Nat := 0
 @[query] def readLog (start size : Nat) : Query ByteArray := log.read start size
 ```
 
-The regions are laid out as by `MemoryManager` of the Rust library `ic-stable-structures`, so a canister in
-Rust can be upgraded to one in Lean and keep them. There are no maps in stable memory yet.
+The regions are laid out as by `MemoryManager` of the Rust library `ic-stable-structures`, so a canister in Rust can
+be upgraded to one in Lean and keep them, if its `MemoryManager` begins at page 0. But a `StableMap` cannot open a
+`StableBTreeMap`. Only what is in regions stays: the first version in Lean with a `state` or a `stable state` takes
+the pages behind the last region for it, whatever is in them. So a last version in Rust has to copy other data into a
+region first. The library itself uses the regions 253 and 254. If the canister in Rust has something in one of these,
+that version has to copy it to another one as well. A region never gets smaller, so then it writes the text `unused`
+to the start of the old one.
 
-**A larger heap.** With 64-bit addresses a canister can have a heap of 18 GiB. That takes an option of the build,
-and a setting of the canister, without which updates stop at 3 GiB. Both are in `icp.yaml`:
+### A larger heap
+
+With 64-bit addresses a canister can have a heap of 18 GiB. That takes an option of the build, and a setting of
+the canister, without which updates stop at 3 GiB. Both are in `icp.yaml`:
 
 ```yaml
     build:
@@ -1286,15 +1569,25 @@ lake test
 
 - An update has 40 billion instructions for each message execution, a query 5 billion, an upgrade 300 billion.
   `instructionCounter` tells how many were used.
+- An update can read 2 GiB of stable memory, a query 1 GiB, an upgrade 8 GiB. So go through a map with large values
+  in parts, or through its `keys`.
 - Loops can have any number of rounds, but recursion takes stack, of which there are 5 MiB. They are enough
   for about 100,000 levels of a simple function, and for 20,000 of one that can `await`. Some functions of the
   standard library recurse too, such as `List.sum`.
+- Reading a value takes stack for each structure, array, `Option` or case of an inductive type that lies in another
+  one. Only a type that contains itself can have many of them, as answers to answers do. In a `stable state` a value
+  with more than 1,000 structures, arrays and cases in one another is refused when it is written. That is 500 answers,
+  if each is a structure with an array of answers. In a `state` one with more than about 4,000, `Option`s included,
+  can make upgrades fail. So limit how deeply callers can nest something.
 - An update costs 5 million cycles, 1.2 million more if a user sends it, and one for each instruction (two
-  [with 64-bit addresses](#a-lot-of-data)). In small messages most of these are for memory: 80,000
+  [with 64-bit addresses](#a-larger-heap)). In small messages most of these are for memory: 80,000
   instructions for each block of 64 KiB that is touched, and in updates as many again for each that is
   changed. A query that does nothing takes half a million, a transfer in
   [Ledger.lean](../examples/Ledger.lean) two to four million.
 - A GiB of memory costs 10 trillion cycles a year. The heap stays as large as it ever was until the next upgrade.
+  Stable memory never gets smaller. It grows by 8 MiB at a time: for each region, for all `stable state` together, and
+  for what saves the `state`. If the canister does not have the cycles for that, the message traps, and `try … catch`
+  does not catch this.
 - A message can have 2 MiB; calls between canisters on the same subnet 10 MiB; the answer of a query 3 MiB.
 - A message can have 10,000 values, and 16 more for each of its bytes. One that has more is refused, with the
   error "more values than the limit". After the first 10,000 values, what takes room in the heap without bytes
@@ -1308,8 +1601,8 @@ lake test
   it. With more, `export_canister` reaches Lean's "maximum recursion depth". A method can have about 40
   parameters, and a tuple as many values. With more, the network can refuse the module, because one of its
   functions is too complex.
-- A small canister takes 0.6 MiB (0.16 compressed), a ledger 0.9 MiB (0.22). Most of the first is Lean's
-  runtime.
+- A small canister takes 0.6 MiB (0.16 compressed), and a ledger 0.9 MiB (0.22). Most of the first is Lean's
+  runtime. The first `stable state` adds 0.6 MiB (0.13), and others little.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
   does that, while `let a ← x.get; x.set (a.push b)` copies all of it.
 - A `ByteArray` or `String` of 200 bytes or more takes 1 to 1.4 times its size in the heap. One that was put
@@ -1330,13 +1623,15 @@ lake test
   newer.
 - *The build stops with "No such file or directory" for a file that exists, on NixOS.* The compiler's programs
   need nix-ld (see [What you need](#what-you-need)).
+- *The build says that the file has no `main` function.* Then `export_canister` is missing at its end.
 - *The replica refuses the module, since a function has a complexity that exceeds the maximum.* A method has too
   many parameters, or a tuple too many values (see [Limits and costs](#limits-and-costs)), or a function of
   yours is very long.
 - *The replica refuses the module for another reason.* That should not happen, and is a bug of this library.
 - *The canister traps.* The error has the message, and `icp canister logs` what the canister printed before.
-- *An upgrade fails with "the old version has a variable …".* Then the canister still has its old version and
-  all its data. The message says what to do; see [State and upgrades](#state-and-upgrades).
+- *An upgrade fails with a message about a variable or a `stable state`.* Then the canister still has its old
+  version and all its data. The message says what to do; see [State and upgrades](#state-and-upgrades), also if the old
+  version cannot save its variables, and [When a type changes](#when-a-type-changes).
 - *The canister traps with "stack overflow".* A function has called itself too often, one call within the
   other. Make it a loop.
 - *A method needs too many instructions.* Print `← instructionCounter` at some places to see where they go.

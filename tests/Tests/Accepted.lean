@@ -69,3 +69,111 @@ structure Folder.Folder where
 end
 #guard (decodeCandid Folder (encodeCandid (⟨"a", some ⟨⟨"b", none⟩, 7⟩⟩ : Folder))).toOption.any fun a => a.folder.any (·.since == 7)
 end Folder
+
+/-! ## Several types at once, and private ones that contain themselves -/
+
+namespace Several
+structure Step where
+  number : Nat
+inductive Answer (α : Type) where
+  | one (value : α) (after : Step)
+  | none
+deriving instance CandidType for Step, Answer
+#guard (encodeCandid (Answer.one "a" ⟨5⟩)).size > 0
+private inductive Path where
+  | here
+  | under (names : Array String) (rest : Path)
+  deriving CandidType
+#guard (decodeCandid Path (encodeCandid (Path.under #["a"] .here))).toOption.any (· matches .under #["a"] .here)
+structure Inner (α : Type) where
+  value : α
+structure Outer (α : Type) where
+  inner : Array α × Inner α
+abbrev Outers (α : Type) := Array (Outer α)
+structure Outermost (α : Type) where
+  outer : Outers α
+-- The order makes no difference.
+deriving instance CandidType for Outermost, Outer, Inner
+#guard (encodeCandid (α := Outermost String) ⟨#[⟨#["a"], ⟨"b"⟩⟩]⟩).size > 0
+end Several
+
+/-! ## Types that have an instance for a parameter themselves -/
+
+namespace Own
+structure Page (α : Type) [CandidType α] where
+  items : Array α
+  next : Option Nat := none
+  deriving CandidType
+inductive Tree (α β : Type) [CandidType β] where
+  | leaf (name : α)
+  | node (value : β) (left right : Tree α β)
+  deriving CandidType
+def again [CandidType α] (page : Page α) : Option (Page α) := (decodeCandid (Page α) (encodeCandid page)).toOption
+#guard (again ⟨#["a", "b"], some 5⟩).any fun page => page.items == #["a", "b"] && page.next == some 5
+#guard (decodeCandid (Tree String Nat) (encodeCandid (.node 7 (.leaf "a") (.leaf "b") : Tree String Nat))).toOption matches some (.node 7 (.leaf "a") (.leaf "b"))
+end Own
+
+/-! ## Conversions that take every value, although not in one step -/
+
+namespace Conversion
+inductive Answer where
+  | yes | no
+instance : CandidType Answer := .via (· matches .yes) fun | true => .ok .yes | false => .ok .no
+inductive Price where
+  | euros (n : Nat)
+  | dollars (n : Nat)
+structure Money where
+  n : Nat
+  inDollars : Bool
+  deriving CandidType
+instance : CandidType Price := .via (fun | .euros n => ({ n, inDollars := false } : Money) | .dollars n => { n, inDollars := true })
+  fun m => if m.inDollars then .ok (.dollars m.n) else .ok (.euros m.n)
+structure Percent where
+  n : Nat
+instance : CandidType Percent := .via (·.n) fun n =>
+  let most := 100
+  if n < most then .ok ⟨n⟩ else .ok ⟨most⟩
+instance : StableKey Percent := .via (·.n) (fun | 0 => some ⟨0⟩ | n + 1 => some ⟨n + 1⟩) (h := fun ⟨n⟩ => by cases n <;> rfl)
+#guard (CandidType.type (α := Answer × Price × Percent)).toDid == "record { bool; Money; nat }"
+end Conversion
+
+/-! ## Conditions with a constant that has no code
+
+A message needs no text for it. Only a `stable state` does. -/
+
+namespace Uncomputable
+theorem exists_limit : ∃ n : Nat, n = 10 := ⟨10, rfl⟩
+noncomputable def limit : Nat := exists_limit.choose
+instance (n : Nat) : Decidable (n < limit) := decidable_of_iff (n < 10) (by rw [limit, exists_limit.choose_spec])
+structure Below where
+  n : Nat
+  small : n < limit
+  deriving CandidType
+#guard (decodeCandid Below (encodeCandid 9)).toOption.isNone && (decodeCandid Below (encodeCandid (α := Below) ⟨9, by decide⟩)).toOption.any (·.n == 9)
+end Uncomputable
+
+/-! ## Names of variables -/
+
+-- What the command `state` declares beside a variable must not come before what the program means.
+namespace Variables
+def initial : Nat := 5
+state count : Nat := initial
+def persistent : Nat := 6
+state other : Nat := persistent
+namespace Names
+state initial : Nat := 0
+state persistent : Nat := 0
+certified state certified : Nat := 0
+former state former : Nat
+private state «private» : Nat := 0
+state A.b : Nat := 0
+state _root_.Variables.c : Nat := 0
+-- An upgrade saves the second one of these under its name, and not the first one, whose full name begins with the namespace twice.
+state Variables.Names.d : Nat := 1
+state d : Nat := 2
+example : d.persistent = State.persistent d "Variables.Names.d" := rfl
+end Names
+@[query] def all : Query Nat := return (← count.get) + (← other.get) + (← Names.initial.get) + (← Names.A.b.get) + (← c.get)
+#guard_msgs in
+export_canister
+end Variables

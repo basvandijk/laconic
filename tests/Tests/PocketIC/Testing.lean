@@ -259,8 +259,8 @@ test "a canister as an argument" do
 test "stable memory, and logs" do
   let c ← deploy Sys ("x", none)
   c.writeRegion 0 0 "hello".toUTF8
-  -- Before the first region there is a page that says where the regions are.
-  check (← stableMemory c).extract 65536 65541 == "hello".toUTF8
+  -- Before region 0 there are the page that says where the regions are, and the 128 pages of region 254, with the names of the variables.
+  check (← stableMemory c).extract (129 * 65536) (129 * 65536 + 5) == "hello".toUTF8
   c.prints
   check (← logs c).contains "println"
   -- Alice could not read them herself.

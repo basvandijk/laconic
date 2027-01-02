@@ -104,6 +104,15 @@ but is expected to have type
 #guard_msgs in
 @[query] def rejectsAndWrites : Query Unit := do counter.modify (· + 1); reject "no"
 
+/-! ## Types that no message can have -/
+
+/-- error: `Tests.Rejected.Unsaid.mk`: the argument `small` is implicit, so a message cannot have it -/
+#guard_msgs in
+structure Unsaid where
+  n : Nat
+  {small : n < 5}
+  deriving CandidType
+
 /-! ## Functions that cannot be methods -/
 
 structure Opaque where

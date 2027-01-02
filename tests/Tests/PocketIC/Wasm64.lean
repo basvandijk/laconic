@@ -61,6 +61,12 @@ test "it can use more than PocketIC gives it: 16 GiB in Node" do
   -- Node itself could be out of memory too.
   expectFailure "`grow` has trapped: INTERNAL PANIC: out of memory" (callIn node (c.grow 300))
 
+test "a key of more than 4 GiB is not taken for one that has its first bytes" do
+  let node ← Script.start "node/in-node.mjs" #[(← Large.wasm64.path).toString]
+  let c : Large := ⟨default⟩
+  check (← callIn node (c.findsKey 5))
+  check !(← callIn node (c.findsKey (2 ^ 32 + 5)))
+
 /-! ## How well the heap is used -/
 
 /-- Keeps 200 MB in arrays of so many bytes each, and then as much in others in their place. Gives the size of the heap, in percent of that. -/

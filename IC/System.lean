@@ -3,7 +3,7 @@ The System API: every function a canister can import from the Internet Computer,
 Lean's types and otherwise as the interface specification has it
 (https://docs.internetcomputer.org/references/ic-interface-spec/canister-interface).
 
-This is the bottom layer. Nothing here is checked: a function called in a context that
+This is the bottom layer. Nothing here is checked, except in `stableGrow`: a function called in a context that
 does not have it traps, and so does one given an argument the system refuses. Canister
 code uses `IC.Api` and the modules above it, whose types say where a function may be
 called.
@@ -68,20 +68,38 @@ opaque callWithBestEffortResponse (timeoutSeconds : UInt32) : BaseIO Unit
 /-- `0` if the call was made. -/
 @[extern "lasm_ic0_call_perform"] opaque callPerform : BaseIO UInt32
 
+/-! ## Debugging and traps -/
+
+@[extern "lasm_ic0_debug_print"] opaque debugPrint (text : @& String) : BaseIO Unit
+/-- Ends the message execution and undoes what it did. It does not return. -/
+@[extern "lasm_ic0_trap"] opaque trap (message : @& String) : BaseIO Unit
+
 /-! ## Stable memory
 
 Sizes are in bytes, except those of `stableSize` and `stableGrow`, which are in pages of
-64 KiB. `stableGrow` answers with the size before it, or with `2^64 - 1` if it fails.
+64 KiB. `stableGrow` answers with the size before it, or with `2^64 - 1` if there is not so much stable
+memory. If the canister does not have the cycles to pay for it, the message traps.
 
-`state` and `Region` divide stable memory in a way of their own (`IC.Stable`). A canister that writes to it
-with these functions cannot use them. -/
+`state`, `stable state` and `Region` divide stable memory in a way of their own (`IC.Stable`). A canister that
+writes to it with these functions cannot use them. -/
 
 @[extern "lasm_ic0_stable_size"] opaque stableSize : BaseIO UInt64
-@[extern "lasm_ic0_stable_grow"] opaque stableGrow (newPages : UInt64) : BaseIO UInt64
+/-- `stableGrow` without its check, for the regions themselves. -/
+@[extern "lasm_ic0_stable_grow"] opaque stableGrowUnchecked (newPages : UInt64) : BaseIO UInt64
 @[extern "lasm_ic0_stable_read"] opaque stableRead (offset size : UInt64) : BaseIO ByteArray
 /-- Writes `size` bytes of `data`, from `start`, to `offset`. -/
 @[extern "lasm_ic0_stable_write"]
 opaque stableWrite (offset : UInt64) (data : @& ByteArray) (start size : UInt64) : BaseIO Unit
+
+/-- What stable memory begins with if it is divided into regions. -/
+def regionsMagic : ByteArray := "MGR\x01".toUTF8
+
+/-- Adds pages at the end. This traps if there are regions, which take the pages behind them when they grow, whatever is in there. -/
+def stableGrow (newPages : UInt64) : BaseIO UInt64 := do
+  if (← stableSize) != 0 then if (← stableRead 0 4) == regionsMagic then
+    trap "stable memory is divided into regions, and a new page behind them would be overwritten when one of them grows. So a canister with a \
+      `state`, a `stable state` or regions cannot use `stableGrow`. Use a `region`, which can grow by itself"
+  stableGrowUnchecked newPages
 
 /-! ## Certified data and the root key -/
 
@@ -121,11 +139,5 @@ opaque costVetkdDeriveKey (keyName : @& String) (curve : UInt32) : BaseIO (Excep
 @[extern "lasm_ic0_env_var_name"] opaque envVarName (index : UInt32) : BaseIO String
 @[extern "lasm_ic0_env_var_name_exists"] opaque envVarNameExists (name : @& String) : BaseIO Bool
 @[extern "lasm_ic0_env_var_value"] opaque envVarValue (name : @& String) : BaseIO String
-
-/-! ## Debugging and traps -/
-
-@[extern "lasm_ic0_debug_print"] opaque debugPrint (text : @& String) : BaseIO Unit
-/-- Ends the message execution and undoes what it did. It does not return. -/
-@[extern "lasm_ic0_trap"] opaque trap (message : @& String) : BaseIO Unit
 
 end IC.System

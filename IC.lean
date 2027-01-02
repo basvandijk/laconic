@@ -9,14 +9,19 @@ import IC.CertifiedMap
 import IC.Certified
 import IC.Timer
 import IC.Stable
+import IC.StableMap
+import IC.StableSet
+import IC.StableArray
 import IC.Candid.Class
 import IC.Candid.Containers
 import IC.Candid.Derive
 import IC.Candid.Reference
+import IC.StableKey.Derive
 import IC.Entry
 import IC.Management
 import IC.Meta.Call
 import IC.Meta.State
+import IC.Meta.StableState
 import IC.Meta.Export
 import IC.Meta.Import
 

@@ -3,6 +3,8 @@ The client for PocketIC, in the way that a program uses it: `lake exe pocketic`.
 -/
 import IC.PocketIC
 import Tests.Http
+-- Such a program can import the files of a canister, whatever they declare.
+import Tests.StableImported
 
 open IC PocketIC
 

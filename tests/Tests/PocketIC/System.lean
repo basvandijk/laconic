@@ -148,14 +148,14 @@ test "regions of stable memory grow and keep what is in them" do
   check (← c.regionSize 0) == pageSize
   -- Across the end of a bucket, whose successor lies behind the bucket of region 1.
   c.writeRegion 0 (bucket - 50) (bytes 100 3)
-  c.writeRegion 253 (3 * bucket - 7) (bytes 1000 4)
+  c.writeRegion 252 (3 * bucket - 7) (bytes 1000 4)
   check (← c.growRegion 1 200)
   check (← c.regionSize 1) == 201 * pageSize
   let checkAll : TestM Unit := do
     check (← c.readRegion 0 10 100) == bytes 100 1
     check (← c.readRegion 1 0 100) == bytes 100 2
     check (← c.readRegion 0 (bucket - 50) 100) == bytes 100 3
-    check (← c.readRegion 253 (3 * bucket - 7) 1000) == bytes 1000 4
+    check (← c.readRegion 252 (3 * bucket - 7) 1000) == bytes 1000 4
     check (← c.readRegion 1 (201 * pageSize - 5) 5) == ⟨.replicate 5 0⟩
     expectFailure "beyond the end" (c.readRegion 1 (201 * pageSize - 5) 6)
   checkAll
@@ -179,7 +179,9 @@ test "the regions are those of ic-stable-structures" do
   let number (start size : Nat) := (read start size).data.foldr (fun byte rest => byte.toNat + 256 * rest) 0
   -- As its MemoryManager reads them: header, sizes of the memories in pages, and whose bucket is which.
   check read 0 4 == "MGR\x01".toUTF8
-  check (number 4 2, number 6 2) == (4, 128)
-  check (List.range 3).map (fun i => number (40 + 8 * i) 8) == [129, 129, 0]
-  check read (40 + 8 * 255) 5 == hex! "01000001ff"
-  for (n, seed) in [(0, 5), (2, 6), (3, 7)] do check read (pageSize + n * bucket) 100 == bytes 100 seed
+  check (number 4 2, number 6 2) == (5, 128)
+  check [0, 1, 2, 254].map (fun i => number (40 + 8 * i) 8) == [129, 129, 0, 1]
+  check read (40 + 8 * 255) 6 == hex! "fe01000001ff"
+  -- The first bucket is for the canister's `state`. It has had the names of its variables since the installation.
+  check read pageSize 8 == "icstate\x02".toUTF8
+  for (n, seed) in [(1, 5), (3, 6), (4, 7)] do check read (pageSize + n * bucket) 100 == bytes 100 seed

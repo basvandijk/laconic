@@ -14,7 +14,9 @@ def pushDigits (n count : Nat) (last : Bool) (bs : ByteArray) : ByteArray :=
   if _ : count ≤ 8 then small count n.toUInt64 bs
   else
     let low := count / 2
-    pushDigits (n >>> (7 * low)) (count - low) last (pushDigits (n % (1 <<< (7 * low))) low false bs)
+    let high := n >>> (7 * low)
+    -- What is left of `n` is `n % 128 ^ low`. But in a canister `%` takes quadratic time.
+    pushDigits high (count - low) last (pushDigits (n - high <<< (7 * low)) low false bs)
 termination_by count
 where
   small : Nat → UInt64 → ByteArray → ByteArray

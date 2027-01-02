@@ -10,7 +10,8 @@ The maps and sets of the standard library in messages, and in the state that upg
 
 A map is a `vec record { K; V }`, the pairs of its keys and values, and a set is a `vec` of its
 elements. If there are several values for a key, the last one counts. In the state that an upgrade reads this is an
-error (`distinct`), since entries would get lost.
+error (`distinct`), since entries would get lost. For a `stable state`, that no key is there twice is a condition on the
+values: an array in them does not become a map or a set without a clause.
 
 `Std.TreeMap` is the better choice for a map whose keys come from callers: they can choose keys that
 make a `Std.HashMap` slow. A tree also shares what does not change with its old value, so
@@ -25,6 +26,8 @@ variable [CandidType κ] [CandidType α]
 
 /-- A key and its value: a record of two, also if the value is a tuple. -/
 def entryType (κ α : Type) [CandidType κ] [CandidType α] : Ty := .record [(.id 0, type κ), (.id 1, type α)]
+def mapType (κ α : Type) [CandidType κ] [CandidType α] : Ty := .where (fun _ => noKeyTwice) (fun _ => false) (.vec (entryType κ α))
+def setType (α : Type) [CandidType α] : Ty := .where (fun _ => noElementTwice) (fun _ => false) (.vec (type α))
 @[inline] def entry : Decoder (κ × α) :=
   record 2 do return (← field (.id 0) 0 default? decode, ← field (.id 1) 1 default? decode)
 
@@ -55,22 +58,22 @@ where
 start, they would come in another order than in earlier versions of this library, also where `encodeCandid` writes them
 again. And it would stay too large if many of them had the same key. -/
 instance [BEq κ] [Hashable κ] : CandidType (Std.HashMap κ α) where
-  type := .vec (entryType κ α)
+  type := mapType κ α
   encode m bs := pushEntries (fun k a bs => encode a (encode k bs)) m (pushNat m.size bs)
   decode := distinct (·.size) (vector entry (fun m (k, a) => m.insert k a) ∅)
 
 instance {cmp : κ → κ → Ordering} : CandidType (Std.TreeMap κ α cmp) where
-  type := .vec (entryType κ α)
+  type := mapType κ α
   encode m bs := m.foldl (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
   decode := distinct (·.size) ((vector entry (fun m (k, a) => m.add .insert k a) (Growing.map ∅) Growing.new).map Growing.toMap)
 
 instance [BEq α] [Hashable α] : CandidType (Std.HashSet α) where
-  type := .vec (type α)
+  type := setType α
   encode s bs := pushEntries (fun a _ bs => encode a bs) s.inner (pushNat s.size bs)
   decode := distinct (·.size) (vector decode (fun s a => s.insert a) ∅)
 
 instance {cmp : α → α → Ordering} : CandidType (Std.TreeSet α cmp) where
-  type := .vec (type α)
+  type := setType α
   encode s bs := s.foldl (fun bs a => encode a bs) (pushNat s.size bs)
   decode := distinct (·.size) ((vector decode (fun s a => s.add .insertIfNew a ()) (Growing.map ∅) Growing.new).map fun s => ⟨s.toMap⟩)
 

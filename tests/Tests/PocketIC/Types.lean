@@ -222,11 +222,13 @@ def nest (levels claim : Nat) : ByteArray :=
   empty.extract 0 (empty.size - 1) ++ bytes (List.replicate levels (leb128 claim)).flatten
 
 test "a message gets memory for no more values than it has bytes" do
-  -- Room for 1.9 million values takes 15 MB. The rest of the message is zeros, which are as many empty arrays. With them the heap has up to 78 MiB.
-  let atTheEnd := "1900000: LEB128 runs past the end of the input"
-  for (claim, error) in [(32, "64018: 1835982 bytes after the last value"), (1022, atTheEnd), (8190, atTheEnd), (1_900_000, atTheEnd)] do
-    let types ← deploy Types (settings := limit 100)
-    check (← ask types "readNest" [.blob (padded (nest 2000 claim))]) == [.text s!"malformed Candid at byte {error}"]
+  -- Room for 500,000 values takes 4 MB. The rest of the message is zeros, which are as many empty arrays. With them the heap has up to 26 MiB.
+  -- The message could be longer. But the program makes something small for each value and frees it again. If a page of the memory manager is full just
+  -- then, it takes a new one for each of them and gives it back. That is chance, and takes about eight times as many instructions.
+  let atTheEnd := "500000: LEB128 runs past the end of the input"
+  for (claim, error) in [(32, "64018: 435982 bytes after the last value"), (1022, atTheEnd), (8190, atTheEnd), (500_000, atTheEnd)] do
+    let types ← deploy Types (settings := limit 36)
+    check (← ask types "readNest" [.blob (padded (nest 2000 claim) (size := 500_000))]) == [.text s!"malformed Candid at byte {error}"]
 
 /-- A message of 1.9 MB: `count` arrays of 1,022 elements, and then a text that the method does not know. `types` are entries of the type table,
 of which the last is the type of these arrays, and `element` has the bytes of an element. -/
@@ -289,6 +291,12 @@ test "sizes and indices with a million digits" do
   refuses "nat" [1, 0x6c, 1] "field id about 2^6300000 "
 
 /-! ## What the values are -/
+
+test "an upgrade needs no default values and no texts of conditions or parameters" do
+  -- The types of `strict`, `below`, `beside`, `chain` and `tokens` in `canisters/Types.lean` have some that panic.
+  let types ← deploy Types
+  upgrade types
+  check (← ask types "nat" [.nat 7]) == [.nat 7]
 
 test "the values are the same in Lean" do
   -- The other tests do not see a mistake that the canister makes alike in reading and in writing. This one does.

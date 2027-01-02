@@ -71,12 +71,12 @@ structure Names where
   types : Array Ty := #[]
 
 /-- A name of letters, digits and underscores that says something of the type. -/
-private partial def describe (names : Names) (t : Ty) : String := match t with
+private partial def describe (names : Names) (t : Ty) : String := match t.bare with
   | .prim p => primitiveName p
   | .opt t => s!"opt_{describe names t}"
   | .vec t => s!"vec_{describe names t}"
-  | .named .. => (names.ofKey[t.key]?).getD "type"
   | .record _ => "record" | .variant _ => "variant" | .func .. => "func" | .service _ => "service"
+  | _ => (names.ofKey[t.key]?).getD "type"
 
 private def plain (text : String) : String :=
   let text := text.map fun c => if isNameChar c then c else '_'
@@ -99,13 +99,14 @@ private def choose (names : Names) (lean : String) (arguments : List Ty) : Strin
 
 /-- Finds the types to define in a type. -/
 partial def collect (t : Ty) : StateM Names Unit := do
+  let t := t.bare
   match t with
-  | .prim _ => return
+  | .prim _ | .where .. | .withDefault .. | .parent .. => return
   | .opt t | .vec t => collect t
   | .record fs | .variant fs => fs.forM fun (_, t) => collect t
   | .func args rets _ => args.forM collect; rets.forM collect
   | .service ms => ms.forM fun (_, t) => collect t
-  | .named lean arguments body _ =>
+  | .named lean arguments _ body _ =>
     if (← get).ofKey.contains t.key then return
     arguments.forM collect
     modify fun names =>
@@ -146,18 +147,20 @@ variable (printer : Printer)
 
 mutual
 
-partial def type : Ty → Format
+partial def type (t : Ty) : Format := match t with
   | .prim p => primitiveName p
   | .opt t => "opt " ++ type t
-  | .vec (.prim .nat8) => "blob"
-  | .vec t => "vec " ++ type t
+  | .vec t => match t.bare with
+    | .prim .nat8 => "blob"
+    | t => "vec " ++ type t
   | .record fs => block "record" (record fs none) false
   | .variant fs => block "variant" (variant fs none) false
   | .func args rets ann => "func " ++ signature (args.map (none, ·)) rets ann
   | .service ms => block "service" (ms.map fun (n, t) => f!"{name n} : " ++ method t) false
-  | t@(.named _ _ body _) => match printer.names.ofKey[t.key]? with
+  | .named _ _ _ body _ => match printer.names.ofKey[t.key]? with
     | some name => name
     | none => type (body ())
+  | .where _ _ t | .withDefault _ t | .parent _ t => type t
 
 partial def argument : Option String × Ty → Format
   | (some n, t) => f!"{name n} : " ++ type t
@@ -168,7 +171,7 @@ partial def signature (args : List (Option String × Ty)) (rets : List Ty) (ann 
     | .query => " query" | .oneway => " oneway" | .compositeQuery => " composite_query")
 
 /-- The type of a method in a service, where the word `func` is left out. -/
-partial def method : Ty → Format
+partial def method (t : Ty) : Format := match t.bare with
   | .func args rets ann => signature (args.map (none, ·)) rets ann
   | t => type t
 
@@ -180,7 +183,7 @@ partial def record (fs : List (Label × Ty)) (parent : Option String) : List For
 
 partial def variant (fs : List (Label × Ty)) (parent : Option String) : List Format :=
   fs.map fun (l, t) =>
-    comment (parent.bind fun p => printer.doc s!"{p}.{l}") ++ match t with
+    comment (parent.bind fun p => printer.doc s!"{p}.{l}") ++ match t.bare with
       | .prim .null => label l
       | t => f!"{label l} : " ++ type t
 
@@ -188,8 +191,8 @@ end
 
 /-- The definition of a type with a name. -/
 def definition (t : Ty) : Format := match t with
-  | .named lean _ body _ =>
-    let content := match body () with
+  | .named lean _ _ body _ =>
+    let content := match (body ()).bare with
       | .record fs => block "record" (printer.record fs lean) true
       | .variant fs => block "variant" (printer.variant fs lean) true
       | t => printer.type t

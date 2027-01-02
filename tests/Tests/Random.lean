@@ -34,4 +34,25 @@ def anyKeys : Gen (List Nat) := do
       | _ => times keys.length (below 60)
   return keys
 
+/-! ## In tests of canisters -/
+
+/-- Random data from a generator that goes on each time. -/
+def Gen.from (generator : IO.Ref StdGen) (gen : Gen α) : BaseIO α := generator.modifyGet gen
+
+/-- How long a random test is, or something like that. The environment can give another number: `STEPS=1000 lake test -- --limit 600 "random versions"`. -/
+def setting (name : String) (usual : Nat) : IO Nat := do
+  let some text ← IO.getEnv name | return usual
+  let some number := text.toNat? | throw <| .userError s!"`{name}` has to be a number, and not {text.quote}"
+  return number
+
+/-- The seeds for the test with this number, of so many that share them. `SEEDS="5 24"` says which ones there are for all these tests, and
+`SEEDS=7` that there is only this one. -/
+def seedsFor (number tests : Nat) (usual : Nat) : IO (List Nat) := do
+  let (first, last) ← match (← IO.getEnv "SEEDS").map (·.splitOn " " |>.map (·.toNat?)) with
+    | none => pure (1, usual)
+    | some [some seed] => pure (seed, seed)
+    | some [some first, some last] => pure (first, last)
+    | some _ => throw <| .userError "`SEEDS` has to be one number, or the first and the last one, such as `SEEDS=\"5 24\"`"
+  return (List.range' first (last + 1 - first)).filter fun seed => seed % tests == number % tests
+
 end Tests

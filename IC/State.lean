@@ -29,10 +29,13 @@ variable that the new one does not have. There are two more kinds of variables f
 * `transient state x : T := …` is not saved. It gets its initial value at every upgrade.
 * `former state x : T` was a variable of an earlier version. The new version can read it with
   `x.get?`, in a `@[post_upgrade]` hook, and does not save it again. Without a type, as in
-  `former state x`, its value is dropped.
+  `former state x`, its value is dropped. `former "name" state x` is for one with another name.
 
 Saving and reading take instructions, of which an upgrade has 300 billion, and room in the heap.
-Data that is too large for that belongs into a `Region` of stable memory.
+If the old version cannot save its variables, an upgrade can skip its `pre_upgrade` hook, but only
+to a version that drops them all.
+Data that is too large for that belongs in a `stable state` (`IC.StableMap`), which an upgrade
+leaves where it is.
 -/
 
 namespace IC
@@ -83,7 +86,8 @@ end State
 /-- A variable of an earlier version of the canister, which `former state` declares. -/
 structure FormerState (α : Type) where
   private mk ::
-  private ref : IO.Ref (Option α)
+  /-- The value, and the name under which it was saved. -/
+  private ref : IO.Ref (Option (String × α))
 
 namespace FormerState
 
@@ -93,26 +97,55 @@ instance : Nonempty (FormerState α) := ⟨⟨Classical.choice inferInstance⟩�
 def new : BaseIO (FormerState α) := return ⟨← IO.mkRef none⟩
 
 /-- The value it had, if the version before the last upgrade had the variable. -/
-def get? (x : FormerState α) : Read (Option α) := x.ref.get
+def get? (x : FormerState α) : Read (Option α) := return (← x.ref.get).map (·.2)
 
 /-- Forgets the value, which else stays in the heap until the next upgrade. -/
 def clear (x : FormerState α) : Write Unit := x.ref.set none
 
+/-- The value, with the name under which it was saved. From then on it is forgotten. -/
+def take? (x : FormerState α) : Write (Option (String × α)) := x.ref.modifyGet (·, none)
+
 end FormerState
 
 /-! ## Upgrades -/
+
+namespace Upgrade
+
+private initialize remarks : IO.Ref (Array String) ← IO.mkRef #[]
+
+/-- Something that an upgrade has to say in the log, for example what it drops. The system keeps what a message has printed also if the message fails, and
+then none of this has happened. So it waits until nothing can fail any more. -/
+def remark (line : String) : BaseIO Unit := remarks.modify (·.push line)
+
+/-- Prints the remarks, at the end of an upgrade. -/
+def printRemarks : Init Unit := do for line in ← remarks.swap #[] do System.debugPrint line
+
+end Upgrade
 
 /-- How an upgrade treats a variable. -/
 structure Persistent where
   name : String
   /-- The value to save, unless it is not saved. -/
   save : Option (BaseIO ByteArray)
+  /-- What `save` writes before the value. This depends only on the type, and can fail, or take too long. A version whose `pre_upgrade` hook were the first to
+  find that out could never be replaced. So `SavedState.note` makes it when a version begins, and one for which this fails cannot be installed. An empty one
+  counts as such a failure, if there is something to save. -/
+  header : Unit → ByteArray
   load : ByteArray → Except String (BaseIO Unit)
+  /-- Does the program say that the value of an earlier version is not needed any more? -/
+  isDropped : Bool := false
+
+/-- What a message with a value of this type has before it. The compiler makes a constant of it for each type, which is computed only once. -/
+@[noinline, specialize] def Persistent.headerFor (α : Type) [CandidType α] (_ : Unit) : ByteArray := Candid.header [CandidType.type α]
+
+/-- The value in a message, as with `encodeCandid`. -/
+@[inline] def Persistent.message [CandidType α] (a : α) : ByteArray := CandidType.encode a (headerFor α ())
 
 /-- The variable `x`, saved under `name`. It can be read whatever number of values it has. -/
 def State.persistent [CandidType α] (x : State α) (name : String) : Persistent where
   name
-  save := some do return encodeCandid (← x.ref.get)
+  save := some do return Persistent.message (← x.ref.get)
+  header := Persistent.headerFor α
   load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
     | .ok a => .ok (x.ref.set a)
     | .error e => .error (toString e)
@@ -120,17 +153,27 @@ def State.persistent [CandidType α] (x : State α) (name : String) : Persistent
 def FormerState.persistent [CandidType α] (x : FormerState α) (name : String) : Persistent where
   name
   save := none
+  header _ := .empty
   load bytes := match decodeCandid α bytes (fuel := 2 ^ 62) (strict := true) with
-    | .ok a => .ok (x.ref.set (some a))
+    | .ok a => .ok (x.ref.set (some (name, a)))
     | .error e => .error (toString e)
+
+/-- A variable of an earlier version whose value is not needed any more. -/
+def FormerState.dropped (name : String) : Persistent where
+  name
+  save := none
+  header _ := .empty
+  load _ := .ok (pure ())
+  isDropped := true
 
 /-!
 The saved state in its region of stable memory:
 
-    "icstate" and a byte: 1 when it was saved, 0 after it has been read
+    "icstate" and a byte: 1 if a version has saved its variables at its end,
+                          2 if they are those that the running one has to save
     the number of variables (8 bytes)
     for each variable: the size of its name (8 bytes) and of its value (8 bytes),
-                       the name, the value
+                       the name, the value (without bytes if it is not saved)
 -/
 namespace SavedState
 
@@ -138,17 +181,11 @@ private def magic : ByteArray := "icstate".toUTF8
 private def uint64 (n : Nat) : ByteArray := Candid.pushUInt64 n.toUInt64 .empty
 private def number (bytes : ByteArray) (i : Nat) : Nat := (8 : Nat).fold (fun j _ n => n + bytes[i + j]!.toNat * 256 ^ j) 0
 
-/-- Saves the variables, at the end of the old version. If there are none, nothing is written,
-unless an earlier version has saved some. -/
-def save (variables : List Persistent) : PreUpgrade Unit := do
+private def write (mark : UInt8) (variables : List (String × BaseIO ByteArray)) : Write Unit := do
   let region := Stable.stateRegion
-  let saved := variables.filterMap fun x => x.save.map (x.name, ·)
-  if saved.isEmpty then
-    unless ← Stable.canHaveRegions do return
-    if (← region.size) == 0 then return
-  region.write 0 (magic.push 1 ++ uint64 saved.length)
+  region.write 0 (magic.push mark ++ uint64 variables.length)
   let mut offset := 16
-  for (name, value) in saved do
+  for (name, value) in variables do
     let value ← value
     let name := name.toUTF8
     let start := uint64 name.size ++ uint64 value.size ++ name
@@ -156,8 +193,19 @@ def save (variables : List Persistent) : PreUpgrade Unit := do
     region.write (offset + start.size) value
     offset := offset + start.size + value.size
 
-private def notSaved : Init Unit :=
-  fail "the old version did not save its state, so its pre_upgrade hook must have been skipped"
+/-- Saves the variables, at the end of the old version. If there are none, `note` has said so. -/
+def save (variables : List Persistent) : PreUpgrade Unit := do
+  let saved := variables.filterMap fun x => x.save.map (x.name, ·)
+  unless saved.isEmpty do write 1 saved
+
+/-- Writes which variables this version has to save, in an installation or an upgrade, before the canister's own hooks run. If its `pre_upgrade` hook
+traps or is skipped, the next version has to notice that something is missing, and what it is. A version without variables has nothing to save, and its
+hook can be skipped. What the hook needs of the types is made here too (`Persistent.header`). -/
+def note (variables : List Persistent) : Init Unit := do
+  let saved := variables.filter (·.save.isSome)
+  for x in saved do if (x.header ()).isEmpty then fail s!"the type of the variable `{x.name}` cannot be written"
+  if !saved.isEmpty then write 2 (saved.map fun x => (x.name, pure .empty))
+  else if ← Stable.canHaveRegions then if (← Stable.stateRegion.size) != 0 then write 1 []
 
 /-- Reads the variables, at the start of the new version. -/
 private def read (variables : List Persistent) : Init Unit := do
@@ -165,29 +213,49 @@ private def read (variables : List Persistent) : Init Unit := do
   -- Where there can be no regions, variables could not be saved in the next upgrade. So this one fails
   -- already, but a canister without variables does not need any.
   if variables.all (·.save.isNone) then unless ← Stable.canHaveRegions do return
-  if (← region.size) == 0 then return ← if ← Stable.hasState then notSaved
+  Stable.claim region magic "the `state`"
+  let notSaved := "the old version did not save its state, so its `pre_upgrade` hook must have been skipped"
+  if (← region.size) == 0 then
+    -- Before versions wrote the names of their variables there, a byte of page 0 said whether they had some.
+    if (← System.stableSize) != 0 then if (← System.stableRead 8 1)[0]! == 1 then fail s!"{notSaved}. Upgrade without skipping it"
+    return
   let start ← region.read 0 16
-  if start.extract 0 7 != magic then fail "the region of the saved state has other contents"
-  if start[7]! != 1 then notSaved
+  let isSaved := start[7]! == 1
+  unless isSaved || start[7]! == 2 do
+    -- Such versions put a 0 there when they had read what the one before them had saved.
+    fail <| if start[7]! == 0 then s!"{notSaved}. Upgrade without skipping it" else
+      "the old version saved its state in a way that this version of Laconic cannot read"
   let mut offset := 16
+  let mut lost := #[]
+  let mut dropped := #[]
   for _ in [0:number start 8] do
     let sizes ← region.read offset 16
     let (nameSize, size) := (number sizes 0, number sizes 8)
     let some name := String.fromUTF8? (← region.read (offset + 16) nameSize) | fail "a saved name is not text"
     offset := offset + 16 + nameSize
-    let some x := variables.find? (·.name == name)
-      | fail s!"the old version has a variable `{name}`, and the new one does not. If it is not needed any more, declare `former state {name}`"
-    match x.load (← region.read offset size) with
-    | .ok set => set
-    | .error e => fail s!"the saved value of the variable `{name}` cannot be read: {e}"
+    let x? := variables.find? (·.name == name)
+    if !isSaved then
+      if x?.any (·.isDropped) then dropped := dropped.push name else lost := lost.push name
+    else
+      let some x := x?
+        | fail s!"the old version has a variable `{name}`, and the new one does not. If it has another name now, `former {name.quote} state old : T`, with \
+            the type T that it had, gives a `@[post_upgrade]` function its value. If it is not needed any more, declare `former {name.quote} state old`"
+      if x.isDropped then dropped := dropped.push name
+      match x.load (← region.read offset size) with
+      | .ok set => set
+      | .error e => fail s!"the saved value of the variable `{name}` cannot be read: {e}"
     offset := offset + size
-  region.write 7 ⟨#[0]⟩
-
-/-- Notes whether there is a state, in an installation or an upgrade, before the canister's own hooks run. Without this the
-next version could not know that something is missing if nothing has ever been saved. -/
-def note (variables : List Persistent) : Init Unit := do
-  let any := variables.any (·.save.isSome)
-  if any || (← Stable.hasState) then Stable.setHasState any
+  if let some name := lost[0]? then
+    let isIdentifier (name : String) : Bool := (name.splitOn ".").all fun part =>
+      part != "_" && !part.isEmpty && !part.front.isDigit && !"'!?".contains part.front && part.all fun (c : Char) => c.isAlphanum || "_'!?".contains c
+    let declarations := lost.toList.zipIdx.map fun (name, i) =>
+      if isIdentifier name then s!"`former state {name}`" else s!"`former {name.quote} state old{i + 1}`"
+    fail s!"{notSaved}. If that hook always traps, so that no version could be installed any more, one that drops all variables can: it has what is in \
+      stable memory, and nothing else. For this it has to declare {", ".intercalate declarations}. (If something else has the name now, or if it is a \
+      word of Lean, it is `former {name.quote} state old`. A clause `from state` for one of them has to go.)"
+  unless dropped.isEmpty do
+    Upgrade.remark s!"{if isSaved then "this version drops a `state` of the old one" else
+      "the old version did not save its state, and this one drops all of it"}: {", ".intercalate dropped.toList}"
 
 /-- What an upgrade does at the start of the new version. -/
 def restore (variables : List Persistent) : Init Unit := do

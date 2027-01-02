@@ -70,7 +70,9 @@ Lean's own types, to be declared as in the example above: byte strings are
 `ByteArray`, text is `String`, cycles are `Nat`. (A 128-bit argument is passed
 as its high and its low half, two `UInt64`.) The sizes and offsets of the
 `_size` and `_copy` functions are not to be seen. Laconic's `IC/System.lean` has
-the declarations of all 54.
+the declarations of all 54. Six more, such as `lasm_ic0_stable_compare_key`, are
+for search trees in stable memory. Laconic's `IC/StableMap/Memory.lean` declares
+them.
 
 A call takes three actions of the type `BaseIO Unit` or `IO Unit`:
 

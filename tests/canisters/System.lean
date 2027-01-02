@@ -110,7 +110,7 @@ where
 def regionOf : Nat → Region
   | 0 => region 0
   | 1 => region 1
-  | _ => region 253
+  | _ => region 252
 
 @[update] def writeRegion (r offset : Nat) (data : ByteArray) : Update Unit := (regionOf r).write offset data
 @[query] def readRegion (r offset size : Nat) : Query ByteArray := (regionOf r).read offset size

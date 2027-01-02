@@ -1,6 +1,6 @@
 name = "tests"
 testDriver = "laconic/testRunner"
-defaultTargets = ["Tests", "Canisters"]
+defaultTargets = ["Tests", "Proofs", "stable-tree-test", "Canisters"]
 # Shared with the library. `Tests/Import/Examples.lean` reads files of Candid there.
 packagesDir = "../.lake/packages"
 
@@ -12,7 +12,7 @@ path = ".."
 name = "Tests"
 globs = ["Tests.+"]
 # The tests of the documentation run Lake in other projects, which need these programs.
-needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
+needs = ["Canisters", "stable-tree-test", "did", "@laconic/ic", "@laconic/testProgram"]
 
 # Descriptions that the tests import.
 [[input_dir]]
@@ -26,16 +26,32 @@ filter.extension = ["did"]
 [[lean_exe]]
 name = "tests"
 root = "Tests.Main"
-needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
+needs = ["Canisters", "stable-tree-test", "did", "@laconic/ic", "@laconic/testProgram"]
 
 # `lake exe pocketic`: the tests of the client for PocketIC. They let Lake compile the canisters that they need.
 [[lean_exe]]
 name = "pocketic"
 root = "Tests.PocketIC"
-needs = ["Canisters", "did", "@laconic/ic", "@laconic/testProgram"]
+needs = ["Canisters", "stable-tree-test", "did", "@laconic/ic", "@laconic/testProgram"]
+
+# What native tests and canisters share.
+[[lean_lib]]
+name = "Shared"
+globs = ["Shared.+"]
+
+# Random tests of the search trees in stable memory, which take longer.
+[[lean_exe]]
+name = "stable-tree-test"
+root = "StableTreeTest"
+
+# What is proved about `stable state`: its search trees, loops over keys, and values of earlier versions.
+[[lean_lib]]
+name = "Proofs"
+globs = ["Proofs.+"]
 
 # The canisters that the tests use. A new one has to be in this list, since Lake compiles no others.
 [[lean_lib]]
 name = "Canisters"
 srcDir = "canisters"
-roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "CertificateClient", "Unspecialized"]
+roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "UpgradeWithout", "UpgradeNever", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "CertificateClient", "Unspecialized",
+  "Stable1", "Stable2", "StableMissing", "StableVersions", "StableOperations", "StableTrees", "StableFormat"]

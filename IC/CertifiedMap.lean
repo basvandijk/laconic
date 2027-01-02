@@ -204,7 +204,7 @@ instance : Repr (CertifiedMap κ α) := ⟨fun m _ => s!"CertifiedMap with {m.si
 
 open IC.Candid CandidType in
 instance [CandidType κ] [CandidType α] : CandidType (CertifiedMap κ α) where
-  type := .vec (entryType κ α)
+  type := mapType κ α
   encode m bs := m.foldl (fun bs k a => encode a (encode k bs)) (pushNat m.size bs)
   decode := distinct (·.size) ((vector entry (fun es (k, a) => es.add k a) (Entries.ascending (.map ∅))).map Entries.toMap)
 

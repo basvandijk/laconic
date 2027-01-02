@@ -140,7 +140,7 @@ end HashTree
 /-! ## Labels and values -/
 
 /-- A hash is a `blob` of 32 bytes. -/
-instance : CandidType Digest := .via Digest.bytes fun bytes => match Digest.ofBytes? bytes with
+instance : CandidType Digest := .via (condition := "32 bytes") Digest.bytes fun bytes => match Digest.ofBytes? bytes with
   | some digest => .ok digest
   | none => .error s!"a SHA-256 hash has 32 bytes, and not {bytes.size}"
 
