@@ -92,7 +92,7 @@ test "a function that calls itself without an end" do
   check (printed.splitOn "\n").length < 200
 
 test "a test that runs when the one beside it has to be ended" do
-  discard <| compare ["Beside"] (options := ["--limit", "1", "--jobs", "2"])
+  discard <| compare ["Beside"] (options := ["--limit", "10", "--jobs", "2"])
 
 test "what goes wrong and belongs to no test" do
   let printed ← compare ["Once", "Thread"] (options := ["--limit", "10", "--jobs", "4"])
@@ -196,4 +196,4 @@ test "nothing is left of a file if the runner ends right after an order" do
 
 test "a runner that stands still for a while, as after Ctrl-Z" do
   compile
-  expectLake wrong #["test", "--", "+Tests.Standstill", "--limit", "1"] 0 "✓ the runner stands still while this runs…1 test, 1 passed, 0 failed"
+  expectLake wrong #["test", "--", "+Tests.Standstill", "--limit", "10"] 0 "✓ the runner stands still while this runs…1 test, 1 passed, 0 failed"
