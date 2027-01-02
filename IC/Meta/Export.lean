@@ -410,7 +410,7 @@ private def authorsName (env : Environment) : Name → Name
   | name@(.str outer part) => if part.startsWith "_" && env.contains outer then authorsName env outer else privateToUserName name
   | name => privateToUserName name.eraseMacroScopes
 
-/-- A web page of the canister, for messages. -/
+/-- A web page of the canister, for messages. The library has a certified variable for the proofs of all pages. -/
 private def page? (env : Environment) : Option Name := (Http.Internal.pageEntries.getState env)[0]?.map (·.function)
 
 private def shown (e : Entry) : String := toString (privateToUserName e.function)
@@ -488,11 +488,16 @@ private def certifier (env : Environment) : CommandElabM Certifier := do
       throwError "the certified variables {shownBoth env other name} have the same label, \"{label}\". `certified \"other\" state` gives one of them another"
     names := names.insert label name
   let code? := userOf? [``setCertifiedData, ``System.certifiedDataSet] env
+  if let some page := page? env then
+    for label in ["http_expr", "http_assets"] do if let some name := names[label]? then
+      throwError "the certified variable `{authorsName env name}` has the label \"{label}\", under which gateways look for the proofs of web pages, such as `{authorsName env page}`. `certified \"other\" state` gives it another"
+    if let some name := code? then
+      throwError "`{authorsName env name}` sets the certified data, which has the proofs of the web pages, such as `{authorsName env page}`: one would undo what the other does. Use `certified state` instead"
   if let (some (_, x), some name) := (variables[0]?, code?) then
     throwError "`{authorsName env name}` sets the certified data, which belongs to the certified variables, such as `{authorsName env x}`: one would undo what the other does"
   if let (some name, some other) := (userOf? [``System.certifiedDataSet] env, userOf? [``setCertifiedData] env) then
     throwError "`{authorsName env name}` calls `System.certifiedDataSet`, and `{authorsName env other}` calls `setCertifiedData`. In a `finally` after a trap, `setCertifiedData` takes effect a moment later, and would then undo what `System.certifiedDataSet` has set since. Use `setCertifiedData` for both"
-  return if !variables.isEmpty then .variables else if code?.isSome then .code else .nothing
+  return if !variables.isEmpty || (page? env).isSome then .variables else if code?.isSome then .code else .nothing
 
 /-- Checks that who knows the interface in the file can call the canister. -/
 private def checkImplements (interface : Interface) (path : TSyntax `str) : CommandElabM Unit := do
@@ -538,10 +543,10 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   unless pages.isEmpty do Http.Internal.checkLinks pages ((definitions env).map fun info => (authorsName env info.name, info))
   let certifier ← certifier env
   -- What needs the library's timers, if anything does. What is certified in a `finally` after a trap needs one too.
-  let user? := (StateCommand.certifiedStates.getState env)[0]?.map (·.2) <|> (all.find? (·.what matches .inr (.every _))).map (·.function) <|>
+  let user? := (StateCommand.certifiedStates.getState env)[0]?.map (·.2) <|> page? env <|> (all.find? (·.what matches .inr (.every _))).map (·.function) <|>
     userOf? [``setTimer, ``setInterval, ``setCertifiedData] env
   if let some user := user? then
-    let needed := s!"the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]` or certified data needs it (see `{authorsName env user}`). Use `setTimer` instead, which takes a delay, not a time"
+    let needed := s!"the system has one timer for a canister, and here `setTimer`, `setInterval`, `@[every]`, certified data or a web page needs it (see `{authorsName env user}`). Use `setTimer` instead, which takes a delay, not a time"
     if let some e := all.find? (·.isHook .globalTimer) then throwError "`{shown e}` cannot be the canister's `@[global_timer]`: {needed}"
     if let some name := userOf? [``System.globalTimerSet] env then throwError "`{authorsName env name}` cannot call `System.globalTimerSet`: {needed}"
   checkEntries all
@@ -590,7 +595,7 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   let startAgain : Array Term := if structures.isEmpty then #[mkCIdent ``Stable.startWithout] else start
   let note ← if persistent.isEmpty then pure #[] else pure #[← `(IC.SavedState.note [$persistent,*])]
   sequence .init (note ++ start ++ certify) intervals
-  sequence .preUpgrade #[] #[← `(IC.SavedState.save [$persistent,*])]
+  sequence .preUpgrade (if pages.isEmpty then #[] else #[mkCIdent ``Http.Internal.stop]) #[← `(IC.SavedState.save [$persistent,*])]
   sequence .postUpgrade (#[← `(IC.SavedState.restore [$persistent,*])] ++ startAgain ++ certify ++ forget)
     (finish ++ intervals ++ #[mkCIdent ``Upgrade.printRemarks])
   sequence .heartbeat #[] #[]
@@ -603,7 +608,9 @@ syntax (name := export_canister) "export_canister" (&" implements " str,+)? : co
   let did ← didText interface
   elabCommand (← `(/-- The canister's metadata. -/
     @[export $(mkIdent `lasm_ic_metadata)] def $(mkIdent `_root_.IC.Exported.metadata) : BaseIO (Array (String × ByteArray)) :=
-      return #[("icp:public candid:service", String.toUTF8 $(quote did))]))
+      return #[("icp:public candid:service", String.toUTF8 $(quote did))] ++
+        -- Gateways take no proofs of an older kind for this canister.
+        if $(quote (!pages.isEmpty)) then #[("icp:public supported_certificate_versions", String.toUTF8 "2")] else #[]))
   elabCommand (← `(/-- What a canister does at its start is in `@[canister_init]`. -/
     def $(mkIdent `_root_.main) : IO Unit := pure ()))
 

@@ -312,7 +312,7 @@ transient state visits : Nat := 0
 ```
 
 If a variable is a map, `scores.get? player` reads one entry, and `scores.insert player 5` and `scores.erase player`
-change one.
+change one. [Web pages](#fast-pages) that show other entries then stay as they are.
 
 The type of a variable needs a `CandidType` instance, since an upgrade saves the variable as a Candid value
 and reads it again. A `transient state` does not.
@@ -890,13 +890,14 @@ of a variable that has a new name, and gives a variable the label that a standar
 | `value_range` | | `names.range first last` |
 | `merge_hash_trees` | `reveals(paths)` | several of these in one `certified do` |
 | `data_certificate()`, and your own record | `getCertificate`, `encodeWitness`, and your own record | `certified`, or `certified?` for your own record |
+| `ic-http-certification`, `ic-asset-certification` | | happens by itself for [web pages](#fast-pages) |
 
 Here the path begins with the name of the variable. If clients look for a key at the root of the tree, as
 those of the official examples do, a canister can also do it as in Rust: with a `CertifiedMap` in an ordinary
 `state`, and `setCertifiedData (← names.get).rootHash` in a `@[canister_init, post_upgrade]` function that is
 called after each change too. A query gets its proof from `dataCertificate?` and `(names.witness key).toCbor`,
 and `HashTree.ofList` joins several trees. [CertifiedByHand.lean](../tests/canisters/CertifiedByHand.lean) is
-such a canister. It cannot have a `certified state` as well. If its `finally` changes the map after a trap,
+such a canister. It cannot have a `certified state` or web pages as well. If its `finally` changes the map after a trap,
 the proofs do not fit until that is certified, a moment later.
 
 ## Web pages
@@ -940,9 +941,8 @@ have them as methods of its own, but not both kinds together.
 if a variable does. Functions that help such a page have the type `View` too, and other code can use them as well. What
 reads a variable, such as `entries.get`, is `View` code.
 
-Each visit is an update call, which takes a second or two. Queries are faster, but one node answers them, so
-gateways want a proof with the answer. It is made of the same parts as that of [other answers](#certified-answers), but
-has to be in a header and cover the whole answer. This library does not make any yet.
+Pages of the first two types come from queries, which are [fast](#fast-pages). Those of the third come from update calls, which
+take a second or two.
 
 ### Addresses
 
@@ -1036,8 +1036,49 @@ Browsers and gateways can keep a page for a while. So if a page depends on more 
 Lake notices that `logo.png` has changed if `lakefile.toml` declares it, as with [the interface of another
 canister](#calling-other-canisters). Otherwise the canister keeps the old picture until its file is compiled again.
 
-An answer has at most 2 MiB, with its headers. A site with many files is better in DFINITY's asset canister, which also
-compresses them.
+An answer has at most 2 MiB, with its headers, or 3 MiB if the page has the type `Response` and no parameters. A site with many
+files is better in DFINITY's asset canister, which also compresses them.
+
+### Fast pages
+
+One node answers a query, so gateways want a proof with the answer. It has the same parts as that of [other
+answers](#certified-answers), but there is nothing to write for it: the library makes proofs for all pages of the types
+`Response` and `View Response`. A message that changes a variable takes the proof away from each page that shows it, and until
+such a page has the next one, its visitors get it from an update call.
+
+| A page | gets a proof |
+| --- | --- |
+| without parameters | right after an installation, an upgrade or a change of what it shows |
+| to which a form leads, with an address that begins with `/` | right after the form |
+| of another kind, such as `/users/Ada` | when somebody asks for it. This visitor waits for the update call, and those who come later do not |
+
+A page for `/docs/*` is one without parameters only if no page with a parameter can answer there, such as `/docs/{name}` or
+`/{name}`. Otherwise each address below `/docs` gets a proof of its own, when somebody asks for it.
+
+- **What a page shows** is what its code has read. If it reads a whole map, as in `(← profiles.get).toArray`, each change of
+  the map counts. If it reads an entry, as in `← profiles.get? name`, only a change of this entry does, or one of the whole
+  map, such as `profiles.modify (·.erase name)`. The keys have to be texts, numbers or principals for that, or those of a
+  `StableMap`. In a map with other keys an entry counts as the whole map, unless their type has the instances `Hashable` and
+  `Std.LawfulEqOrd` (`LawfulBEq` for a `Std.HashMap`). A part of a stable map, such as `notes.under user`, counts as the whole
+  map too, and so do `size`, `minEntry?` and `maxEntry?`.
+- **No page can stop a method.** Pages are made again in a message of their own, which comes right after the one with the
+  change. If the code of a page fails, its visitors get the status 503 and the message of the error. The change stays, and the
+  other pages get their proofs. But if you lower the setting `wasm_memory_limit`, leave room for your pages: the system does not
+  stop this message at the limit, and refuses all later ones.
+- **A change costs more, and a visit of a page with a proof nothing.** A new entry in the guestbook costs about 22 million
+  cycles, instead of 8 million if no page shows it. Changes in the same round share this. If a change takes the proofs of many
+  other pages away, each can cost half a million more. A visit that takes an update call costs 10 to 12 million, also if there is
+  nothing at the address.
+- **Some pages are never fast**: those whose code takes more than 3 billion instructions, those whose path has more than 32
+  parts, and those where the path, or what comes after the `?`, has more than 1,024 bytes. And after a change, a page without
+  parameters waits for a visitor as well if its code takes more than 100 million instructions, or if other pages have taken a
+  billion just before it.
+
+The canister never has a proof of an old page. But a query asks one node, and that can be a moment behind the others. So after a
+form, a browser can show the old page until it is loaded again. And a dishonest node can show one that is up to five minutes
+old, as with all [certified answers](#certified-answers).
+
+In a [test](#tests), `(← browser.get "/").header? "ic-certificate"` is there if the page came with a proof.
 
 ### HTML
 
@@ -1136,7 +1177,7 @@ the heap. (In Motoko the word `stable` once said that a variable survives upgrad
 | is in an upgrade | copied | left where it is |
 | costs a message that looks up one of 100,000 accounts | 1.1 million instructions | 0.2 million |
 | costs a loop through all of them, for each | 1,900 instructions | 11,000 |
-| can be [certified](#certified-answers) | yes | no |
+| can be [certified](#certified-answers) | yes | no, but [web pages](#fast-pages) that show it are |
 | can have proofs about | the whole value | each entry |
 
 So large maps of which a message needs a few entries belong in `stable state`. What is small, or mostly read as
@@ -1785,7 +1826,10 @@ lake test
   parameters, and a tuple as many values. With more, the network can refuse the module, because one of its
   functions is too complex.
 - A small canister takes 0.6 MiB (0.16 compressed), and a ledger 0.9 MiB (0.22). Most of the first is Lean's
-  runtime. The first `stable state` adds 0.6 MiB (0.13), and others little.
+  runtime. The first `stable state` adds 0.6 MiB (0.13), the first [web page](#web-pages) 0.5 MiB (0.12), and others little.
+- At most 50,000 web pages have a proof at a time, and their code has read at most 1,000,000 variables and entries. If more are
+  asked for, all begin again without a proof, except those of the type `Response` without parameters. Each takes 1 to 2 KB of the
+  heap, and up to 12 KB if strangers choose the longest addresses.
 - An `Array` or `HashMap` in the state is changed in place if nobody else refers to it: `x.modify (·.push a)`
   does that, while `let a ← x.get; x.set (a.push b)` copies all of it.
 - A `ByteArray` or `String` of 200 bytes or more takes 1 to 1.4 times its size in the heap. One that was put
@@ -1815,6 +1859,8 @@ lake test
 - *A browser shows the status 503 instead of a page.* The code of the page has failed. The gateway shows the message of the
   error. It is in the canister's log as well, unless the code has taken too many instructions, or more memory than
   `wasm_memory_limit` allows.
+- *A page takes a second or two at each visit.* It has the type `Update Response`, or something that it reads changes all the
+  time, or its code takes too much work (see [Fast pages](#fast-pages)).
 - *An upgrade fails with a message about a variable or a `stable state`.* Then the canister still has its old
   version and all its data. The message says what to do; see [State and upgrades](#state-and-upgrades), also if the old
   version cannot save its variables, and [When a type changes](#when-a-type-changes).

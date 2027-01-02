@@ -14,6 +14,7 @@ import Tests.Places
 import Tests.Responses
 import Tests.Stored
 import Tests.Types
+import Tests.Views
 
 private def ecdsa {p : Nat} [IC.Curve (IC.Curve.Residue p)] (c : Tests.Ecdsa.Ecdsa p) (seed rounds : Nat) : IO Unit := do
   Tests.Ecdsa.damagedSignature c
@@ -87,6 +88,7 @@ def main (args : List String) : IO UInt32 := do
       Tests.Basics.repeatedly "fields" seed rounds Tests.Pages.fields
       Tests.Basics.repeatedly "routes" seed (5 * rounds) Tests.Pages.routes; return ""),
     ("proofs of web pages", do Tests.Responses.examples; Tests.Basics.repeatedly "trees" seed (rounds / 2) Tests.Places.trees; return ""),
+    ("who has read a variable", do Tests.Views.watches seed (10 * rounds); return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("stable keys", do Tests.Keys.run seed rounds; return ""),
     ("stable keys of an earlier version", do

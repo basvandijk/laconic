@@ -47,26 +47,28 @@ namespace IC
 structure State (α : Type) where
   private mk ::
   private ref : IO.Ref α
+  /-- The pages that have to be made again if this changes. -/
+  private readers : View.Watch.Readers
 
 namespace State
 
-instance [Nonempty α] : Nonempty (State α) := ⟨⟨Classical.choice inferInstance⟩⟩
+instance [Nonempty α] : Nonempty (State α) := ⟨⟨Classical.choice inferInstance, Classical.choice inferInstance⟩⟩
 
 /-- Use the command `state` instead: only what it declares is saved in an upgrade. -/
-def new (initial : α) : BaseIO (State α) := return ⟨← IO.mkRef initial⟩
+def new (initial : α) : BaseIO (State α) := return ⟨← IO.mkRef initial, ← View.Watch.Readers.new⟩
 
 /-- The value. -/
-@[inline] def get (x : State α) : View α := View.Internal.ofRead x.ref.get
+@[inline] def get (x : State α) : View α := x.readers.read x.ref.get
 
 /-- Replaces the value. -/
-@[inline] def set (x : State α) (a : α) : Write Unit := x.ref.set a
+@[inline] def set (x : State α) (a : α) : Write Unit := do x.ref.set a; x.readers.changed
 
 /-- Applies `f` to the value. An array or a hash map that nobody else refers to is changed in
 place. -/
-@[inline] def modify (x : State α) (f : α → α) : Write Unit := x.ref.modify f
+@[inline] def modify (x : State α) (f : α → α) : Write Unit := do x.ref.modify f; x.readers.changed
 
 /-- Applies `f` to the value, which gives a result as well. -/
-@[inline] def modifyGet (x : State α) (f : α → β × α) : Write β := x.ref.modifyGet f
+@[inline] def modifyGet (x : State α) (f : α → β × α) : Write β := do let b ← x.ref.modifyGet f; x.readers.changed; return b
 
 /-- Runs a transition of the state that may fail, and keeps the new value only if it does not.
 With this, the logic of a canister can be ordinary Lean functions, to test and to prove
@@ -79,7 +81,7 @@ As the old value may be needed again, changing an array or a hash map copies it.
 `Std.TreeMap`, share what has not changed. -/
 def run (x : State σ) (transition : StateT σ (Except ε) α) : Write (Except ε α) := do
   match transition (← x.ref.get) with
-  | .ok (a, new) => x.ref.set new; return .ok a
+  | .ok (a, new) => x.set new; return .ok a
   | .error e => return .error e
 
 /-- A map in a variable, whose entries can be read and changed one by one. -/
@@ -87,17 +89,23 @@ class Entries (μ : Type) (κ β : outParam Type) where
   get? : μ → κ → Option β
   insert : μ → κ → β → μ
   erase : μ → κ → μ
+  /-- Keys that are equal in the map have the same hash. `none` if nobody knows here which keys are equal: then an entry counts as the whole map. So a
+  type of keys may have an instance of `Hashable` in one file and not in another, but it must not have two different ones. -/
+  hash? : Option (κ → UInt64)
 
-instance {cmp : κ → κ → Ordering} : Entries (Std.TreeMap κ β cmp) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·)⟩
-instance [BEq κ] [Hashable κ] : Entries (Std.HashMap κ β) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·)⟩
+instance [Ord κ] [Std.LawfulEqOrd κ] [Hashable κ] : Entries (Std.TreeMap κ β) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·), some hash⟩
+instance [BEq κ] [LawfulBEq κ] [Hashable κ] : Entries (Std.HashMap κ β) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·), some hash⟩
+/-- For other types nobody knows here which keys are equal, so a change of one entry counts as a change of all. -/
+instance (priority := low) {cmp : κ → κ → Ordering} : Entries (Std.TreeMap κ β cmp) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·), none⟩
+instance (priority := low) [BEq κ] [Hashable κ] : Entries (Std.HashMap κ β) κ β := ⟨(·.get? ·), (·.insert), (·.erase ·), none⟩
 
 section
 variable [Entries μ κ β]
 
-/-- What the map has at a key. -/
-@[inline] def get? (x : State μ) (key : κ) : View (Option β) := return Entries.get? (← x.get) key
-@[inline] def insert (x : State μ) (key : κ) (value : β) : Write Unit := x.modify (Entries.insert · key value)
-@[inline] def erase (x : State μ) (key : κ) : Write Unit := x.modify (Entries.erase · key)
+/-- What the map has at a key. A page that reads only this keeps its proof when another entry changes. -/
+@[inline] def get? (x : State μ) (key : κ) : View (Option β) := x.readers.readEntry (Entries.hash? μ) key do return Entries.get? (← x.ref.get) key
+@[inline] def insert (x : State μ) (key : κ) (value : β) : Write Unit := do x.ref.modify (Entries.insert · key value); x.readers.changedEntry (Entries.hash? μ) key
+@[inline] def erase (x : State μ) (key : κ) : Write Unit := do x.ref.modify (Entries.erase · key); x.readers.changedEntry (Entries.hash? μ) key
 
 end
 end State
@@ -160,7 +168,8 @@ structure Persistent where
 /-- The value in a message, as with `encodeCandid`. -/
 @[inline] def Persistent.message [CandidType α] (a : α) : ByteArray := CandidType.encode a (headerFor α ())
 
-/-- The variable `x`, saved under `name`. It can be read whatever number of values it has. -/
+/-- The variable `x`, saved under `name`. It can be read whatever number of values it has. This is for upgrades only: web pages that show the variable do not
+learn that `load` changes it. -/
 def State.persistent [CandidType α] (x : State α) (name : String) : Persistent where
   name
   save := some do return Persistent.message (← x.ref.get)

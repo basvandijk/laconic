@@ -128,6 +128,8 @@ structure Route where
   fields : List String := []
   /-- Does it take the whole request, and so perhaps also its body? -/
   takesRequest : Bool := false
+  /-- Is its code a `Code.page`? To see that in `code` would run what the author has written for the types of the arguments. -/
+  isPage : Bool := false
   code : (String → Option String) → Request → Except (String × String) Code
 
 /-- What a canister answers. The routes for all paths below another one come last, and the longest of them first, as it is the nearest. -/
@@ -168,7 +170,7 @@ def nothing : Response := .text "There is no such page.\n" (status := 404)
 
 def of (routes : List Route) : Routes :=
   let hasRest := routes.any fun r => r.method == "GET" && r.path == [.rest]
-  let forNothing : Route := { function := "IC.Http", method := "GET", path := [.rest], code := fun _ _ => .ok (.page true (return some nothing)) }
+  let forNothing : Route := { function := "IC.Http", method := "GET", path := [.rest], isPage := true, code := fun _ _ => .ok (.page true (return some nothing)) }
   let (below, exactly) := (if hasRest then routes else routes ++ [forNothing]).partition (·.isRest)
   -- `/users/me` comes before `/users/{name}`.
   { routes := (exactly.mergeSort fun a b => rank a ≤ rank b) ++ below.mergeSort fun a b =>

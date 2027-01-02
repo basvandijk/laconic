@@ -35,7 +35,7 @@ type Reply = record {
 };
 service : {
   // The method `http_request`.
-  http_request : (Request) -> (Reply) query;
+  http_request : (request : Request) -> (Reply) query;
   // The method `http_request_update`.
   http_request_update : (request : Request) -> (Reply);
 } -/

@@ -227,4 +227,11 @@ set_option linter.pages false in
 #guard_msgs in
 export_canister
 
+-- A gateway reads the second one, and then takes no proofs of an older kind.
+/-- info: [icp:public candid:service, icp:public supported_certificate_versions], ends with 2 -/
+#guard_msgs in
+#eval show IO Unit from do
+  let all ← IC.Exported.metadata
+  IO.println s!"{all.toList.map (·.1)}, ends with {(String.fromUTF8? all.back!.2).getD ""}"
+
 end Tests.PagesLinks

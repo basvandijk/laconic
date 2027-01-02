@@ -43,11 +43,13 @@ structure StableMap (κ α : Type) [StableKey κ] [CandidType α] where
   private mk ::
   /-- The first page of its tree, and how its values are read. -/
   private place : IO.Ref (Option (Nat × Candid.Stored α))
+  /-- The web pages that have read it. -/
+  private readers : View.Watch.Readers
 
 namespace StableMap
 variable [StableKey κ] [CandidType α]
 
-instance : Nonempty (StableMap κ α) := ⟨⟨Classical.choice inferInstance⟩⟩
+instance : Nonempty (StableMap κ α) := ⟨⟨Classical.choice inferInstance, Classical.choice inferInstance⟩⟩
 
 @[noinline] private def notThere : Write Unit :=
   fail "this `stable state` is not there, so nothing can be written to it: a `former stable state` is there only during the upgrade from a version that had it, \
@@ -69,7 +71,7 @@ private def keyOf (stored : Candid.Stored α) (bytes : ByteArray) : Read κ := m
   | none => unreadable stored "key that cannot be read"
 
 /-- The number of entries. This is known, and not counted. -/
-def size (m : StableMap κ α) : View Nat := View.Internal.ofRead do
+def size (m : StableMap κ α) : View Nat := m.readers.read do
   let some (root, _) ← m.place.get | return 0
   treeSize root
 
@@ -77,15 +79,19 @@ def size (m : StableMap κ α) : View Nat := View.Internal.ofRead do
 def isEmpty (m : StableMap κ α) : View Bool := return (← m.size) == 0
 
 /-- Is there an entry with this key? -/
-def contains (m : StableMap κ α) (k : κ) : View Bool := View.Internal.ofRead do
-  let some (root, _) ← m.place.get | return false
-  treeContains root (StableKey.toBytes k)
+def contains (m : StableMap κ α) (k : κ) : View Bool :=
+  let key := StableKey.toBytes k
+  m.readers.readEntry (some hash) key do
+    let some (root, _) ← m.place.get | return false
+    treeContains root key
 
 /-- The value that belongs to a key, if there is one. -/
-def get? (m : StableMap κ α) (k : κ) : View (Option α) := View.Internal.ofRead do
-  let some (root, stored) ← m.place.get | return none
-  let some bytes ← treeGet? root (StableKey.toBytes k) | return none
-  return some (← valueOf stored bytes)
+def get? (m : StableMap κ α) (k : κ) : View (Option α) :=
+  let key := StableKey.toBytes k
+  m.readers.readEntry (some hash) key do
+    let some (root, stored) ← m.place.get | return none
+    let some bytes ← treeGet? root key | return none
+    return some (← valueOf stored bytes)
 
 /-- The value that belongs to a key, or `default` if there is none. -/
 def getD (m : StableMap κ α) (k : κ) (default : α) : View α := return (← m.get? k).getD default
@@ -104,12 +110,15 @@ def insert (m : StableMap κ α) (k : κ) (a : α) : Write Unit := do
   if stored.isFirst then
     noteFirst stored.name
     m.place.set (some (root, { stored with isFirst := false }))
-  put root (StableKey.toBytes k) bytes
+  let key := StableKey.toBytes k
+  put root key bytes
+  m.readers.changedEntry (some hash) key
 
 /-- Removes the entry with this key, if there is one. -/
 def erase (m : StableMap κ α) (k : κ) : Write Unit := do
   let some (root, _) ← m.place.get | return
-  discard <| treeErase root (StableKey.toBytes k)
+  let key := StableKey.toBytes k
+  if ← treeErase root key then m.readers.changedEntry (some hash) key
 
 /-- Changes the value that belongs to a key, if there is one. This can fail as `insert` can. -/
 def modify (m : StableMap κ α) (k : κ) (f : α → α) : Write Unit := do
@@ -126,6 +135,7 @@ def alter (m : StableMap κ α) (k : κ) (f : Option α → Option α) : Write U
 def clear (m : StableMap κ α) : Write Unit := do
   let some (root, _) ← m.place.get | return
   treeClear root
+  m.readers.changed
 
 /-! ## Parts of a map -/
 
@@ -215,7 +225,7 @@ variable [Monad μ] [MonadLiftT View μ] [ForIn μ Lean.Loop Unit]
 /-- A loop over the entries of a part, or over what `what` makes of them. -/
 @[inline] private def Slice.loop (s : Slice κ α) (keysOnly : Bool) (what : Candid.Stored α → Cursor → Read γ) (init : β)
     (f : γ → β → μ (ForInStep β)) : μ β := do
-  let read {δ : Type} (x : Read δ) : View δ := View.Internal.ofRead x
+  let read {δ : Type} (x : Read δ) : View δ := s.whole.readers.read x
   let some (root, stored) ← read s.whole.place.get | return init
   let (range, cursor) ← read (s.begin root keysOnly)
   let (_, b) ← forIn Lean.Loop.mk (cursor, init) fun _ (cursor, b) => do
@@ -268,7 +278,7 @@ private def eraseFrom (range : Range) (cursor : Cursor) : Write Unit := do
     if !cursor.isEntry then break
     discard <| treeErase range.root cursor.key
 
-private def Slice.collect (s : Slice κ α) (keysOnly : Bool) (limit : Option Nat) (read : Candid.Stored α → Cursor → Read β) : View (Array β) := View.Internal.ofRead do
+private def Slice.collect (s : Slice κ α) (keysOnly : Bool) (limit : Option Nat) (read : Candid.Stored α → Cursor → Read β) : View (Array β) := s.whole.readers.read do
   let some (root, stored) ← s.whole.place.get | return #[]
   let (range, cursor) ← s.begin root keysOnly
   collectFrom range cursor limit (read stored)
@@ -288,7 +298,7 @@ def first? (s : Keys κ α) : View (Option κ) := return (← s.take 1)[0]?
 def reverse (s : Keys κ α) : Keys κ α := ⟨s.part.reverse⟩
 
 /-- How many keys the part has. They are counted. -/
-def count (s : Keys κ α) : View Nat := View.Internal.ofRead do
+def count (s : Keys κ α) : View Nat := s.part.whole.readers.read do
   let some (root, _) ← s.part.whole.place.get | return 0
   let (range, cursor) ← s.part.begin root true
   countFrom range cursor
@@ -323,6 +333,7 @@ def clear (s : Slice κ α) : Write Unit := do
   let some (root, _) ← s.whole.place.get | return
   let (range, cursor) ← s.begin root true
   eraseFrom range cursor
+  s.whole.readers.changed
 
 end Slice
 
@@ -347,7 +358,7 @@ def attach (m : StableMap κ α) (kind : Kind) (name : String) (former : List (C
   return entry
 
 instance : Stable.Container (StableMap κ α) α where
-  new := return ⟨← IO.mkRef none⟩
+  new := return ⟨← IO.mkRef none, ← View.Watch.Readers.new⟩
   key := StableKey.format κ
   attach m := m.attach .map
   isEmpty := isEmpty

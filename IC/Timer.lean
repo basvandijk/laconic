@@ -27,6 +27,10 @@ structure Timer where
   private interval? : Option Duration
   /-- It has begun, and is not finished. -/
   private busy : IO.Ref Bool
+  /-- What to do when its code has trapped. No calls are possible then. -/
+  private afterTrap : Write Unit := pure ()
+  /-- It is given up if the system's timer cannot begin it at once. -/
+  private optional : Bool := false
 
 /-! ## The queue -/
 
@@ -120,9 +124,9 @@ canister to itself, for a method that it does not have, so there is nothing that
 
 private def methodName := "laconic timer"
 
-/-- Begins the timer's turn. `false` if that is not possible now. -/
-private def begin (timer : Timer) : BaseIO Bool := do
-  if (← System.costCall methodName.utf8ByteSize.toUInt64 0) > (← System.canisterLiquidCycleBalance) then return false
+/-- Begins the timer's turn, if there are cycles for so many calls. `false` if that is not possible now. -/
+private def begin (timer : Timer) (calls : Nat := 1) : BaseIO Bool := do
+  if calls * (← System.costCall methodName.utf8ByteSize.toUInt64 0) > (← System.canisterLiquidCycleBalance) then return false
   let over : BaseIO Unit := timer.busy.set false
   let forget : BaseIO Unit := if timer.interval?.isNone then timer.code.set none else pure ()
   let run : BaseIO Unit := do
@@ -130,10 +134,22 @@ private def begin (timer : Timer) : BaseIO Bool := do
     let some code ← timer.code.get | over
     forget
     AsyncM.runAlone (c := .task) (tryFinally code over)
-  System.callNew (← System.canisterSelf) methodName run run (onCleanup := do forget; over)
+  System.callNew (← System.canisterSelf) methodName run run (onCleanup := do forget; over; AsyncM.runAlone (c := .task) timer.afterTrap)
   if (← System.callPerform) != 0 then return false
   timer.busy.set true
   return true
+
+/-- Runs `x` as soon as this message execution is over, in one of its own, like `setTimer 0`, and `afterTrap` if its first part traps. With `now` it does not
+wait for the system's timer, so it is mostly done in the same round. An installation or an upgrade cannot do that, since the system allows no calls there.
+If that is not possible either, without cycles or with too many calls open, `x` does not run at all. -/
+def Internal.start (x : Async Unit) (afterTrap : Write Unit) (now : Bool) : Write Timer := do
+  let timer := { code := ← IO.mkRef (some x), interval? := none, busy := ← IO.mkRef false, afterTrap, optional := true }
+  -- After a trap no call is possible, and while this one is open, the system sets cycles aside that the method may need for calls of its own. Then the
+  -- system's timer has to do.
+  unless ← (pure (now && !(← Task.isCleaningUp)) <&&> timer.begin (calls := 10)) do
+    add (← time) timer
+    awaitTurn
+  return timer
 
 /-- Takes at most `n` of the turns that have come by `now`, the first ones first. The result is
 when to try again, if that is not at the time of the next turn. -/
@@ -144,8 +160,9 @@ private def takeTurns (now : Time) : Nat → BaseIO (Option Time)
     if turn.time > now then return none
     let timer := turn.timer
     if (← timer.code.get).isSome then
-      -- Without cycles, or with too many calls open, it has to wait.
-      unless ← (pure (← timer.busy.get) <||> timer.begin) do return some (now + seconds 10)
+      -- Without cycles, or with too many calls open, it has to wait. Each try costs 6 million cycles, too much for one that is not needed.
+      unless ← (pure (← timer.busy.get) <||> timer.begin) do
+        if timer.optional then timer.code.set none else return some (now + seconds 10)
       if let some interval := timer.interval? then
         queue.set (left.merge right, number)
         add (turn.time + ((now - turn.time) / interval + 1) * interval) timer

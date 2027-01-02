@@ -54,4 +54,4 @@ globs = ["Proofs.+"]
 name = "Canisters"
 srcDir = "canisters"
 roots = ["Timers", "Management", "Calls", "Types", "System", "Upgrade1", "Upgrade2", "UpgradeWrong", "UpgradeLoss", "UpgradeOrder", "UpgradeMissing", "UpgradeWithout", "UpgradeNever", "GlobalTimer", "OwnMemory", "Loops", "LargeHeap", "ManyFields", "Certified", "NotCertified", "CertifiedByHand", "CertifiedTrap", "CertifiedOnly", "CertificateClient", "Unspecialized",
-  "Stable1", "Stable2", "StableMissing", "StableVersions", "StableOperations", "StableTrees", "StableFormat", "Pages"]
+  "Stable1", "Stable2", "StableMissing", "StableVersions", "StableOperations", "StableTrees", "StableFormat", "Pages", "PagesChange", "PagesAgain", "PagesLarge", "PagesTooLarge"]

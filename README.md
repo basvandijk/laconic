@@ -48,7 +48,8 @@ its Candid interface, `main.did`.
 - **Queries can prove their answers.** `certified state` keeps a hash tree of a variable, and `certified`
   answers with a proof that clients can check. No change stays uncertified because somebody forgot it.
 - **Web pages are functions.** `@[get "/users/{name}"]` makes a page of a function, and its parameter comes from the
-  address. In `html!"<h1>{name}</h1>"` a name stays a name, also if somebody is called `<script>`.
+  address. In `html!"<h1>{name}</h1>"` a name stays a name, also if somebody is called `<script>`. Pages come from
+  queries, with a proof. The library makes it, and takes it away when something changes that the page shows.
 - **Tests are in Lean too.** In a test, methods are functions: `check (← counter.add 5) == 5`. `lake test` runs
   each on a small Internet Computer of its own, where a day is over when the test says so.
 - **Nothing is left out.** All of the System API, the management canister with threshold signatures and HTTP
