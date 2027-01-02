@@ -15,6 +15,9 @@ The agent for Rust, https://github.com/dfinity/agent-rs
 ic-certification, https://github.com/dfinity/response-verification
   Licensed under the Apache License, Version 2.0.
   Its tests have the shapes of some hash trees in Tests/HashTree.lean.
+  Tests/responses/responses.rs calls ic-certification, ic-http-certification,
+  ic-representation-independent-hash and ic-response-verification, which are
+  from there too. What they say is in examples.txt next to it.
 
 ic-verify-bls-signature, https://github.com/dfinity/verify-bls-signatures
   Licensed under the Apache License, Version 2.0.

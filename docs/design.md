@@ -48,7 +48,7 @@ How Laconic works inside, and why it is made this way. [The guide](guide.md) say
 | [IC.Secp256k1](../IC/Secp256k1.lean), [IC.Secp256r1](../IC/Secp256r1.lean), [IC.Ed25519](../IC/Ed25519.lean) | check the signatures that canisters make with threshold keys. `import IC` does not contain them either |
 | [IC.Curve](../IC/Curve) | the arithmetic for all of these signatures |
 | [IC.View](../IC/View.lean) | the type of code that reads variables and nothing else |
-| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text, requests, and which function answers them |
+| [IC.Http](../IC/Http) | web pages: HTML and addresses in which each text stays a text, requests, which function answers them, and the hash tree of the pages |
 | [IC.Candid](../IC/Candid) | `CandidType`, messages, the text of `.did` files |
 | [IC.Import](../IC/Import.lean) | Lean code for a `.did` file |
 | [IC.Management](../IC/Management.lean) | the management canister |
@@ -697,6 +697,31 @@ behind the `?` of such a page have letters, digits and `-`, and it cannot read t
 compiles now has to change when there are proofs. But they will need the certified data and the timer of the canister, which
 each has only once. So a canister with pages will then have no `setCertifiedData` and no `@[global_timer]` of its own.
 
+**The hash tree of the pages** is in the library already, and the next step is to use it. It has the hash of each response, below
+the parts of the path and `<$>`, or `<*>` if it is for all paths that begin like this. A gateway takes the nearest entry, and the
+witness shows that there is no nearer one.
+
+So an entry must never be the nearest one for a path that another function answers. If only `/*` has a proof, a node could pass
+off that page as the one of `/docs`. To prevent this, each function has an entry from the start on, its mark, which says that an
+update call answers there. And one entry can be the page of `/docs/*` for all paths, unless another function answers some of them
+and its mark is not nearer: [`Routes.place`](../IC/Http/Place.lean) decides that.
+
+Five theorems say that this is right:
+
+- Gateways accept each proof that the library makes (`Site.accepted`).
+- They accept nothing else. Whoever has a tree with the root hash that the subnet has signed, and a response that passes the
+  check, has the response that the canister has put there for this path and request, except for the order of its headers and
+  the capital letters in their names (`Site.accepted_only`). Nor can somebody pass off a proof that covers less
+  (`Site.expression_only`).
+- If gateways take an entry for another path than the one it was made for, the same function answers there, and gets the same
+  arguments (`Routes.find_of_place`). The same holds if something else is behind the `?` (`Routes.page_of_proof`).
+
+The first one holds for every tree. The [next two](../IC/Http/Sound.lean) assume that the tree was made by changes of an empty
+one, and the [last two](../IC/Http/Sound/Routes.lean) that each function has its mark. [`Pages`](../IC/Http/Pages.lean) is the
+type of trees with both properties. What adds and removes pages gives such a tree again, or Lean would not compile it. As with
+every proof here, somebody who finds two texts with the same SHA-256 hash is not covered, nor are paths with a part that is
+`<$>` or `<*>`.
+
 **Links.** Whether `/user/{name}` has a page cannot be seen in one function. So `html!` and `url!` leave a note of each address,
 form and field in the program: as the first argument of a function that gives back its second one. `export_canister` looks for
 these notes in all definitions of the canister, and compares them with the pages. It warns only of what is certainly wrong. If
@@ -724,11 +749,11 @@ A theorem says what a Lean function computes. That the canister computes the sam
 - *Lasm*, and what it uses: clang, `wasm-ld` and Binaryen's `wasm-opt`. Also its [target](../lasm/src/ic) for
   the Internet Computer.
 - *This library.* Its codec for Candid, the compression function of SHA-256, the CBOR of witnesses, that
-  `HashTree.lookup` finds what the specification says, that `html!` reads HTML as browsers do, and which function answers a
-  request of a browser, are tested, not proved correct. So are the client that checks certificates, and everything that checks
-  signatures. What the functions of the System API do is described nowhere in Lean. In four places the code that runs is not
-  the definition but another (`implemented_by`): for the conversions between contexts, and for what the decoder remembers of a
-  message's types.
+  `HashTree.lookup` finds what the specification says, that `html!` reads HTML as browsers do, which function answers a
+  request of a browser, and that gateways check a proof as [`accepts`](../IC/Http/Sound.lean) says, are tested, not proved
+  correct. So are the client that checks certificates, and everything that checks signatures. What the functions of the System
+  API do is described nowhere in Lean. In four places the code that runs is not the definition but another (`implemented_by`):
+  for the conversions between contexts, and for what the decoder remembers of a message's types.
 - *What is under and above the trees of `stable state`.* The proofs are about a [model](../tests/Proofs/Model.lean)
   of memory. That stable memory behaves like it is tested: a canister runs the same programs in a page of stable
   memory and in the model. So is the division into regions, and what stands above the trees: the functions of
@@ -773,6 +798,9 @@ the same names, such as `Types` or `Counter`.
   ([PagesRejected.lean](../tests/Tests/PagesRejected.lean)), and of links and forms that lead nowhere
   ([PagesLinks.lean](../tests/Tests/PagesLinks.lean)). Behind the gateway that is in PocketIC, pages of all types, forms,
   parameters, and links that lead to users with odd names ([Pages.lean](../tests/Tests/PocketIC/Pages.lean)).
+- *Proofs of web pages*: random trees that change, in which a dishonest node looks for a wrong page for random requests
+  ([Places.lean](../tests/Tests/Places.lean)). And 360 random requests, responses and trees with what DFINITY's libraries say of
+  them, which gateways use: the hashes, and whether the proof is right ([Responses.lean](../tests/Tests/Responses.lean)).
 - *The trees of `stable state`*: `lake build Proofs` in `tests` checks the proofs, and
   `lake exe stable-tree-test <bytes in a page> <seed> <rounds>` compares trees with maps of the standard library while
   memory runs out, and looks at every page. There entries also come in the worst orders that we have found, and must not

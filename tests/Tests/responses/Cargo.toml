@@ -1,0 +1,24 @@
+[package]
+name = "responses"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[[bin]]
+name = "responses"
+path = "responses.rs"
+
+[dependencies]
+hex = "0.4"
+ic-certification = { version = "=4.0.2", features = ["serde"] }
+ic-http-certification = "=4.0.2"
+ic-representation-independent-hash = "=4.0.2"
+ic-response-verification = "=4.0.2"
+ic-verify-bls-signature = "=0.6.0"
+base64 = "0.22"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
+serde_cbor = "0.11"
+serde_json = "1"

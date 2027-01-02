@@ -4,6 +4,8 @@ What can be proved about certified maps and their witnesses, as somebody would u
 import IC
 import IC.CertifiedMap.Sound
 import IC.CertifiedMap.Range
+import IC.Http.Sound
+import IC.Http.Sound.Routes
 
 namespace Tests.Proofs
 
@@ -94,6 +96,31 @@ example (m : CertifiedMap Principal Profile) (w : HashTree) (h : w.rootHash = m.
     | none => simp [hk] at h
     | some p => rw [hk] at h; exact .inl ⟨p, rfl, h.symm⟩
   · exact .inr h
+
+/-! ## Web pages -/
+
+open IC.Http (Path)
+open IC.Http.Internal
+
+/-- Whatever a node sends with the tree that the subnet has certified: if the gateway accepts it for a path and a request, it is the response that the canister
+has put there. Otherwise two different strings are known that have the same SHA-256 hash. -/
+example {t : Routes} (pages : Pages t) (tree : HashTree) (root : tree.digest = (toHashTree pages).digest) (path : Path) (plain : path.Plain)
+    (labels : List String) (expression request response : Digest) (accepted : accepts tree path labels expression request response) :
+    (∃ answers, pages.site.find path = some (labels, .page expression answers) ∧ answers[request]? = some ⟨response⟩) ∨
+      ∃ x ∈ tree.inputs, ∃ y ∈ (toHashTree pages).inputs, x ≠ y ∧ sha256 x = sha256 y :=
+  Site.accepted_only pages.made plain root accepted
+
+/-- So what was made for one address is accepted for another one only if the same function gets the same arguments there. -/
+example {t : Routes} (pages : Pages t) (path other : Path) (query query' : String) (r : Route) (arguments : List (String × Option String)) (e : Entry)
+    (here : t.page? path query = some (r, arguments)) (there : pages.site.find other = some ((t.place r path).labels, e))
+    (same : r.coverage.queryText query' = r.coverage.queryText query) : t.page? other query' = some (r, arguments) :=
+  Routes.page_of_proof pages.marked here there same
+
+/-- And what the canister has put there, it can prove. -/
+example {t : Routes} (pages : Pages t) (path : Path) (labels : List String) (expression request : Digest) (answers : CertifiedMap Digest Answer) (a : Answer)
+    (found : pages.site.find path = some (labels, .page expression answers)) (answer : answers[request]? = some a) :
+    accepts (pages.site.witness path request) path labels expression request a.response :=
+  (Site.accepted pages.site found answer).2
 
 /-! ## What the theorems rest on -/
 

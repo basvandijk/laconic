@@ -10,6 +10,8 @@ import Tests.Html
 import Tests.Http
 import Tests.Keys
 import Tests.Pages
+import Tests.Places
+import Tests.Responses
 import Tests.Stored
 import Tests.Types
 
@@ -84,6 +86,7 @@ def main (args : List String) : IO UInt32 := do
     ("web pages", do
       Tests.Basics.repeatedly "fields" seed rounds Tests.Pages.fields
       Tests.Basics.repeatedly "routes" seed (5 * rounds) Tests.Pages.routes; return ""),
+    ("proofs of web pages", do Tests.Responses.examples; Tests.Basics.repeatedly "trees" seed (rounds / 2) Tests.Places.trees; return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("stable keys", do Tests.Keys.run seed rounds; return ""),
     ("stable keys of an earlier version", do
