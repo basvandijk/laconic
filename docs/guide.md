@@ -907,6 +907,69 @@ which all nodes of the subnet have agreed on. Queries are faster, but one node a
 a proof with the answer. It is made of the same parts as that of [other answers](#certified-answers), but has
 to be in a header and cover the whole answer. This library has nothing for that yet.
 
+### HTML
+
+`html!` is for HTML what `s!` is for texts: each `{…}` in it is a value.
+
+```lean
+open IC.Http (Html)
+
+structure Friend where
+  name : String
+  greeting : String
+  visits : Nat
+  isNew : Bool
+
+def card (f : Friend) : Html :=
+  html!"<li title='{f.greeting}'><a href='/users/{f.name}'>{f.name}</a> ({f.visits} visits)
+    <input type='checkbox' checked='{f.isNew}'></li>"
+
+def page (friends : Array Friend) : Html := html!"<!DOCTYPE html>
+<html lang='en'>
+<title>Friends</title>
+<style>li { margin: 1em }</style>
+<ul>{friends.map card}</ul>
+</html>
+"
+```
+
+**A text stays a text.** If somebody is called `<script>`, this name is on the page, and no script runs. What is
+written for a value depends on its place:
+
+| Place | What the value may be |
+| --- | --- |
+| between tags | everything that can be written as a text, such as numbers and principals. A piece of `Html` stays as it is. Of a list, an array or an `Option` all elements are written |
+| in the quotes of an attribute | the same without `Html`. The elements of a list or an array have a space between them, as in `class='{classes}'` |
+| in an address, such as that of a link or a form | the same. It is encoded so that whoever answers gets just this text, also if it contains a `/` or a `?` |
+| the whole address | a text that is an address already. It stays if it has no scheme, or `http`, `https`, `mailto` or `tel`, or if it is a picture (`data:image/png;base64,…`), but not one in SVG, which can contain scripts. Any other becomes `about:invalid`, since a browser could take it for a script |
+| in `checked`, `selected`, `disabled` and the like | a `Bool`, which says whether the attribute is there |
+
+In all other places it is an error of the compiler, which says what to do instead. In `onclick`, in `style` and behind
+`javascript:`, a text could do more than be shown, and so it could without quotes. Who chooses the whole address of a
+script or a style sheet chooses what runs in the page, so such an address has to begin with text. Between `<style>`
+and `</style>` braces are just braces, and in a `<script>` too. A script can read a value from an attribute, such as
+`data-name='{name}'`. Elsewhere `\{` is a brace.
+
+`Html.time` shows a moment: `2026-12-31 14:05 UTC`, in a `<time>` from which a script can read it. `Html.raw` makes HTML
+of a text as it is. Never do that with a text that comes from somebody else.
+
+**Addresses.** Outside of HTML, `url!"/users/{name}"` is the same address. In a path of your canister a value is encoded
+twice, since gateways decode a path before they divide it at each `/`. Other sites decode it once. So write the name of
+another site as text, as in `https://example.org/users/{name}`. An address that begins with a value, such as
+`{site}/users/{name}`, counts as one of your canister. This reads a value of a path again:
+
+```lean
+open IC.Http (Path)
+
+/-- Whose page is it? -/
+def userIn (url : String) : Option String := do
+  let ["users", name] ← Path.ofText? ((url.splitOn "?").headD "") | none
+  return Path.value name
+```
+
+A script in a page has to encode it twice too:
+`encodeURIComponent(encodeURIComponent(name).replaceAll('.', '%2E')) || '%25'`.
+
 ## A lot of data
 
 What `state` holds is in the heap, which has 4 GiB (3 until the setting `wasm_memory_limit` is raised), and an

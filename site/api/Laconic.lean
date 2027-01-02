@@ -27,6 +27,7 @@ import IC.Tool
 - [`export_canister`](##IC.Export.export_canister) comes at the end of a canister's main file, and [`#candid`](##IC.Export.candid) shows its interface.
 - [`import_candid`](##IC.Import.import_candid) declares functions for the methods in a `.did` file.
 - `deriving CandidType` ([`IC.Candid.Derive`](IC/Candid/Derive.html)) is for the types in messages and in the state, and `deriving StableKey` ([`IC.StableKey.Derive`](IC/StableKey/Derive.html)) for those of keys in stable memory.
+- [`html! "…"`](##IC.Http.HtmlSyntax.html) and [`url! "…"`](##IC.Http.HtmlSyntax.url) are HTML and addresses with values in them.
 - [`principal! "…"`](##IC.termPrincipal!_), [`hex! "…"`](##IC.termHex!_) and [`args(…)`](##IC.«termArgs(_)») are values, and [`← methodRef% f`](##IC.Export.methodRef) is a reference to the method `f`.
 
 ## Canisters
@@ -38,6 +39,12 @@ import IC.Tool
 - [`IC.Timer`](IC/Timer.html): code that runs later, or again and again.
 - [`IC.StableMap`](IC/StableMap.html), [`IC.StableSet`](IC/StableSet.html) and [`IC.StableArray`](IC/StableArray.html): maps, sets and arrays that an upgrade leaves where they are. [`IC.StableKey.Class`](IC/StableKey/Class.html) says which types their keys can have, and in which order they are.
 - [`IC.Stable`](IC/Stable.html): stable memory as regions of bytes.
+
+## Web pages
+
+- [`IC.Meta.Html`](IC/Meta/Html.html): `html!` and `url!`, in which each text stays a text.
+- [`IC.Http.Html`](IC/Http/Html.html): pieces of HTML, and which values can be in them.
+- [`IC.Http.Path`](IC/Http/Path.html): how values are written in addresses, and how to read them.
 
 ## Other canisters
 

@@ -6,6 +6,7 @@ import Tests.Certificate
 import Tests.Certified
 import Tests.Ecdsa
 import Tests.Ed25519
+import Tests.Html
 import Tests.Http
 import Tests.Keys
 import Tests.Stored
@@ -73,6 +74,12 @@ def main (args : List String) : IO UInt32 := do
     ("recorded certificates", do
       Tests.Certificate.accepted; Tests.Certificate.contents; Tests.Certificate.exchanged; Tests.Certificate.smaller
       Tests.Certificate.damaged seed (rounds / 4); return ""),
+    ("HTML", do
+      Tests.Basics.repeatedly "anywhere" seed (2 * rounds) Tests.Html.anywhere
+      Tests.Basics.repeatedly "places" seed rounds Tests.Html.places
+      Tests.Basics.repeatedly "addresses" seed rounds Tests.Html.addresses
+      if let some wrong := Tests.Html.nowhere then throw (.userError wrong)
+      return ""),
     ("base64", do Tests.Basics.repeatedly "base64" seed rounds Tests.Basics.base64; Tests.Basics.largeBase64; return ""),
     ("stable keys", do Tests.Keys.run seed rounds; return ""),
     ("stable keys of an earlier version", do
